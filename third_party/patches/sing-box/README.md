@@ -56,7 +56,7 @@ Populate [../../sing-box](../../sing-box) with
 `git submodule update --init --recursive`. `scripts/build-core.mjs` verifies the
 pinned revision, applies patches with plain `git apply`, and builds
 `core/<platform>-<arch>/sing-box[.exe]`, its `.build.json` manifest and license
-notices. The build toolchain is `go1.27.2` in `pin.json` (`TAPLINE_GO` may select
+notices. The build toolchain is `go1.27.4` in `pin.json` (`TAPLINE_GO` may select
 the executable). The patched `go.mod` directive `go 1.26.0` declares its
 language/module compatibility minimum, not the pinned build toolchain version.
 

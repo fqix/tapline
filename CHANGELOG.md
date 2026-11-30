@@ -5,6 +5,11 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Build the core with Go 1.27.4 and bump `andybalholm/brotli` to 1.2.7 and
+  `klauspost/compress` to 1.20.2, clearing the remaining govulncheck advisories.
+
 ## [0.13.2]
 
 ### Changed
