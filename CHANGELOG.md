@@ -5,8 +5,21 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0]
+
+### Added
+
+- Fuzzing in (Re)Play: mark `$FUZZ$` positions in the URL, headers or body, load local
+  wordlists and send one request per payload with live progress and a stop control.
+  _Send to Fuzzer_ is available from the traffic views, context menus and inspector.
+- Highlight suspicious parameter names (SSRF, SQLi, XSS, LFI, open redirect, RCE) in the
+  traffic table and inspector, with a `param:<kind>` filter term.
+- _Open Captured Browser_ launches Chrome, Firefox, Edge, Brave or Chromium with an
+  isolated, proxy-configured profile that trusts the Tapline CA.
+
 ### Changed
 
+- The composer is now (Re)Play, and selecting a row in the traffic table prefills it.
 - Upgrade bundled sing-box core from 1.14.3 to 1.14.4 and align the inspection
   engine's QUIC dependency with upstream.
 
