@@ -1,4 +1,4 @@
-From 883f3d8b23731231a06498ac112c172fe32d914a Mon Sep 17 00:00:00 2001
+From d3c7f2f5f7ffb7ab4a34cea9ea2bd11addeffaea Mon Sep 17 00:00:00 2001
 From: fengqi <fengqi0508@gmail.com>
 Date: Wed, 23 Sep 2026 10:36:03 +0800
 Subject: [PATCH] fix(socks): bind UDP replies before concurrent routing

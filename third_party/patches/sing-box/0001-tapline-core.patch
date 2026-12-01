@@ -1,4 +1,4 @@
-From 9e5bdd0ddcc32203c1d2038767b420f7cf14c96a Mon Sep 17 00:00:00 2001
+From bc829180f158cac8ce3ec16afefba394f0e05f6d Mon Sep 17 00:00:00 2001
 From: fengqi <fengqi0508@gmail.com>
 Date: Thu, 8 Oct 2026 10:52:59 +0800
 Subject: [PATCH] feat(tapline): embed the shared capture and inspection core
@@ -11,8 +11,8 @@ Subject: [PATCH] feat(tapline): embed the shared capture and inspection core
  common/ja3/parser.go                        |  12 ++
  common/ja3/parser_test.go                   |  39 +++++
  common/sniff/quic.go                        |   1 +
- go.mod                                      |  23 +--
- go.sum                                      |  36 +++--
+ go.mod                                      |  27 ++--
+ go.sum                                      |  40 +++--
  include/registry.go                         |   6 +
  include/registry_tapline.go                 |  62 ++++++++
  include/registry_tapline_test.go            |  60 ++++++++
@@ -22,7 +22,7 @@ Subject: [PATCH] feat(tapline): embed the shared capture and inspection core
  include/tapline_registry_test.go            |  48 ++++++
  service/taplineinspector/inbound_control.go |  83 +++++++++++
  service/taplineinspector/service.go         | 127 ++++++++++++++++
- 18 files changed, 908 insertions(+), 30 deletions(-)
+ 18 files changed, 914 insertions(+), 32 deletions(-)
  create mode 100644 cmd/sing-box/tapline_helper.go
  create mode 100644 common/ja3/parser_test.go
  create mode 100644 include/registry_tapline.go
@@ -35,10 +35,10 @@ Subject: [PATCH] feat(tapline): embed the shared capture and inspection core
  create mode 100644 service/taplineinspector/service.go
 
 diff --git a/adapter/inbound.go b/adapter/inbound.go
-index b081ddc943e6665d034c1ef72fb8d9196c93e28e..5afee402e8de69c76194a700223defb02c75f5b0 100644
+index 3027f1eb12d026a0ed4d4344170b9fd7b526a75c..eef00adf217836553b3e071aa820eeeeadcd5ebc 100644
 --- a/adapter/inbound.go
 +++ b/adapter/inbound.go
-@@ -62,6 +62,7 @@ type InboundContext struct {
+@@ -64,6 +64,7 @@ type InboundContext struct {
  
  	Protocol     string
  	Domain       string
@@ -304,7 +304,7 @@ index 4f6dcf06713d33770ad2193295754ae67fcb58f1..eae7ccc225e0272c2cba3d370e213c55
  		if len(frameTypeList) == 1 {
  			metadata.Client = C.ClientFirefox
 diff --git a/go.mod b/go.mod
-index 53b8a1cae5cb32ad5f362310c6570f37c47bda0a..ecb26d11ced08aba56aafeaa9419f7d8a980dae9 100644
+index 8d74d59a2927c0bc722df0b7298b83f4f11195ce..9b781a106290163036474d4dc0fca9ff573669bb 100644
 --- a/go.mod
 +++ b/go.mod
 @@ -1,6 +1,6 @@
@@ -395,7 +395,7 @@ index 53b8a1cae5cb32ad5f362310c6570f37c47bda0a..ecb26d11ced08aba56aafeaa9419f7d8
 +
 +replace github.com/fqix/tapline/engine => ../../engine
 diff --git a/go.sum b/go.sum
-index ed70f5876f1649dff8b4702eccb51cd7a31ec2f8..c867ad08ce56d454c5e9f82628716f4ba185edba 100644
+index 8b2a7758323983a3c02a04bd37d03ea06f0f3e42..36da9a5581514e94978feef366fad2bf341b52f8 100644
 --- a/go.sum
 +++ b/go.sum
 @@ -24,6 +24,8 @@ github.com/anchore/go-lzo v0.1.0 h1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=

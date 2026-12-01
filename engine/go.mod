@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/elazarl/goproxy v1.9.1
 	github.com/gobwas/ws v1.4.0
-	github.com/sagernet/quic-go v0.61.0-sing-box-mod.9
+	github.com/sagernet/quic-go v0.61.0-sing-box-mod.12
 	golang.org/x/net v0.60.0
 )
 

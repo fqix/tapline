@@ -92,7 +92,7 @@ versions and license notices for auditing shipped artifacts.
 Patches are exported from real Git commits using
 `git format-patch --full-index --binary`; every file diff retains full blob hashes.
 Use an isolated clone at the pinned revision, apply the series with `git am`, and
-keep the three logical commits when updating. On an upstream update,
+keep the two logical commits when updating. On an upstream update,
 `git am --3way` can use the recorded preimages when their objects are available
 (fetch the previous pinned revision if necessary). Resolve and test conflicts
 explicitly, then export the series again and update the pin and manifest hashes.

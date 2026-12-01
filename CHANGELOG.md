@@ -5,10 +5,16 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade bundled sing-box core from 1.14.3 to 1.14.4 and align the inspection
+  engine's QUIC dependency with upstream.
+
 ### Security
 
-- Build the core with Go 1.27.4 and bump `andybalholm/brotli` to 1.2.7 and
-  `klauspost/compress` to 1.20.2, clearing the remaining govulncheck advisories.
+- Build the core with Go 1.27.4, `github.com/andybalholm/brotli` 1.2.7 and
+  `github.com/klauspost/compress` 1.20.2, fixing reachable standard library and
+  decompression advisories reported by govulncheck.
 
 ## [0.13.2]
 

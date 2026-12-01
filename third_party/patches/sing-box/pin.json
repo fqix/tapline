@@ -1,5 +1,5 @@
 {
-    "version": "1.14.3",
-    "revision": "7054cac5124465ffdb145870d7c01885566711b1",
+    "version": "1.14.4",
+    "revision": "c005f35300ce76427dc285481ec5695f5b179cd2",
     "toolchain": "go1.27.4"
 }
