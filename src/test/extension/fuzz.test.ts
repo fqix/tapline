@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadWordlist, startFuzz, type FuzzReport, type Wordlist } from '../../extension/fuzzing'
+import { bypassVariants } from '../../shared/bypass'
 import type { ComposeRequest, Transaction } from '../../shared/model'
+import type { FuzzResult } from '../../webview/types/messages'
 
 const request: ComposeRequest = {
     url: 'https://example.test/search?q=old',
@@ -63,4 +65,66 @@ it('stops after the request in flight', async () => {
     run.stop()
     await run.finished
     expect(sent).toHaveLength(1)
+})
+
+it('applies delay between requests', async () => {
+    const sent: ComposeRequest[] = []
+    const start = Date.now()
+    const run = startFuzz({
+        lists: [{ path: 'w', lines: 3, words: ['a', 'b', 'c'] }],
+        targets: [{ kind: 'body' }],
+        request,
+        delayMs: 20,
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent).toHaveLength(3)
+    expect(Date.now() - start).toBeGreaterThanOrEqual(30)
+})
+
+it('flags replies matching the auto-calibration baseline', async () => {
+    const results: FuzzResult[] = []
+    let calls = 0
+    const run = startFuzz({
+        lists: [{ path: 'w', lines: 2, words: ['same', 'different'] }],
+        targets: [{ kind: 'body' }],
+        request,
+        calibrate: true,
+        send: async (value) => {
+            calls++
+            return {
+                id: String(calls),
+                status: 200,
+                responseBytes: value.body === 'different' ? 99 : 10
+            } as Transaction
+        },
+        report: (report) => {
+            if (report.result) results.push(report.result)
+        }
+    })
+    await run.finished
+    // Two baseline requests, then the two payloads.
+    expect(calls).toBe(4)
+    expect(results.map((result) => result.baseline)).toEqual([true, false])
+})
+
+it('sends ready-made bypass variants instead of wordlist payloads', async () => {
+    const sent: ComposeRequest[] = []
+    const variants = bypassVariants(request)
+    const reports: FuzzReport[] = []
+    const run = startFuzz({
+        lists: [],
+        targets: [],
+        request,
+        variants,
+        send: send(sent),
+        report: (report) => reports.push(report)
+    })
+    await run.finished
+    expect(sent).toHaveLength(variants.length)
+    expect(reports[0]).toMatchObject({ running: true, done: 0, total: variants.length })
+    expect(reports.filter((r) => r.result).map((r) => r.result?.target)).toEqual(
+        variants.map(() => 'Bypass')
+    )
 })

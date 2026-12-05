@@ -5,6 +5,26 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Fuzzer auto-calibration: random baseline requests mark replies with the same status and
+  size as noise, so real anomalies stand out.
+- Target signal for chosen domains, subdomains and file extensions in the toolbar: matching
+  rows are marked and other requests stay visible.
+- Noise filters in Settings, grouped by type (CDNs, analytics, fonts, media, widgets,
+  auth/payment and static extensions) and enabled by default, hide those rows from the table.
+- Bypass 401/403 context action: sends gobypass403-style path, encoding, case, method and
+  trusted-header variants and reports them in the Fuzz tab.
+- Fixed `Set Fuzz` on query/form fields: the marker is percent-encoded by the editor and is
+  now recognized (and filled) in its encoded form.
+- Wordlists in the fuzzer are shown in two columns: pick one on the left to view or edit its
+  payloads on the right. Edits apply to the current run only and are not saved to the file.
+- Expanded the built-in fuzzer wordlists with GraphQL, JWT, deserialization, cache, LLM,
+  business-logic, mass-assignment and authentication payloads, and broadened suspicious-
+  parameter detection to JSON, multipart and bracket-style names (NoSQLi, SSTI, file upload,
+  auth, XXE, GraphQL, JWT, access control and prototype pollution) plus multilingual OWASP
+  names in Spanish, French, German, Chinese, Russian and Japanese.
+
 ## [0.14.0]
 
 ### Added

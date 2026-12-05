@@ -4,9 +4,20 @@ import { randomBytes } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { importCurl } from '../../utils/curl'
-import { loadWordlist, startFuzz, type FuzzRun, type Wordlist } from '../fuzzing'
+import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from '../fuzzing'
 import type { AgentClient } from '../client'
-import type { BreakpointEdit, ComposeRequest, Rule, Transaction } from '../../shared/model'
+import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
+import { bypassVariants } from '../../shared/bypass'
+import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
+import { isTargetRequest } from '../../shared/targets'
+import type {
+    BreakpointEdit,
+    ComposeRequest,
+    Rule,
+    TrafficAnalysis,
+    Transaction
+} from '../../shared/model'
+import { analyzeTraffic } from '../llmAnalysis'
 import { searchTransactions } from '../../utils/search'
 import {
     toRow,
@@ -82,9 +93,23 @@ export class TrafficPanel implements vscode.Disposable {
     private disposables: vscode.Disposable[] = []
     /** Transactions already revealed for a breakpoint, so updates do not steal focus twice. */
     private revealed = new Set<string>()
-    /** Wordlists loaded for the fuzzer, keyed by absolute path. */
-    private fuzzLists = new Map<string, Wordlist>()
+    /** Wordlists loaded for the fuzzer, keyed by path; built-ins are always present. */
+    private fuzzLists = new Map<string, Wordlist>(
+        DEFAULT_WORDLISTS.map((list) => [
+            list.path,
+            { path: list.path, lines: list.words.length, words: list.words }
+        ])
+    )
     private fuzzRun?: FuzzRun
+    private readonly analysisQueue: string[] = []
+    private readonly analysisQueued = new Set<string>()
+    private readonly analysisStarted = new Set<string>()
+    private readonly analysisModes = new Map<string, string>()
+    private readonly analysisResults = new Map<
+        string,
+        { analyzing?: boolean; error?: string; result?: TrafficAnalysis }
+    >()
+    private analyzing = false
 
     constructor(
         private context: vscode.ExtensionContext,
@@ -93,9 +118,10 @@ export class TrafficPanel implements vscode.Disposable {
     ) {
         this.disposables.push(
             client.onEvent((event) => {
-                if (!this.panel) return
                 if (event.type === 'transaction') {
                     const t = event.transaction
+                    this.enqueueAnalysis(t)
+                    if (!this.panel) return
                     this.dirty.add(t.id)
                     this.scheduleRows()
                     if (t.id === this.selected) this.post({ type: 'detail', transaction: t })
@@ -108,6 +134,10 @@ export class TrafficPanel implements vscode.Disposable {
                     }
                 } else if (event.type === 'removed') {
                     for (const id of event.ids) {
+                        this.analysisResults.delete(id)
+                        this.analysisModes.delete(id)
+                        this.analysisStarted.delete(id)
+                        this.analysisQueued.delete(id)
                         this.dirty.add(id)
                         this.revealed.delete(`${id}:request`)
                         this.revealed.delete(`${id}:response`)
@@ -117,6 +147,15 @@ export class TrafficPanel implements vscode.Disposable {
             }),
             preferences.onDidChange((change) => {
                 if (change.affectsConfiguration('tapline.rules')) this.postRules()
+                if (change.affectsConfiguration('tapline.filter')) this.postNoise()
+                if (change.affectsConfiguration('tapline.targets')) this.postTargets()
+                if (
+                    change.affectsConfiguration('tapline.mcp.analysisMode') ||
+                    change.affectsConfiguration('tapline.mcp.llmApiBaseUrl') ||
+                    change.affectsConfiguration('tapline.mcp.analysisScope') ||
+                    change.affectsConfiguration('tapline.targets')
+                )
+                    this.analyzeExisting()
             })
         )
     }
@@ -135,8 +174,64 @@ export class TrafficPanel implements vscode.Disposable {
         this.post({ type: 'pane', pane: 'composer', draft })
     }
 
+    /** Try gobypass403-style path, method and header variants for a 401/403 request. */
+    runBypass(request: ComposeRequest) {
+        if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
+        const run = startFuzz({
+            lists: [],
+            targets: [],
+            request,
+            variants: bypassVariants(request),
+            send: (next) => this.actions.fuzz(next),
+            report: (status) => this.post({ type: 'fuzzStatus', ...status })
+        })
+        this.fuzzRun = run
+        void run.finished.finally(() => {
+            if (this.fuzzRun === run) this.fuzzRun = undefined
+        })
+    }
+
     private postRules() {
         this.post({ type: 'rules', rules: this.client.rules() })
+    }
+
+    private postTargets() {
+        this.post({ type: 'targets', targets: preferences.get<string[]>('targets', []) })
+    }
+
+    /** Which noise patterns are hidden. */
+    private postNoise() {
+        this.post({
+            type: 'noise',
+            groups: Object.fromEntries(
+                NOISE_GROUPS.flatMap((group) => {
+                    const selected = new Set(
+                        preferences.get<string[]>(
+                            noisePatternsPreferenceKey(group.id),
+                            group.tokens
+                        )
+                    )
+                    return [
+                        [group.id, true],
+                        ...group.tokens.map((token) => [
+                            noiseTokenKey(group.id, token),
+                            selected.has(token)
+                        ])
+                    ]
+                })
+            )
+        })
+    }
+
+    private postFuzzFiles() {
+        this.post({
+            type: 'fuzzFiles',
+            files: [...this.fuzzLists.values()].map(({ path, lines, error }) => ({
+                path,
+                lines,
+                error
+            }))
+        })
     }
 
     show(column = vscode.ViewColumn.Active) {
@@ -157,16 +252,173 @@ export class TrafficPanel implements vscode.Disposable {
         this.post({ type: 'host', host })
     }
 
+    /** Filter the table to requests matching a configured target pattern. */
+    showTarget(target: string, column = vscode.ViewColumn.Active) {
+        this.ensure(column)
+        this.post({ type: 'host', host: target, target: true })
+    }
+
+    clearHost(column = vscode.ViewColumn.Active) {
+        if (!this.panel) return
+        this.panel.reveal(column, true)
+        this.post({ type: 'clearHost' })
+    }
+
     private postAll() {
+        this.analyzeExisting()
         clearTimeout(this.rowsTimer)
         this.rowsTimer = undefined
         this.dirty.clear()
         this.post({
             type: 'rows',
-            rows: [...this.client.transactions.values()].map(toRow),
+            rows: [...this.client.transactions.values()].map((transaction) =>
+                this.toTrafficRow(transaction)
+            ),
             reset: true
         })
         this.postDetail()
+    }
+
+    private analyzeExisting() {
+        for (const transaction of this.client.transactions.values())
+            this.enqueueAnalysis(transaction)
+    }
+
+    private analysisConfig() {
+        const mode = preferences.get<string>('mcp.analysisMode', 'off')
+        const endpoint = preferences.get<string>('mcp.llmApiBaseUrl', 'http://127.0.0.1:9931/v1')
+        const scope = preferences.get<string>('mcp.analysisScope', 'targets')
+        const targets = preferences.get<string[]>('targets', [])
+        return {
+            mode,
+            endpoint,
+            scope,
+            targets,
+            key: JSON.stringify([mode, endpoint, scope, targets])
+        }
+    }
+
+    private enqueueAnalysis(transaction: Transaction) {
+        const config = this.analysisConfig()
+        const matchesScope =
+            config.scope === 'all' ||
+            (config.scope === 'targets' &&
+                isTargetRequest(transaction.host, transaction.path, config.targets))
+        if (
+            (config.mode !== 'metadata' && config.mode !== 'full') ||
+            transaction.state === 'pending' ||
+            !matchesScope ||
+            this.analysisQueued.has(transaction.id) ||
+            this.analysisStarted.has(transaction.id) ||
+            this.analysisModes.get(transaction.id) === config.key
+        ) {
+            if (
+                !matchesScope &&
+                !this.analysisStarted.has(transaction.id) &&
+                (this.analysisResults.has(transaction.id) || this.analysisModes.has(transaction.id))
+            ) {
+                this.analysisResults.delete(transaction.id)
+                this.analysisModes.delete(transaction.id)
+                this.dirty.add(transaction.id)
+                this.scheduleRows()
+            }
+            return
+        }
+        this.analysisStarted.add(transaction.id)
+        this.analysisQueued.add(transaction.id)
+        this.analysisQueue.push(transaction.id)
+        this.analysisResults.set(transaction.id, { analyzing: true })
+        this.dirty.add(transaction.id)
+        this.scheduleRows()
+        void this.runAnalysisQueue()
+    }
+
+    private async runAnalysisQueue() {
+        if (this.analyzing) return
+        this.analyzing = true
+        try {
+            while (this.analysisQueue.length) {
+                const id = this.analysisQueue.shift()!
+                this.analysisQueued.delete(id)
+                const transaction = this.client.transactions.get(id)
+                const config = this.analysisConfig()
+                const matchesScope =
+                    config.scope === 'all' ||
+                    (config.scope === 'targets' &&
+                        !!transaction &&
+                        isTargetRequest(transaction.host, transaction.path, config.targets))
+                if (
+                    !transaction ||
+                    (config.mode !== 'metadata' && config.mode !== 'full') ||
+                    !matchesScope ||
+                    transaction.state === 'pending'
+                ) {
+                    const previous = this.analysisResults.get(id)
+                    if (config.mode === 'off' && previous?.result && matchesScope)
+                        this.analysisResults.set(id, { result: previous.result })
+                    else this.analysisResults.delete(id)
+                    this.analysisStarted.delete(id)
+                    this.dirty.add(id)
+                    this.scheduleRows()
+                    continue
+                }
+                try {
+                    const result = await analyzeTraffic(transaction, config.mode, config.endpoint)
+                    if (this.analysisConfig().key === config.key)
+                        this.analysisResults.set(id, { result })
+                    this.analysisModes.set(id, config.key)
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error)
+                    if (this.analysisConfig().key === config.key)
+                        this.analysisResults.set(id, { error: message })
+                    this.analysisModes.set(id, config.key)
+                    this.client.output.error(
+                        `AI analysis failed for ${transaction.url}: ${message}`
+                    )
+                } finally {
+                    this.analysisStarted.delete(id)
+                    const current = this.analysisConfig()
+                    if (current.key !== config.key) {
+                        if (this.analysisResults.get(id)?.analyzing) this.analysisResults.delete(id)
+                        this.analysisModes.delete(id)
+                    }
+                    const stillMatches =
+                        current.scope === 'all' ||
+                        (current.scope === 'targets' &&
+                            isTargetRequest(transaction.host, transaction.path, current.targets))
+                    if (!stillMatches) {
+                        this.analysisResults.delete(id)
+                        this.analysisModes.delete(id)
+                    }
+                    if (this.client.transactions.has(id)) {
+                        this.dirty.add(id)
+                        this.scheduleRows()
+                    } else {
+                        this.analysisResults.delete(id)
+                        this.analysisModes.delete(id)
+                    }
+                    if (
+                        this.client.transactions.has(id) &&
+                        (current.mode === 'metadata' || current.mode === 'full')
+                    )
+                        this.enqueueAnalysis(transaction)
+                }
+            }
+        } finally {
+            this.analyzing = false
+            if (this.analysisQueue.length) void this.runAnalysisQueue()
+        }
+    }
+
+    private toTrafficRow(transaction: Transaction) {
+        const row = toRow(transaction)
+        const analysis = this.analysisResults.get(transaction.id)
+        return {
+            ...row,
+            ...(analysis?.result ? { aiFindings: analysis.result.findings } : {}),
+            ...(analysis?.analyzing ? { aiAnalyzing: true } : {}),
+            ...(analysis?.error ? { aiError: analysis.error } : {})
+        }
     }
 
     private postDetail() {
@@ -182,8 +434,15 @@ export class TrafficPanel implements vscode.Disposable {
             const rows: HostMessage & { type: 'rows' } = { type: 'rows', rows: [], reset: false }
             for (const id of this.dirty) {
                 const t = this.client.transactions.get(id)
-                if (t) rows.rows.push(toRow(t))
-                else (rows.removed ??= []).push(id)
+                if (t) rows.rows.push(this.toTrafficRow(t))
+                else {
+                    this.analysisResults.delete(id)
+                    this.analysisModes.delete(id)
+                    this.analysisStarted.delete(id)
+                    this.analysisQueued.delete(id)
+                    rows.removed ??= []
+                    rows.removed.push(id)
+                }
             }
             this.dirty.clear()
             if (rows.rows.length || rows.removed?.length) this.post(rows)
@@ -237,6 +496,9 @@ export class TrafficPanel implements vscode.Disposable {
                     this.ready = true
                     this.postAll()
                     this.postRules()
+                    this.postNoise()
+                    this.postTargets()
+                    this.postFuzzFiles()
                     const queued = this.queued
                     this.queued = []
                     for (const message of queued) this.post(message)
@@ -293,10 +555,23 @@ export class TrafficPanel implements vscode.Disposable {
                     if (!picked?.length) return
                     const lists = await Promise.all(picked.map((uri) => loadWordlist(uri.fsPath)))
                     for (const list of lists) this.fuzzLists.set(list.path, list)
-                    this.post({
-                        type: 'fuzzFiles',
-                        files: lists.map(({ path, lines, error }) => ({ path, lines, error }))
-                    })
+                    this.postFuzzFiles()
+                    return
+                }
+                case 'readFuzzList': {
+                    let list = this.fuzzLists.get(message.path)
+                    if (!list) {
+                        const builtin = DEFAULT_WORDLISTS.find((l) => l.path === message.path)
+                        list = builtin
+                            ? {
+                                  path: builtin.path,
+                                  lines: builtin.words.length,
+                                  words: builtin.words
+                              }
+                            : await loadWordlist(message.path)
+                        this.fuzzLists.set(list.path, list)
+                    }
+                    this.post({ type: 'fuzzList', path: list.path, words: list.words })
                     return
                 }
                 case 'startFuzz': {
@@ -308,13 +583,22 @@ export class TrafficPanel implements vscode.Disposable {
                                 list = await loadWordlist(path)
                                 this.fuzzLists.set(path, list)
                             }
-                            return list
+                            const edited = message.start.words?.[path]
+                            return edited
+                                ? {
+                                      ...list,
+                                      words: edited.slice(0, MAX_LINES),
+                                      lines: Math.min(edited.length, MAX_LINES)
+                                  }
+                                : list
                         })
                     )
                     const run = startFuzz({
                         lists,
                         targets: message.start.targets,
                         request: message.start.request,
+                        delayMs: message.start.delayMs,
+                        calibrate: message.start.calibrate,
                         send: (request) => this.actions.fuzz(request),
                         report: (status) => this.post({ type: 'fuzzStatus', ...status })
                     })
@@ -345,6 +629,8 @@ export class TrafficPanel implements vscode.Disposable {
                 }
                 case 'exportHar':
                     return this.actions.exportHar(message.ids)
+                case 'saveTargets':
+                    return preferences.update('targets', message.targets)
                 case 'saveRules':
                     return this.actions.saveRules(message.rules)
                 case 'resume':
@@ -552,6 +838,10 @@ function panelStrings(): Record<string, string> {
         replayOf: vscode.l10n.t('Replay of an earlier request'),
         showOriginal: vscode.l10n.t('Show original'),
         filterPlaceholder: vscode.l10n.t('Filter by URL, method or status…'),
+        scopeTarget: vscode.l10n.t('Target'),
+        aiFindings: vscode.l10n.t('AI security findings'),
+        aiAnalysisRunning: vscode.l10n.t('AI traffic analysis is running'),
+        aiAnalysisFailed: vscode.l10n.t('AI traffic analysis failed: {0}'),
         rowsCount: vscode.l10n.t('{0} of {1}'),
         selectRow: vscode.l10n.t('Select a request to see its details'),
         empty: vscode.l10n.t('No requests captured yet'),
@@ -653,30 +943,62 @@ function panelStrings(): Record<string, string> {
             'Cmd/Ctrl+Enter sends through the proxy; the reply appears in the table'
         ),
         suspiciousParams: vscode.l10n.t('Interesting parameters'),
-        fuzzMarkers: vscode.l10n.t('Marked values'),
+        fuzzTargets: vscode.l10n.t('Fuzz targets'),
         fuzzLocation: vscode.l10n.t('Location'),
         fuzzElement: vscode.l10n.t('Element'),
-        fuzzNoMarkers: vscode.l10n.t('No $FUZZ$ markers yet — select text and press Set Fuzz'),
+        fuzzEnabled: vscode.l10n.t('Enabled'),
+        fuzzMarkedValues: vscode.l10n.t('Marked values'),
+        fuzzParams: vscode.l10n.t('Params'),
+        fuzzHeaders: vscode.l10n.t('Headers'),
+        fuzzBody: vscode.l10n.t('Body'),
+        fuzzWholeBody: vscode.l10n.t('Whole body'),
         fuzzer: vscode.l10n.t('Fuzzer'),
         fuzz: vscode.l10n.t('Fuzz'),
         fuzzWordlists: vscode.l10n.t('Wordlists'),
         fuzzAddFiles: vscode.l10n.t('Add files…'),
         fuzzNoFiles: vscode.l10n.t('No wordlists added yet'),
         fuzzLines: vscode.l10n.t('payloads'),
+        fuzzPickList: vscode.l10n.t('Select a wordlist to view or edit its payloads'),
+        fuzzLoadingList: vscode.l10n.t('Loading payloads…'),
+        fuzzEditNote: vscode.l10n.t('Edits apply to this run only and are not saved to the file'),
         fuzzInsertion: vscode.l10n.t('Insertion points'),
         fuzzMarker: vscode.l10n.t('Marker'),
         setFuzz: vscode.l10n.t('Set Fuzz'),
         setFuzzHint: vscode.l10n.t(
             'Select URL, header or body text, then insert the $FUZZ$ marker'
         ),
-        fuzzNoTargets: vscode.l10n.t('No fuzzable values found in this request'),
+        fuzzNoTargets: vscode.l10n.t('No fuzzable request values found'),
         fuzzStart: vscode.l10n.t('Start fuzzing'),
         fuzzStop: vscode.l10n.t('Stop'),
         fuzzProgress: vscode.l10n.t('{0} / {1} requests sent'),
         fuzzResults: vscode.l10n.t('Results'),
         fuzzNoResults: vscode.l10n.t('No payloads sent yet'),
         fuzzInvalidUrl: vscode.l10n.t('Enter an http:// or https:// URL'),
-        fuzzMissing: vscode.l10n.t('Add a wordlist and insert $FUZZ$ in the request'),
+        fuzzMissing: vscode.l10n.t('Select at least one fuzz target and add a wordlist'),
+        fuzzDelay: vscode.l10n.t('Delay'),
+        fuzzCalibrate: vscode.l10n.t('Auto-calibrate'),
+        fuzzCalibrateHint: vscode.l10n.t(
+            'Send a few random baseline requests first and mark replies with the same status and size as noise'
+        ),
+        fuzzNoise: vscode.l10n.t('baseline noise'),
+        junkData: vscode.l10n.t('Junk data'),
+        insertJunk: vscode.l10n.t('Insert junk'),
+        insertJunkHint: vscode.l10n.t(
+            'Append random padding to help bypass WAF request-size limits'
+        ),
+        transform: vscode.l10n.t('Transform'),
+        transformHint: vscode.l10n.t('Encode, decode or transform the selected text'),
+        base64Encode: vscode.l10n.t('Base64 encode'),
+        base64Decode: vscode.l10n.t('Base64 decode'),
+        hexEncode: vscode.l10n.t('Hex encode'),
+        hexDecode: vscode.l10n.t('Hex decode'),
+        jwtDecode: vscode.l10n.t('JWT decode'),
+        jwtEncode: vscode.l10n.t('JWT encode'),
+        urlEncode: vscode.l10n.t('URL encode'),
+        urlDecode: vscode.l10n.t('URL decode'),
+        chainTransforms: vscode.l10n.t('Chain transforms'),
+        chainEmpty: vscode.l10n.t('Pick transforms in order'),
+        applyChain: vscode.l10n.t('Apply chain'),
         stats: vscode.l10n.t('Statistics'),
         statsScope: vscode.l10n.t('{0} requests shown (filters apply)'),
         byHost: vscode.l10n.t('By host'),

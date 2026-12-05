@@ -232,6 +232,16 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.setTarget",
+                "title": "%command.setTarget%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.unsetTarget",
+                "title": "%command.unsetTarget%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -260,6 +270,12 @@
                 "title": "%command.sendToFuzzer%",
                 "category": "Tapline",
                 "icon": "$(run-all)"
+            },
+            {
+                "command": "tapline.bypass403",
+                "title": "%command.bypass403%",
+                "category": "Tapline",
+                "icon": "$(shield)"
             },
             {
                 "command": "tapline.rules",
@@ -438,6 +454,16 @@
             ],
             "view/item/context": [
                 {
+                    "command": "tapline.setTarget",
+                    "when": "view == tapline.traffic && viewItem == host",
+                    "group": "1_target@1"
+                },
+                {
+                    "command": "tapline.unsetTarget",
+                    "when": "view == tapline.traffic && (viewItem == host-target || viewItem == target-pin)",
+                    "group": "1_target@1"
+                },
+                {
                     "command": "tapline.replay",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "inline@1"
@@ -542,6 +568,14 @@
                     "when": "false"
                 },
                 {
+                    "command": "tapline.setTarget",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.unsetTarget",
+                    "when": "false"
+                },
+                {
                     "command": "tapline.openText",
                     "when": "false"
                 },
@@ -595,6 +629,11 @@
                     "command": "tapline.sendToFuzzer",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
                     "group": "2_act@4"
+                },
+                {
+                    "command": "tapline.bypass403",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
+                    "group": "2_act@5"
                 },
                 {
                     "command": "tapline.openText",

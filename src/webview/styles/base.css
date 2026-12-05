@@ -352,6 +352,7 @@ input[type='text'],
 input[type='number'],
 input[type='search'],
 input[type='password'],
+input[type='url'],
 textarea,
 select {
     min-width: 0;
@@ -364,6 +365,7 @@ select {
 }
 input[type='text']:focus,
 input[type='number']:focus,
+input[type='url']:focus,
 input[type='password']:focus,
 textarea:focus,
 select:focus {
@@ -466,7 +468,6 @@ input[type='checkbox'] {
 .filter-help .chip {
     border-color: var(--border);
 }
-
 .settings-pane {
     display: flex;
     flex-direction: column;
@@ -624,11 +625,52 @@ input[type='checkbox'] {
     resize: vertical;
     font-family: var(--vscode-editor-font-family);
 }
-.settings-field input[type='number'] {
+.settings-field input[type='number'],
+.settings-field input[type='url'] {
     width: 140px;
 }
 .settings-field input[type='checkbox'] {
     accent-color: var(--vscode-focusBorder);
+}
+.settings-examples {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+}
+.settings-example-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.settings-example-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+.settings-example-item input[type='checkbox'] {
+    margin: 0;
+    accent-color: var(--vscode-focusBorder);
+}
+.settings-example {
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: var(--vscode-input-background, transparent);
+    color: var(--vscode-textLink-foreground);
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--font-size-small);
+    line-height: 1.5;
+}
+.settings-example:hover,
+.settings-example[aria-expanded='true'] {
+    background: var(--vscode-list-hoverBackground);
+    color: var(--vscode-foreground);
+}
+.settings-example-match {
+    min-height: 1.5em;
+    margin: 0;
+    overflow-wrap: anywhere;
 }
 
 /* ---- resolved environment variables under the profile settings ---- */

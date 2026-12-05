@@ -9,7 +9,8 @@ import {
     readWorkspaceFile,
     type PanelActions
 } from '../../extension/panels/trafficPanel'
-import type { Event, Transaction } from '../../shared/model'
+import { DEFAULT_WORDLIST_PATHS } from '../../shared/defaultWordlists'
+import type { ComposeRequest, Event, Transaction } from '../../shared/model'
 import { toRow, type PanelMessage } from '../../webview/types/messages'
 
 const ui = vi.hoisted(() => ({
@@ -18,7 +19,10 @@ const ui = vi.hoisted(() => ({
     folders: [] as { uri: { fsPath: string } }[]
 }))
 vi.mock('../../extension/preferences', () => ({
-    preferences: { onDidChange: () => ({ dispose() {} }) }
+    preferences: {
+        onDidChange: () => ({ dispose() {} }),
+        get: (_key: string, fallback: unknown) => fallback
+    }
 }))
 vi.mock('vscode', () => ({
     ViewColumn: { Active: 1 },
@@ -141,6 +145,29 @@ it('reads curl @file only from inside the workspace folders', async () => {
     }
 })
 
+it('offers the built-in wordlists without loading files', () => {
+    const client = {
+        transactions: new Map(),
+        rules: () => [],
+        onEvent: () => ({ dispose() {} })
+    }
+    const panel = new TrafficPanel(
+        {} as vscode.ExtensionContext,
+        client as unknown as AgentClient,
+        {} as PanelActions
+    )
+    try {
+        panel.show()
+        ui.receive!({ type: 'ready' })
+        const files = ui.post.mock.calls.find(([message]) => message.type === 'fuzzFiles')?.[0]
+        expect(files.files.map((file: { path: string }) => file.path)).toEqual(
+            DEFAULT_WORDLIST_PATHS
+        )
+    } finally {
+        panel.dispose()
+    }
+})
+
 it('opens the fuzzer with a captured request prefilled', () => {
     const client = {
         transactions: new Map(),
@@ -176,5 +203,56 @@ it('opens the fuzzer with a captured request prefilled', () => {
         })
     } finally {
         panel.dispose()
+    }
+})
+
+it('loads a wordlist on demand and runs with edited payloads', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tapline-fuzz-'))
+    const path = join(dir, 'words.txt')
+    writeFileSync(path, 'original\n')
+    const sent: string[] = []
+    const panel = new TrafficPanel(
+        {} as vscode.ExtensionContext,
+        {
+            transactions: new Map(),
+            rules: () => [],
+            onEvent: () => ({ dispose() {} })
+        } as unknown as AgentClient,
+        {
+            fuzz: async (request: ComposeRequest) => {
+                sent.push(request.body)
+                return { id: '1', status: 200 } as Transaction
+            }
+        } as unknown as PanelActions
+    )
+    try {
+        panel.show()
+        ui.receive!({ type: 'ready' })
+        ui.receive!({ type: 'readFuzzList', path })
+        await vi.waitFor(() =>
+            expect(ui.post).toHaveBeenCalledWith({
+                type: 'fuzzList',
+                path,
+                words: ['original']
+            })
+        )
+        ui.receive!({
+            type: 'startFuzz',
+            start: {
+                request: {
+                    url: 'https://example.test/',
+                    method: 'POST',
+                    headers: {},
+                    body: '$FUZZ$'
+                },
+                files: [path],
+                targets: [{ kind: 'marker', index: 0 }],
+                words: { [path]: ['edited'] }
+            }
+        })
+        await vi.waitFor(() => expect(sent).toEqual(['edited']))
+    } finally {
+        panel.dispose()
+        rmSync(dir, { recursive: true, force: true })
     }
 })

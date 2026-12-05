@@ -1,10 +1,23 @@
 // Pure filtering and sorting for the sequence table; covered by src/test/webview/webview.test.ts.
 import { matchWildcard } from '../../shared/model'
+import { isTargetRequest } from '../../shared/targets'
 import type { Row } from '../types/messages'
 
 export type Quick =
-    'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'pending' | 'error' | 'json' | 'js' | 'html' | 'ws'
-export const quickFilters: Quick[] = [
+    | '2xx'
+    | '3xx'
+    | '4xx'
+    | '5xx'
+    | 'pending'
+    | 'error'
+    | 'json'
+    | 'js'
+    | 'html'
+    | 'ws'
+    | 'target'
+    | 'params'
+export const quickFilters: (Quick | 'all')[] = [
+    'target',
     'all',
     '2xx',
     '3xx',
@@ -15,17 +28,31 @@ export const quickFilters: Quick[] = [
     'json',
     'js',
     'html',
-    'ws'
+    'ws',
+    'params'
 ]
 
 export interface Filters {
     text: string
-    quick: Quick
+    quick: Quick[]
     host?: string
+    hostTarget?: boolean
     hideTunnels: boolean
+    /** Space/comma-separated domains or .extensions that mark rows and power the Target quick filter. */
+    targets: string
 }
 
-export const defaultFilters: Filters = { text: '', quick: 'all', hideTunnels: false }
+export const defaultFilters: Filters = {
+    text: '',
+    quick: [],
+    hideTunnels: false,
+    targets: ''
+}
+
+/** Reset transient filters without discarding the user's persistent target scope. */
+export function resetFilters(current: Filters, overrides: Partial<Filters> = {}): Filters {
+    return { ...defaultFilters, ...overrides, targets: current.targets }
+}
 
 export type Column =
     | 'sequence'
@@ -221,6 +248,34 @@ export function isJsRow(row: Row): boolean {
     return isJsType || isJsUrl
 }
 
+const scopeTokens = (value: string) =>
+    value
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+
+/**
+ * A scope token is either a domain/subdomain (`example.com`, `*.corp.com`) or an
+ * extension (`.png`, `png`). Domains match subdomains; extensions match the path.
+ */
+function scopeMatches(row: Row, token: string): boolean {
+    const path = (row.path || row.url).toLowerCase().split(/[?#]/, 1)[0]
+    if (token.startsWith('.')) return path.endsWith(token)
+    const t = token.startsWith('*.') ? token.slice(2) : token
+    if (t.includes('*')) return matchWildcard(t, row.host.toLowerCase())
+    // A bare word is an extension (`png`), not a host: hosts normally contain a dot.
+    if (!t.includes('.')) return path.endsWith('.' + t)
+    const host = row.host.toLowerCase()
+    return host === t || host.endsWith('.' + t)
+}
+
+/** Whether a row matches any target token; used for the signal in the table. */
+export function isTarget(row: Row, targets: string): boolean {
+    const tokens = scopeTokens(targets)
+    return tokens.length > 0 && tokens.some((token) => scopeMatches(row, token))
+}
+
 export function isHtmlRow(row: Row): boolean {
     if (row.scheme === 'connect' || row.method === 'OPTIONS') return false
     const isHtmlUrl =
@@ -336,13 +391,35 @@ export function termMatches(row: Row, term: Term): boolean {
             const aliases: Record<string, string> = {
                 sql: 'sqli',
                 sqli: 'sqli',
+                nosql: 'nosqli',
+                mongo: 'nosqli',
                 ssrf: 'ssrf',
                 xss: 'xss',
                 lfi: 'lfi',
+                path: 'lfi',
+                traversal: 'lfi',
                 or: 'openredirect',
                 redirect: 'openredirect',
                 openredirect: 'openredirect',
-                rce: 'rce'
+                rce: 'rce',
+                cmd: 'rce',
+                cmdi: 'rce',
+                xxe: 'xxe',
+                ssti: 'ssti',
+                template: 'ssti',
+                tpl: 'ssti',
+                upload: 'fileupload',
+                fileupload: 'fileupload',
+                auth: 'auth',
+                token: 'auth',
+                gql: 'graphql',
+                graphql: 'graphql',
+                jwt: 'jwt',
+                idor: 'accesscontrol',
+                authz: 'accesscontrol',
+                access: 'accesscontrol',
+                prototype: 'prototypepollution',
+                pp: 'prototypepollution'
             }
             const wanted = aliases[lower] ?? lower
             hit =
@@ -360,14 +437,14 @@ export function termMatches(row: Row, term: Term): boolean {
     return term.negate ? !hit : hit
 }
 
-function quickMatches(row: Row, quick: Quick): boolean {
+function quickStatusMatches(row: Row, quick: Quick): boolean {
+    if (quick === 'pending') return row.state === 'pending'
+    if (quick === 'error') return row.state === 'error' || (row.status ?? 0) >= 400
+    return Math.floor((row.status ?? 0) / 100) === Number(quick[0])
+}
+
+function typeMatches(row: Row, quick: Quick): boolean {
     switch (quick) {
-        case 'all':
-            return true
-        case 'pending':
-            return row.state === 'pending'
-        case 'error':
-            return row.state === 'error' || (row.status ?? 0) >= 400
         case 'json':
             return isJsonRow(row)
         case 'js':
@@ -379,8 +456,21 @@ function quickMatches(row: Row, quick: Quick): boolean {
                 row.websocket || row.scheme === 'ws' || row.scheme === 'wss' || row.status === 101
             )
         default:
-            return Math.floor((row.status ?? 0) / 100) === Number(quick[0])
+            return false
     }
+}
+
+function quickMatches(row: Row, selected: Quick[], targets: string): boolean {
+    const statuses = selected.filter((quick) =>
+        ['2xx', '3xx', '4xx', '5xx', 'pending', 'error'].includes(quick)
+    )
+    const types = selected.filter((quick) => ['json', 'js', 'html', 'ws'].includes(quick))
+    return (
+        (!statuses.length || statuses.some((quick) => quickStatusMatches(row, quick))) &&
+        (!types.length || types.some((quick) => typeMatches(row, quick))) &&
+        (!selected.includes('target') || isTarget(row, targets)) &&
+        (!selected.includes('params') || row.hasParams)
+    )
 }
 
 /**
@@ -394,8 +484,14 @@ export function matches(
     remote?: Set<string>
 ): boolean {
     if (filters.hideTunnels && row.scheme === 'connect') return false
-    if (filters.host && row.host !== filters.host) return false
-    if (!quickMatches(row, filters.quick)) return false
+    if (
+        filters.host &&
+        (filters.hostTarget
+            ? !isTargetRequest(row.host, row.path, [filters.host])
+            : row.host !== filters.host)
+    )
+        return false
+    if (!quickMatches(row, filters.quick, filters.targets)) return false
     if (!terms.every((term) => termMatches(row, term))) return false
     // The host answers the body/header terms as one id set (all of them together).
     return !remote || !terms.some((t) => remoteKeys.includes(t.key)) || remote.has(row.id)
@@ -433,5 +529,7 @@ export function toggleSort(sort: Sort, column: Column): Sort {
 }
 
 export function isFiltered(filters: Filters): boolean {
-    return !!filters.text.trim() || filters.quick !== 'all' || !!filters.host || filters.hideTunnels
+    return (
+        !!filters.text.trim() || filters.quick.length > 0 || !!filters.host || filters.hideTunnels
+    )
 }

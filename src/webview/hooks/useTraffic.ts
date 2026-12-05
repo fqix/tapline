@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { DEFAULT_WORDLIST_PATHS } from '../../shared/defaultWordlists'
+import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
 import type { Rule, Transaction } from '../../shared/model'
-import { defaultFilters, matches, type Filters } from '../lib/filter'
+import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
 import { saveState, state, vscode } from '../lib/vscode'
 import { composeDraft } from '../types/messages'
 import type {
@@ -25,8 +27,12 @@ export function useTraffic() {
     const [filters, setFiltersState] = useState<Filters>(() => ({
         ...defaultFilters,
         text: state().filter ?? '',
-        host: state().host
+        host: state().host,
+        hostTarget: state().hostTarget,
+        targets: state().targets ?? ''
     }))
+    /** Noise groups enabled in Settings; all on until the host says otherwise. */
+    const [noise, setNoise] = useState<NoiseFilters>(defaultNoiseFilters)
     /** Bumped when the host asks to reveal a row so the table scrolls even if already selected. */
     const [focus, setFocus] = useState<{ id: string; tick: number }>()
     const pendingFocus = useRef<string | undefined>(undefined)
@@ -48,8 +54,17 @@ export function useTraffic() {
             : 'inspector'
     })
     const [draft, setDraftState] = useState<ComposeDraft | undefined>(() => state().draft)
-    const [fuzzDraft, setFuzzDraftState] = useState<FuzzDraft | undefined>(() => state().fuzzDraft)
+    const [fuzzDraft, setFuzzDraftState] = useState<FuzzDraft | undefined>(() => {
+        const saved = state().fuzzDraft
+        // Built-in payload lists are ready to run until the user picks their own.
+        return saved?.files.length ? saved : { ...saved, files: [...DEFAULT_WORDLIST_PATHS] }
+    })
     const [fuzzFiles, setFuzzFiles] = useState<FuzzFile[]>(() => state().fuzzFiles ?? [])
+    /** Payload text per wordlist, loaded on demand; edits are not written back to disk. */
+    const [fuzzTexts, setFuzzTexts] = useState<Record<string, string>>({})
+    const editFuzzList = useCallback((path: string, text: string) => {
+        setFuzzTexts((previous) => ({ ...previous, [path]: text }))
+    }, [])
     const [fuzzStatus, setFuzzStatus] = useState<{
         running: boolean
         done: number
@@ -65,7 +80,17 @@ export function useTraffic() {
     const setFilters = useCallback((next: Filters | ((f: Filters) => Filters)) => {
         setFiltersState((prev) => {
             const value = typeof next === 'function' ? next(prev) : next
-            saveState({ filter: value.text, host: value.host })
+            saveState({
+                filter: value.text,
+                host: value.host,
+                hostTarget: value.hostTarget,
+                targets: value.targets
+            })
+            if (value.targets !== prev.targets)
+                vscode.postMessage({
+                    type: 'saveTargets',
+                    targets: value.targets.split(/[\s,]+/).filter(Boolean)
+                })
             return value
         })
     }, [])
@@ -124,13 +149,35 @@ export function useTraffic() {
                     setPane('inspector')
                     return
                 case 'host':
-                    setFilters({ ...defaultFilters, host: message.host })
+                    setFilters((current) =>
+                        resetFilters(current, {
+                            host: message.host,
+                            hostTarget: message.target
+                        })
+                    )
                     select(undefined)
                     setPane('inspector')
                     return
+                case 'clearHost':
+                    setFilters((current) => ({ ...current, host: undefined }))
+                    select(undefined)
+                    setPane('inspector')
+                    return
+                case 'targets': {
+                    const targets = message.targets.join(' ')
+                    setFiltersState((prev) => {
+                        if (prev.targets === targets) return prev
+                        saveState({ targets })
+                        return { ...prev, targets }
+                    })
+                    return
+                }
                 case 'rules':
                     // A save is in flight: the host echoes what we sent, keep our copy.
                     if (!saveTimer.current) setRulesState(message.rules)
+                    return
+                case 'noise':
+                    setNoise(message.groups)
                     return
                 case 'search':
                     setRemote((previous) =>
@@ -160,8 +207,19 @@ export function useTraffic() {
                     setPickedFile({ ruleId: message.ruleId, path: message.path })
                     return
                 case 'fuzzFiles':
-                    setFuzzFiles(message.files)
-                    saveState({ fuzzFiles: message.files })
+                    setFuzzFiles((previous) => {
+                        const merged = new Map(previous.map((file) => [file.path, file]))
+                        for (const file of message.files) merged.set(file.path, file)
+                        const files = [...merged.values()]
+                        saveState({ fuzzFiles: files })
+                        return files
+                    })
+                    return
+                case 'fuzzList':
+                    setFuzzTexts((previous) => ({
+                        ...previous,
+                        [message.path]: message.words.join('\n')
+                    }))
                     return
                 case 'fuzzStatus':
                     // shortcut: keep the last 200 payloads; every request stays in the table.
@@ -218,7 +276,7 @@ export function useTraffic() {
         const row = rows.get(id)
         if (!row) return
         pendingFocus.current = undefined
-        if (!matches(row, filters)) setFilters(defaultFilters)
+        if (!matches(row, filters)) setFilters(resetFilters(filters))
     }, [rows, filters, focus, setFilters])
 
     // Selection vanished (clear, delete, eviction): let go of it.
@@ -244,7 +302,10 @@ export function useTraffic() {
         fuzzDraft,
         setFuzzDraft,
         fuzzFiles,
+        fuzzTexts,
+        editFuzzList,
         fuzzStatus,
+        noise,
         curlImport,
         setCurlImport
     }

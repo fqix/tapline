@@ -22,12 +22,12 @@ const syntax = [
     '-status:2xx'
 ]
 
-function quickLabel(quick: Quick): string {
+function quickLabel(quick: Quick | 'all'): string {
     switch (quick) {
         case 'all':
             return t('all')
         case 'pending':
-            return t('pendingShort')
+            return capitalize(t('pendingShort'))
         case 'error':
             return t('errors')
         case 'json':
@@ -38,9 +38,17 @@ function quickLabel(quick: Quick): string {
             return window.__strings?.quickHtml ?? 'HTML'
         case 'ws':
             return window.__strings?.quickWs ?? 'WS'
+        case 'target':
+            return t('scopeTarget')
+        case 'params':
+            return 'Params'
         default:
             return quick
     }
+}
+
+function capitalize(value: string): string {
+    return value.charAt(0).toLocaleUpperCase() + value.slice(1)
 }
 
 /** Filter input, quick status chips, host chip, counts, pane buttons and the layout toggle. */
@@ -140,17 +148,42 @@ export function Toolbar({
                     </div>
                 )}
             </label>
-            <div className="chips" role="radiogroup">
+            <div className="chips" role="group" aria-label="Request filters">
                 {quickFilters.map((quick) => (
                     <button
                         key={quick}
                         type="button"
-                        role="radio"
-                        aria-checked={filters.quick === quick}
-                        className={`chip ${quick} ${filters.quick === quick ? 'active' : ''}`}
-                        onClick={() => onChange({ ...filters, quick })}
+                        aria-pressed={
+                            quick === 'all'
+                                ? filters.quick.length === 0
+                                : filters.quick.includes(quick)
+                        }
+                        aria-label={quick === 'target' ? t('scopeTarget') : undefined}
+                        title={quick === 'target' ? t('scopeTarget') : undefined}
+                        className={`chip ${quick} ${
+                            quick === 'all'
+                                ? filters.quick.length === 0
+                                : filters.quick.includes(quick)
+                                  ? 'active'
+                                  : ''
+                        }`}
+                        onClick={() =>
+                            onChange({
+                                ...filters,
+                                quick:
+                                    quick === 'all'
+                                        ? []
+                                        : filters.quick.includes(quick)
+                                          ? filters.quick.filter((selected) => selected !== quick)
+                                          : [...filters.quick, quick]
+                            })
+                        }
                     >
-                        {quickLabel(quick)}
+                        {quick === 'target' ? (
+                            <span className="codicon codicon-target" aria-hidden="true" />
+                        ) : (
+                            quickLabel(quick)
+                        )}
                     </button>
                 ))}
             </div>
@@ -161,7 +194,9 @@ export function Toolbar({
                     <IconButton
                         icon="close"
                         title={t('clearFilters')}
-                        onClick={() => onChange({ ...filters, host: undefined })}
+                        onClick={() =>
+                            onChange({ ...filters, host: undefined, hostTarget: undefined })
+                        }
                     />
                 </span>
             )}
