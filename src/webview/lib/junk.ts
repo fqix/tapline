@@ -2,9 +2,35 @@
 
 const CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const PARAMS = [
-    'id', 'user', 'session', 'token', 'auth', 'data', 'cache', 'filter', 'search', 'query',
-    'page', 'sort', 'limit', 'offset', 'ref', 'source', 'type', 'state', 'view', 'locale',
-    'redirect', 'callback', 'client', 'request', 'debug', 'theme', 'format', 'action', 'nonce'
+    'id',
+    'user',
+    'session',
+    'token',
+    'auth',
+    'data',
+    'cache',
+    'filter',
+    'search',
+    'query',
+    'page',
+    'sort',
+    'limit',
+    'offset',
+    'ref',
+    'source',
+    'type',
+    'state',
+    'view',
+    'locale',
+    'redirect',
+    'callback',
+    'client',
+    'request',
+    'debug',
+    'theme',
+    'format',
+    'action',
+    'nonce'
 ]
 
 function rand(max: number) {
@@ -65,7 +91,8 @@ export function junkFragment(kind: JunkKind, bytes: number): string {
     const content = junkContent(Math.max(1, bytes - overhead))
     if (kind === 'json') return `"${name}":"${content}",`
     if (kind === 'xml') return `<!--${content}-->`
-    if (kind === 'multipart') return `--${name}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${content}\r\n`
+    if (kind === 'multipart')
+        return `--${name}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${content}\r\n`
     if (kind === 'urlencoded') return `${name}=${encodeURIComponent(content)}&`
     return content
 }
