@@ -28,12 +28,12 @@ export interface TaplineApi {
 export async function activate(context: vscode.ExtensionContext): Promise<TaplineApi> {
     await preferences.initialize(context)
     client = new AgentClient(context)
-    const view = new TrafficView(client)
+    const certificate = new CertificateTrust(client)
+    const view = new TrafficView(client, certificate)
     const documents = new TransactionDocuments(client)
     const comparisons = new ComparisonDocuments()
     const environment = new CaptureEnvironment(context, client)
     const capturedBrowser = new CapturedBrowser(client, context.globalStorageUri.fsPath)
-    const certificate = new CertificateTrust(client)
     const protos = new ProtoIndex(client)
     const byId = (id: string) => {
         const t = client!.transactions.get(id)
@@ -438,6 +438,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.replay', async (node?: TrafficNode) => {
         const t = one(node)
         if (t) panel.focus((await replay(t)).id)
+    })
+    command('tapline.retryAnalysis', (context?: { id?: string }) => {
+        if (context?.id) panel.retryAnalysis(context.id)
     })
     command('tapline.openSequence', () => panel.show())
     command('tapline.delete', async (node?: TrafficNode | { id?: string; ids?: string[] }) => {

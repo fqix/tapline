@@ -284,17 +284,27 @@ export class TrafficPanel implements vscode.Disposable {
             this.enqueueAnalysis(transaction)
     }
 
+    retryAnalysis(id: string) {
+        const transaction = this.client.transactions.get(id)
+        if (!transaction || !this.analysisResults.get(id)?.error) return
+        this.analysisResults.delete(id)
+        this.analysisModes.delete(id)
+        this.enqueueAnalysis(transaction)
+    }
+
     private analysisConfig() {
         const mode = preferences.get<string>('mcp.analysisMode', 'off')
         const endpoint = preferences.get<string>('mcp.llmApiBaseUrl', 'http://127.0.0.1:9931/v1')
+        const timeoutSeconds = preferences.get<number>('mcp.timeoutSeconds', 60)
         const scope = preferences.get<string>('mcp.analysisScope', 'targets')
         const targets = preferences.get<string[]>('targets', [])
         return {
             mode,
             endpoint,
+            timeoutSeconds,
             scope,
             targets,
-            key: JSON.stringify([mode, endpoint, scope, targets])
+            key: JSON.stringify([mode, endpoint, timeoutSeconds, scope, targets])
         }
     }
 
@@ -363,7 +373,12 @@ export class TrafficPanel implements vscode.Disposable {
                     continue
                 }
                 try {
-                    const result = await analyzeTraffic(transaction, config.mode, config.endpoint)
+                    const result = await analyzeTraffic(
+                        transaction,
+                        config.mode,
+                        config.endpoint,
+                        config.timeoutSeconds
+                    )
                     if (this.analysisConfig().key === config.key)
                         this.analysisResults.set(id, { result })
                     this.analysisModes.set(id, config.key)

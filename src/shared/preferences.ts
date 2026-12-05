@@ -77,6 +77,20 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: 3607,
         description: '%config.mcp.port%'
     },
+    'mcp.analysisRequestLimit': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 500,
+        default: 15,
+        description: 'Maximum requests returned to MCP clients for analysis per list request.'
+    },
+    'mcp.timeoutSeconds': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 600,
+        default: 60,
+        description: '%config.mcp.timeoutSeconds%'
+    },
     'mcp.analysisMode': {
         type: 'string',
         enum: ['off', 'metadata', 'full'],
@@ -352,6 +366,14 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'mcp.port': {
         en: 'Loopback port of the MCP endpoint.',
         zh: 'MCP 端点的本地回环端口。'
+    },
+    'mcp.analysisRequestLimit': {
+        en: 'Maximum number of requests an MCP client can receive in one list_requests response for analysis. Defaults to the newest 15; the client may request fewer.',
+        zh: 'MCP 客户端单次 list_requests 响应中可获取的分析请求数上限。默认取最新的 15 条；客户端可以请求更少。'
+    },
+    'mcp.timeoutSeconds': {
+        en: 'Maximum time in seconds to wait for each local LLM API request during automatic traffic analysis.',
+        zh: '自动流量分析期间等待本地 LLM API 每次请求的最长时间（秒）。'
     },
     'mcp.analysisMode': {
         en: 'Automatically analyze completed captured requests with the configured OpenAI-compatible model. Off disables analysis; metadata includes URLs, status and headers; full also includes captured text bodies. Traffic is sent to the configured endpoint.',

@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import { grpcStatusName, type Transaction } from '../../shared/model'
 import { isTargetHost } from '../../shared/targets'
 import type { AgentClient } from '../client'
+import type { CertificateTrust } from '../environment/certificateTrust'
 import { preferences } from '../preferences'
 import { bytes, duration, statusLabel } from '../../utils/format'
 
@@ -29,7 +30,10 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
     private disposables: vscode.Disposable[] = []
     private targets = preferences.get<string[]>('targets', [])
 
-    constructor(private client: AgentClient) {
+    constructor(
+        private client: AgentClient,
+        private certificate?: Pick<CertificateTrust, 'status' | 'onDidChange'>
+    ) {
         this.view = vscode.window.createTreeView('tapline.traffic', {
             treeDataProvider: this,
             showCollapseAll: true,
@@ -38,6 +42,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         this.disposables.push(
             this.view,
             client.onEvent(() => this.refresh()),
+            ...(certificate ? [certificate.onDidChange(() => this.refresh())] : []),
             preferences.onDidChange((change) => {
                 if (!change.affectsConfiguration('tapline.targets')) return
                 this.targets = preferences.get<string[]>('targets', [])
@@ -74,54 +79,58 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         if (!node) {
             return [{ kind: 'mainScreen' }, { kind: 'targetGroup' }, { kind: 'hostDivider' }]
         }
-        if (node.kind === 'mainScreen')
-            return this.client.running
-                ? [
-                      {
+        if (node.kind === 'mainScreen') {
+            const actions: TrafficNode[] = [
+                this.client.running
+                    ? {
                           kind: 'mainAction',
                           label: vscode.l10n.t('New Captured Terminal'),
                           icon: 'terminal',
                           command: 'tapline.openTerminal'
-                      },
-                      {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('Open Captured Browser'),
-                          icon: 'globe',
-                          command: 'tapline.openBrowser'
-                      },
-                      {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('Copy Root Certificate Path'),
-                          icon: 'copy',
-                          command: 'tapline.copyCertificatePath'
-                      },
-                      {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('Uninstall Root Certificate'),
-                          icon: 'workspace-untrusted',
-                          command: 'tapline.uninstallCertificate'
                       }
-                  ]
-                : [
-                      {
+                    : {
                           kind: 'mainAction',
                           label: vscode.l10n.t('Start Capture'),
                           icon: 'play',
                           command: 'tapline.start'
                       },
-                      {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('Open Captured Browser'),
-                          icon: 'globe',
-                          command: 'tapline.openBrowser'
-                      },
-                      {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('Uninstall Root Certificate'),
-                          icon: 'workspace-untrusted',
-                          command: 'tapline.uninstallCertificate'
-                      }
-                  ]
+                {
+                    kind: 'mainAction',
+                    label: vscode.l10n.t('Open Captured Browser'),
+                    icon: 'globe',
+                    command: 'tapline.openBrowser'
+                }
+            ]
+            if (this.client.running)
+                actions.push({
+                    kind: 'mainAction',
+                    label: vscode.l10n.t('Copy Root Certificate Path'),
+                    icon: 'copy',
+                    command: 'tapline.copyCertificatePath'
+                })
+            if (this.certificate?.status === 'installed')
+                actions.push({
+                    kind: 'mainAction',
+                    label: vscode.l10n.t('Trust Root Certificate'),
+                    icon: 'workspace-trusted',
+                    command: 'tapline.trustCertificate'
+                })
+            else if (this.certificate?.status === 'trusted')
+                actions.push({
+                    kind: 'mainAction',
+                    label: vscode.l10n.t('Uninstall Root Certificate'),
+                    icon: 'workspace-untrusted',
+                    command: 'tapline.uninstallCertificate'
+                })
+            else
+                actions.push({
+                    kind: 'mainAction',
+                    label: vscode.l10n.t('Install Root Certificate'),
+                    icon: 'workspace-untrusted',
+                    command: 'tapline.installCertificate'
+                })
+            return actions
+        }
         if (node.kind === 'targetGroup')
             return [...new Set(this.targets)].map((token) => ({ kind: 'targetToken', token }))
         if (node.kind === 'hostDivider')

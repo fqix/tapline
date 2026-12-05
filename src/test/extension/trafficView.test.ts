@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../../shared/model'
+import type { TrustStatus } from '../../extension/environment/systemTrust'
 
 const preferenceState = vi.hoisted(() => ({ targets: [] as string[] }))
 vi.mock('../../extension/preferences', () => ({
@@ -196,7 +197,7 @@ describe('TrafficView structure mode', () => {
             { label: 'New Captured Terminal', command: 'tapline.openTerminal' },
             { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
             { label: 'Copy Root Certificate Path', command: 'tapline.copyCertificatePath' },
-            { label: 'Uninstall Root Certificate', command: 'tapline.uninstallCertificate' }
+            { label: 'Install Root Certificate', command: 'tapline.installCertificate' }
         ])
         expect(view.getParent(runningActions[0])).toEqual({ kind: 'mainScreen' })
 
@@ -210,8 +211,36 @@ describe('TrafficView structure mode', () => {
         ).toEqual([
             { label: 'Start Capture', command: 'tapline.start' },
             { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
-            { label: 'Uninstall Root Certificate', command: 'tapline.uninstallCertificate' }
+            { label: 'Install Root Certificate', command: 'tapline.installCertificate' }
         ])
+        view.dispose()
+    })
+
+    it('shows the certificate action matching the current trust state', () => {
+        const status = { value: 'installed' as TrustStatus }
+        const onDidChange = new mock.EventEmitter<TrustStatus | undefined>()
+        const view = new TrafficView(client([]), {
+            get status() {
+                return status.value
+            },
+            onDidChange: onDidChange.event
+        })
+        const actions = () =>
+            view.getChildren({ kind: 'mainScreen' }).map((node) => {
+                const item = view.getTreeItem(node)
+                return { label: item.label, command: (item.command as any).command }
+            })
+
+        expect(actions().at(-1)).toEqual({
+            label: 'Trust Root Certificate',
+            command: 'tapline.trustCertificate'
+        })
+        status.value = 'trusted'
+        onDidChange.fire('trusted')
+        expect(actions().at(-1)).toEqual({
+            label: 'Uninstall Root Certificate',
+            command: 'tapline.uninstallCertificate'
+        })
         view.dispose()
     })
 

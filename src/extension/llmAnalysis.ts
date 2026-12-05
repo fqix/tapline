@@ -3,7 +3,7 @@ import type { FindingSeverity, TrafficAnalysis, TrafficFinding, Transaction } fr
 export type AnalysisMode = 'metadata' | 'full'
 
 const BODY_LIMIT = 12_000
-const TIMEOUT_MS = 60_000
+const DEFAULT_TIMEOUT_SECONDS = 60
 const models = new Map<string, string>()
 const severities = new Set<FindingSeverity>(['critical', 'high', 'medium', 'low', 'info'])
 
@@ -17,12 +17,12 @@ function apiBase(value: string) {
     return url.toString().replace(/\/$/, '')
 }
 
-async function modelId(base: string): Promise<string> {
+async function modelId(base: string, timeoutMs: number): Promise<string> {
     const cached = models.get(base)
     if (cached) return cached
     try {
         const response = await fetch(`${base}/models`, {
-            signal: AbortSignal.timeout(TIMEOUT_MS)
+            signal: AbortSignal.timeout(timeoutMs)
         })
         if (!response.ok) throw new Error(`LLM model discovery failed (HTTP ${response.status})`)
         const result = (await response.json()) as { data?: { id?: unknown }[] }
@@ -121,14 +121,16 @@ function parseAnalysis(content: unknown): TrafficAnalysis {
 export async function analyzeTraffic(
     transaction: Transaction,
     mode: AnalysisMode,
-    apiBaseUrl: string
+    apiBaseUrl: string,
+    timeoutSeconds = DEFAULT_TIMEOUT_SECONDS
 ): Promise<TrafficAnalysis> {
     const base = apiBase(apiBaseUrl)
-    const model = await modelId(base)
+    const timeoutMs = timeoutSeconds * 1000
+    const model = await modelId(base, timeoutMs)
     const response = await fetch(`${base}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
             model,
             temperature: 0,

@@ -124,6 +124,7 @@ const RowView = memo(function RowView({
                 taplineReplay: !!row.replayOf,
                 taplineMarked: !!row.marked,
                 taplineCanReplay: canReplay,
+                taplineAnalysisFailed: !!row.aiError,
                 taplineDenied: row.status === 401 || row.status === 403,
                 taplineCompareCount: comparisonIds?.length ?? 0,
                 ids:

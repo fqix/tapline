@@ -29,6 +29,7 @@ const transaction = {
 
 afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
 })
 
 describe('local LLM traffic analysis', () => {
@@ -101,6 +102,34 @@ describe('local LLM traffic analysis', () => {
         const supplied = JSON.parse(body.messages[1].content)
         expect(supplied.transaction.requestBody).toBe('request body')
         expect(supplied.transaction.responseBody).toBe('response body')
+    })
+
+    it('uses the configured timeout for model discovery and analysis', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify({ data: [{ id: 'timeout-model' }] }), {
+                    status: 200
+                })
+            )
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        choices: [{ message: { content: '{"summary":"","findings":[]}' } }]
+                    }),
+                    { status: 200 }
+                )
+            )
+        const timeout = vi
+            .spyOn(AbortSignal, 'timeout')
+            .mockImplementation(() => new AbortController().signal)
+        vi.stubGlobal('fetch', fetchMock)
+
+        await analyzeTraffic(transaction, 'metadata', 'http://localhost:9933/v1', 17)
+
+        expect(timeout).toHaveBeenCalledTimes(2)
+        expect(timeout).toHaveBeenNthCalledWith(1, 17_000)
+        expect(timeout).toHaveBeenNthCalledWith(2, 17_000)
     })
 
     it('surfaces endpoint failures', async () => {

@@ -35,7 +35,7 @@ const make = (sequence: number, url: string, extra: Partial<Transaction> = {}): 
 }
 
 /** Stand-in for the socket-backed connection: a fixed mirror plus recorded calls. */
-function fakeAgent(items: Transaction[]) {
+function fakeAgent(items: Transaction[], requestLimit?: number) {
     const calls: unknown[] = []
     const state: AgentState = {
         running: true,
@@ -48,6 +48,7 @@ function fakeAgent(items: Transaction[]) {
     }
     const agent = {
         transactions: new Map(items.map((t) => [t.id, t])),
+        ...(requestLimit === undefined ? {} : { requestLimit }),
         state: () => state,
         call: async (method: string, args: Record<string, unknown>) => {
             calls.push({ method, ...args })
@@ -150,6 +151,31 @@ describe('MCP server', () => {
         const page = await tool('list_requests', { limit: 2, offset: 1 })
         expect(page.data.requests.map((r: any) => r.id)).toEqual(['t3', 't4'])
         expect(page.data.requests[0]).not.toHaveProperty('request')
+    })
+
+    it('caps MCP request listings at the configured analysis limit', async () => {
+        const requests = Array.from({ length: 20 }, (_, index) =>
+            make(index + 1, `https://api.example.com/${index + 1}`)
+        )
+        const { tool } = await connect(fakeAgent(requests, 3).agent)
+        const result = await tool('list_requests', { limit: 20 })
+        expect(result.data).toMatchObject({ total: 20, returned: 3 })
+        expect(result.data.requests.map((request: { id: string }) => request.id)).toEqual([
+            't18',
+            't19',
+            't20'
+        ])
+    })
+
+    it('defaults MCP request listings to the newest 15 requests', async () => {
+        const requests = Array.from({ length: 20 }, (_, index) =>
+            make(index + 1, `https://api.example.com/${index + 1}`)
+        )
+        const { tool } = await connect(fakeAgent(requests).agent)
+        const result = await tool('list_requests')
+        expect(result.data.returned).toBe(15)
+        expect(result.data.requests[0].id).toBe('t6')
+        expect(result.data.requests.at(-1).id).toBe('t20')
     })
 
     it('returns full requests with truncated bodies and pages bodies', async () => {

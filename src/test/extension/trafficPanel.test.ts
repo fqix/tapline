@@ -16,13 +16,18 @@ import { toRow, type PanelMessage } from '../../webview/types/messages'
 const ui = vi.hoisted(() => ({
     receive: undefined as undefined | ((message: PanelMessage) => void),
     post: vi.fn(),
-    folders: [] as { uri: { fsPath: string } }[]
+    folders: [] as { uri: { fsPath: string } }[],
+    settings: {} as Record<string, unknown>,
+    analyze: vi.fn()
 }))
 vi.mock('../../extension/preferences', () => ({
     preferences: {
         onDidChange: () => ({ dispose() {} }),
-        get: (_key: string, fallback: unknown) => fallback
+        get: (key: string, fallback: unknown) => ui.settings[key] ?? fallback
     }
+}))
+vi.mock('../../extension/llmAnalysis', () => ({
+    analyzeTraffic: ui.analyze
 }))
 vi.mock('vscode', () => ({
     ViewColumn: { Active: 1 },
@@ -52,6 +57,79 @@ vi.mock('vscode', () => ({
 afterEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
+    ui.analyze.mockReset()
+    ui.settings = {}
+})
+
+it('retries a failed AI traffic analysis from a request action', async () => {
+    const transaction = {
+        id: 't1',
+        sequence: 1,
+        timestamp: 1,
+        method: 'GET',
+        url: 'https://example.test/',
+        host: 'example.test',
+        path: '/',
+        scheme: 'https',
+        client: '127.0.0.1:1',
+        state: 'completed',
+        status: 200,
+        requestHeaders: {},
+        responseHeaders: {},
+        requestBody: '',
+        responseBody: '',
+        requestBinary: false,
+        responseBinary: false,
+        requestBytes: 0,
+        responseBytes: 0,
+        truncated: false,
+        duration: 1,
+        tls: true,
+        frames: []
+    } as Transaction
+    ui.settings = {
+        'mcp.analysisMode': 'metadata',
+        'mcp.analysisScope': 'all'
+    }
+    ui.analyze.mockRejectedValueOnce(new Error('model unavailable')).mockResolvedValueOnce({
+        summary: 'No issues',
+        findings: []
+    })
+    const panel = new TrafficPanel(
+        {} as vscode.ExtensionContext,
+        {
+            transactions: new Map([[transaction.id, transaction]]),
+            rules: () => [],
+            onEvent: () => ({ dispose() {} }),
+            output: { error() {} }
+        } as unknown as AgentClient,
+        {} as PanelActions
+    )
+    try {
+        panel.show()
+        ui.receive!({ type: 'ready' })
+        await vi.waitFor(() =>
+            expect(
+                ui.post.mock.calls.some(
+                    ([message]) => message.type === 'rows' && message.rows[0]?.aiError
+                )
+            ).toBe(true)
+        )
+        panel.retryAnalysis(transaction.id)
+        await vi.waitFor(() => expect(ui.analyze).toHaveBeenCalledTimes(2))
+        await vi.waitFor(() =>
+            expect(
+                ui.post.mock.calls.some(
+                    ([message]) =>
+                        message.type === 'rows' &&
+                        message.rows[0]?.id === transaction.id &&
+                        !message.rows[0]?.aiError
+                )
+            ).toBe(true)
+        )
+    } finally {
+        panel.dispose()
+    }
 })
 
 it('batches evictions with updates, including requests evicted before their first flush', () => {

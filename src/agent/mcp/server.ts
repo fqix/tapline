@@ -18,6 +18,7 @@ type Method = Request['method']
 /** What the tools need from the agent: its live transaction map, state and commands. */
 export interface TrafficSource {
     transactions: Map<string, Transaction>
+    requestLimit?: number
     state(): AgentState
     call<M extends Method>(
         method: M,
@@ -28,6 +29,7 @@ export interface TrafficSource {
 // Injected by esbuild from package.json; tests run the source and get the fallback.
 const VERSION = process.env.TAPLINE_VERSION ?? '0.0.0'
 const BODY_LIMIT = 20_000
+const DEFAULT_REQUEST_LIMIT = 15
 
 const text = (value: unknown) => ({
     content: [
@@ -141,6 +143,12 @@ export function createServer(source: TrafficSource | SessionSource) {
         )
 
     const ordered = () => [...agent.transactions.values()].sort((a, b) => a.sequence - b.sequence)
+    const requestLimit = () => {
+        const configured = agent.requestLimit
+        return typeof configured === 'number' && Number.isInteger(configured)
+            ? Math.max(1, Math.min(500, configured))
+            : DEFAULT_REQUEST_LIMIT
+    }
     const find = (id: string) => {
         const t = agent.transactions.get(id)
         if (!t) throw new Error(`No captured request with id ${id}`)
@@ -191,7 +199,7 @@ export function createServer(source: TrafficSource | SessionSource) {
         {
             title: 'List captured requests',
             description:
-                'Captured requests, newest last, without headers or bodies. Filter by host, method, status (e.g. 404, 5xx, pending, error), a substring of the URL, or a time window.',
+                'Captured requests, newest last, without headers or bodies. Filter by host, method, status (e.g. 404, 5xx, pending, error), a substring of the URL, or a time window. The configured MCP analysis request limit caps results per call (default 15); request a smaller limit if needed.',
             inputSchema: {
                 sessionId: z
                     .string()
@@ -210,12 +218,19 @@ export function createServer(source: TrafficSource | SessionSource) {
                     .string()
                     .optional()
                     .describe('ISO timestamp; only requests started at or after it'),
-                limit: z.number().int().min(1).max(500).default(50),
+                limit: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(500)
+                    .optional()
+                    .describe('Maximum rows to return, capped by the configured MCP analysis request limit'),
                 offset: z.number().int().min(0).default(0).describe('Skip this many newest rows')
             },
             annotations: { readOnlyHint: true }
         },
         guard(({ host, method, status, url, since, limit, offset }) => {
+            const pageLimit = Math.min(limit ?? requestLimit(), requestLimit())
             const after = since ? Date.parse(since) : NaN
             const needle = url?.toLowerCase()
             const all = ordered().filter(
@@ -227,7 +242,7 @@ export function createServer(source: TrafficSource | SessionSource) {
                     (Number.isNaN(after) || t.timestamp >= after)
             )
             const end = Math.max(0, all.length - offset)
-            const page = all.slice(Math.max(0, end - limit), end)
+            const page = all.slice(Math.max(0, end - pageLimit), end)
             return { total: all.length, returned: page.length, requests: page.map(summarize) }
         })
     )

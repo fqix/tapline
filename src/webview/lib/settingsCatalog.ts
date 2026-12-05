@@ -41,6 +41,16 @@ export const settingsCatalog: Record<
     },
     'mcp.enabled': { category: 'mcp', en: 'Enable MCP server', zh: '启用 MCP 服务' },
     'mcp.port': { category: 'mcp', en: 'MCP port', zh: 'MCP 端口' },
+    'mcp.analysisRequestLimit': {
+        category: 'mcp',
+        en: 'Requests per MCP analysis',
+        zh: '每次 MCP 分析的请求数'
+    },
+    'mcp.timeoutSeconds': {
+        category: 'mcp',
+        en: 'MCP timeout (seconds)',
+        zh: 'MCP 超时时间（秒）'
+    },
     'mcp.analysisMode': {
         category: 'mcp',
         en: 'Automatic traffic analysis',

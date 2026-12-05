@@ -114,6 +114,10 @@ export class AgentClient implements vscode.Disposable {
             mcpPort: config.get<boolean>('mcp.enabled', true)
                 ? config.get<number>('mcp.port', defaultSettings.mcpPort)
                 : 0,
+            mcpAnalysisRequestLimit: config.get<number>(
+                'mcp.analysisRequestLimit',
+                defaultSettings.mcpAnalysisRequestLimit
+            ),
             protoFiles: this.protoFiles,
             rules: this.rules(true)
         }

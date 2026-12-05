@@ -258,6 +258,8 @@ export interface Settings {
     maxBodyBytes: number
     /** Loopback port of the MCP endpoint; 0 disables it. */
     mcpPort: number
+    /** Maximum requests returned by one MCP list_requests call for analysis. */
+    mcpAnalysisRequestLimit: number
     /** Absolute paths of .proto files used to decode gRPC messages. */
     protoFiles: string[]
     /** Interception rules, applied in order. */
@@ -272,6 +274,7 @@ export const defaultSettings: Settings = {
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
     mcpPort: 3607,
+    mcpAnalysisRequestLimit: 15,
     protoFiles: [],
     rules: []
 }
