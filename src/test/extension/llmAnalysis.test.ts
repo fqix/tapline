@@ -70,6 +70,24 @@ describe('local LLM traffic analysis', () => {
         expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:9931/v1/models')
         expect(fetchMock.mock.calls[1][0]).toBe('http://127.0.0.1:9931/v1/chat/completions')
         const body = JSON.parse(fetchMock.mock.calls[1][1]!.body as string)
+        expect(body.response_format).toMatchObject({
+            type: 'json_schema',
+            json_schema: {
+                name: 'traffic_analysis',
+                strict: true,
+                schema: {
+                    required: ['summary', 'findings'],
+                    properties: {
+                        findings: {
+                            type: 'array',
+                            items: {
+                                required: ['severity', 'title', 'evidence']
+                            }
+                        }
+                    }
+                }
+            }
+        })
         const supplied = JSON.parse(body.messages[1].content)
         expect(supplied.transaction.requestHeaders.authorization).toBe('Bearer secret')
         expect(supplied.transaction.requestBody).toBeUndefined()

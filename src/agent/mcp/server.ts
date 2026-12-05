@@ -224,7 +224,9 @@ export function createServer(source: TrafficSource | SessionSource) {
                     .min(1)
                     .max(500)
                     .optional()
-                    .describe('Maximum rows to return, capped by the configured MCP analysis request limit'),
+                    .describe(
+                        'Maximum rows to return, capped by the configured MCP analysis request limit'
+                    ),
                 offset: z.number().int().min(0).default(0).describe('Skip this many newest rows')
             },
             annotations: { readOnlyHint: true }

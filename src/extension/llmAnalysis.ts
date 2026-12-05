@@ -6,6 +6,30 @@ const BODY_LIMIT = 12_000
 const DEFAULT_TIMEOUT_SECONDS = 60
 const models = new Map<string, string>()
 const severities = new Set<FindingSeverity>(['critical', 'high', 'medium', 'low', 'info'])
+const analysisSchema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['summary', 'findings'],
+    properties: {
+        summary: { type: 'string' },
+        findings: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['severity', 'title', 'evidence'],
+                properties: {
+                    severity: {
+                        type: 'string',
+                        enum: ['critical', 'high', 'medium', 'low', 'info']
+                    },
+                    title: { type: 'string' },
+                    evidence: { type: 'string' }
+                }
+            }
+        }
+    }
+}
 
 function apiBase(value: string) {
     const url = new URL(value)
@@ -135,7 +159,14 @@ export async function analyzeTraffic(
             model,
             temperature: 0,
             max_tokens: 1200,
-            response_format: { type: 'json_object' },
+            response_format: {
+                type: 'json_schema',
+                json_schema: {
+                    name: 'traffic_analysis',
+                    strict: true,
+                    schema: analysisSchema
+                }
+            },
             messages: [
                 {
                     role: 'system',
