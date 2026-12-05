@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type * as vscode from 'vscode'
 import { Preferences, validatePreference } from '../../extension/preferences'
 import { preferenceSchema } from '../../shared/preferences'
+import { NOISE_GROUPS, noisePatternsPreferenceKey } from '../../shared/noise'
 vi.mock('vscode', () => ({
     workspace: {
         getConfiguration: () => ({
@@ -61,6 +62,20 @@ describe('global preferences', () => {
         await restored.initialize(next.context)
         expect(restored.get('maxEntries')).toBe(4567)
         next.dispose()
+    })
+    it('migrates existing noise group toggles to selected patterns', async () => {
+        const fixture = setup(
+            new Map<string, unknown>([
+                ['preferences.filter.cdn', false],
+                ['preferences.filter.analytics', true]
+            ])
+        )
+        const store = new Preferences()
+        await store.initialize(fixture.context)
+        const analytics = NOISE_GROUPS.find((group) => group.id === 'analytics')!
+        expect(store.get(noisePatternsPreferenceKey('cdn'))).toEqual([])
+        expect(store.get(noisePatternsPreferenceKey('analytics'))).toEqual(analytics.tokens)
+        fixture.dispose()
     })
     it('rejects invalid values without changing storage', async () => {
         const fixture = setup()

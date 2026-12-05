@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import { preferenceSchema, type PreferenceSchema } from '../shared/preferences'
+import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from '../shared/noise'
 
 type Change = { affectsConfiguration(section: string): boolean }
 
@@ -66,6 +67,15 @@ export class Preferences {
                     await this.storage.update(`preferences.${key}`, value)
             }
             await this.storage.update('preferences.migrated', true)
+        }
+        if (!this.storage.get('preferences.noisePatternsMigrated')) {
+            for (const group of NOISE_GROUPS) {
+                const patternsKey = `preferences.${noisePatternsPreferenceKey(group.id)}`
+                if (this.storage.get(patternsKey) !== undefined) continue
+                const enabled = this.get<boolean>(noisePreferenceKey(group.id), true)
+                await this.storage.update(patternsKey, enabled ? [...group.tokens] : [])
+            }
+            await this.storage.update('preferences.noisePatternsMigrated', true)
         }
         this.snapshot = JSON.stringify(this.values())
         const timer = setInterval(() => this.refresh(), 2000)

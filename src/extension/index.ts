@@ -4,6 +4,7 @@ import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { toCurl, toHAR, type ComposeRequest, type Transaction } from '../shared/model'
+import { targetMatchesHost } from '../shared/targets'
 import { AgentClient } from './client'
 import { ComparisonDocuments } from './providers/comparisonDocuments'
 import { TransactionDocuments } from './providers/transactionDocuments'
@@ -27,12 +28,12 @@ export interface TaplineApi {
 export async function activate(context: vscode.ExtensionContext): Promise<TaplineApi> {
     await preferences.initialize(context)
     client = new AgentClient(context)
-    const view = new TrafficView(client)
+    const certificate = new CertificateTrust(client)
+    const view = new TrafficView(client, certificate)
     const documents = new TransactionDocuments(client)
     const comparisons = new ComparisonDocuments()
     const environment = new CaptureEnvironment(context, client)
     const capturedBrowser = new CapturedBrowser(client, context.globalStorageUri.fsPath)
-    const certificate = new CertificateTrust(client)
     const protos = new ProtoIndex(client)
     const byId = (id: string) => {
         const t = client!.transactions.get(id)
@@ -177,6 +178,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         abort: (id) => client!.abort(id)
     }
     const panel = new TrafficPanel(context, client, actions)
+    context.subscriptions.push(
+        view.view.onDidChangeSelection((event) => {
+            if (!event.selection.length) panel.clearHost()
+        })
+    )
     const settingsPanel = new SettingsPanel(context, client)
     const status = vscode.window.createStatusBarItem(
         'tapline.status',
@@ -376,6 +382,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.openHost', (node?: TrafficNode) => {
         if (node?.kind === 'host') panel.showHost(node.host)
     })
+    command('tapline.openTarget', (node?: TrafficNode) => {
+        if (node?.kind === 'targetToken') panel.showTarget(node.token)
+    })
     for (const [name, action] of Object.entries({
         compareOriginal,
         editNote,
@@ -430,6 +439,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         const t = one(node)
         if (t) panel.focus((await replay(t)).id)
     })
+    command('tapline.retryAnalysis', (context?: { id?: string }) => {
+        if (context?.id) panel.retryAnalysis(context.id)
+    })
     command('tapline.openSequence', () => panel.show())
     command('tapline.delete', async (node?: TrafficNode | { id?: string; ids?: string[] }) => {
         const ids =
@@ -445,6 +457,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.exportHar', (node?: TrafficNode) =>
         exportHar(node ? view.selected(node) : [...client!.transactions.values()])
     )
+    command('tapline.setTarget', async (node?: TrafficNode) => {
+        if (node?.kind !== 'host') return
+        const targets = preferences.get<string[]>('targets', [])
+        if (!targets.includes(node.host))
+            await preferences.update('targets', [...targets, node.host])
+    })
+    command('tapline.unsetTarget', async (node?: TrafficNode) => {
+        if (node?.kind !== 'host' && node?.kind !== 'targetToken') return
+        const targets = preferences
+            .get<string[]>('targets', [])
+            .filter((token) =>
+                node.kind === 'targetToken'
+                    ? token !== node.token
+                    : !targetMatchesHost(node.host, token)
+            )
+        await preferences.update('targets', targets)
+    })
+    command('tapline.unsetAllTargets', () => preferences.update('targets', []))
+    command('tapline.clearCapturedHosts', () => client!.clear())
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
@@ -454,6 +485,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
             throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be fuzzed'))
         panel.showFuzzer(composeDraft(t))
+    })
+    command('tapline.bypass403', (node?: TrafficNode) => {
+        const t = one(node)
+        if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
+            throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))
+        panel.showFuzzer(composeDraft(t))
+        panel.runBypass({
+            url: t.url,
+            method: t.method,
+            headers: t.requestHeaders,
+            body: t.requestBody,
+            replayOf: t.id
+        })
     })
     command('tapline.settings', () => settingsPanel.show())
     command('tapline.rules', () => panel.showPane('rules'))

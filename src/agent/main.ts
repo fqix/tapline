@@ -43,6 +43,7 @@ const mcp = new McpEndpoint(
             const sessionId = id
             return {
                 transactions: sessions.get(id)!.engine.transactions,
+                requestLimit: sessions.get(id)!.engine.settings.mcpAnalysisRequestLimit,
                 state: () => state(sessionId),
                 call: <M extends Request['method']>(method: M, args: object) =>
                     dispatch({ method, ...args } as Request, sessionId) as Promise<Responses[M]>

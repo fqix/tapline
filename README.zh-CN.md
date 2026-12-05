@@ -35,10 +35,11 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
   `type:json`、`type:js`、`proto:h2`、`size>10k`、`dur>500`、`ip:10.0.`、`body:"not found"`、
   `header:x-id=1`、`rule:any`、`param:ssrf` 以及 `-status:2xx` 这样的取反；普通词匹配 URL、方法或
   状态码。快捷标签支持一键过滤状态码（2xx/3xx/4xx/5xx/errors）、媒体类型（JSON、JS、HTML）及 WebSocket。_统计_ 按主机汇总当前过滤出的请求。
+- **目标** — 工具栏的目标按钮会为匹配所选域名/子域名或文件扩展名的请求显示目标标记，其他请求仍然可见。
 - **规则** — 断点、改写、映射到本地、映射到远程、拦截和限速（[见下文](#规则)）。
 - **模糊测试** — （重）放面板的第一个标签页：选择本地字典文件，在请求任意位置插入 `$FUZZ$`，逐条发送；结果显示在流量表格中。
-- **可疑参数** — 命中内置 SSRF、SQLi、XSS、LFI、OpenRedirect、RCE 参数名的请求会在序列表格中标记，详情里对应参数名高亮（[见下文](#可疑参数)）。
-- **原生右键菜单、（重）放与对比** — 右键点击请求支持重放、_发送到模糊测试_、_编辑并重发_、复制为 cURL、以文本打开、对比、星标、备注与删除；支持从零编写请求或粘贴 curl 命令；任选两行或重发记录与原请求在原生差异编辑器中对比。
+- **可疑参数** — 命中内置 SSRF、SQLi、NoSQLi、XSS、LFI、OpenRedirect、RCE、SSTI、文件上传、认证、XXE、GraphQL、JWT、访问控制、原型污染参数名的请求会在序列表格中标记，详情里对应参数名高亮（[见下文](#可疑参数)）。
+- **原生右键菜单、（重）放与对比** — 右键点击请求支持重放、_发送到模糊测试_、对 401/403 请求执行 _绕过 401/403_、_编辑并重发_、复制为 cURL、以文本打开、对比、星标、备注与删除；支持从零编写请求或粘贴 curl 命令；任选两行或重发记录与原请求在原生差异编辑器中对比。
 - **自动抓包** — 新终端和调试会话（`node`、`python`、`go`、`java`……按调试类型自动选择）自动获得
   `HTTP(S)_PROXY` 和常见工具的 CA 变量（`SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS`、
   `REQUESTS_CA_BUNDLE`、`CURL_CA_BUNDLE`、`GIT_SSL_CAINFO`、`JAVA_TOOL_OPTIONS`……）。
@@ -76,15 +77,17 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
 
 ## 模糊测试
 
-模糊测试是（重）放面板的第一个标签页。从工具栏打开（重）放，或点击抓到请求的 _Fuzz_ 按钮；也可以在序列表格或结构树中右键请求，选择 _发送到模糊测试_，直接填入该请求。点击序列表格中的请求也会填入同一份编辑器。选好本地字典（每行一个载荷，每个文件最多 5 MB / 20,000 行）、勾选要使用的文件后即可开始；不再需要勾选插入点，请求中每一处 `$FUZZ$` 都会用同一条载荷填充。每个载荷经抓包代理依次发送，作为独立请求出现在序列表格；_Fuzz_ 标签页实时显示状态码和错误。停止会在当前请求完成后停下。
+模糊测试是（重）放面板的第一个标签页。从工具栏打开（重）放，或点击抓到请求的 _Fuzz_ 按钮；也可以在序列表格或结构树中右键请求，选择 _发送到模糊测试_，直接填入该请求。点击序列表格中的请求也会填入同一份编辑器。选好本地字典（每行一个载荷，每个文件最多 5 MB / 20,000 行）、勾选要使用的文件后即可开始；点击字典可在右侧查看或修改其载荷，修改仅用于本次运行，不会保存到文件。_Fuzz targets_ 表格会分别列出每个 `$FUZZ$` 标记，可勾选要测试的标记。
 
-要指定任意位置，可在任意请求字段中选中一段文本——URL、参数名或值、请求头名或值、授权凭据、正文——点击 _设置模糊点_：选中的文本会变成 `$FUZZ$`，逐条用载荷原样替换，适用于 JSON 字符串内部、URL 路径或请求头 token 等局部内容。请求中的多个标记会用同一条载荷同时填充。_Fuzz_ 标签页会用“位置 / 元素”表格列出所有已标记的值，开始之前即可确认要模糊测试的内容。
+要指定任意位置，可在任意请求字段中选中一段文本——URL、参数名或值、请求头名或值、授权凭据、正文——点击 _设置模糊点_：选中的文本会变成 `$FUZZ$`，逐条用载荷原样替换，适用于 JSON 字符串内部、URL 路径或请求头 token 等局部内容。每个勾选的标记会独立进行模糊测试；未勾选的标记保持不变。_Fuzz_ 标签页会用“位置 / 元素”表格列出所有已标记的值，可在开始前选择具体测试位置。
+
+右键点击 `401` 或 `403` 请求并选择 _绕过 401/403_，会发送 gobypass403 风格的变体：路径前后缀、编码字符、大小写变化、其他 HTTP 方法，以及路由/IP/URL/Host 头。进度和每个变体的名称会显示在 _Fuzz_ 标签页，所有尝试都会出现在表格中以便对比。
 
 ## 可疑参数
 
-查询字符串或 URL 编码表单体中，名称命中内置列表的请求会在序列表格中显示盾牌图标和警告色；详情的 Query/Form 表格里对应参数名也会高亮。列表覆盖 SSRF、SQLi、XSS、LFI、OpenRedirect 和 RCE，并包含西班牙语、法语、德语、中文、日语、韩语和阿拉伯语的名称变体。
+查询字符串、表单、multipart 或 JSON 正文中，名称命中内置列表的请求会在序列表格中显示盾牌图标和警告色；详情的 Query/Form 表格里对应参数名也会高亮。列表覆盖 SSRF、SQLi、NoSQLi、XSS、LFI、OpenRedirect、RCE、SSTI、文件上传、认证、XXE、GraphQL、JWT、访问控制和原型污染，并包含西班牙语、法语、德语、中文、俄语、日语、韩语和阿拉伯语的名称变体。
 
-可用 `param:ssrf`、`param:sqli`、`param:xss`、`param:lfi`、`param:redirect`、`param:rce` 或 `param:any` 过滤；加 `-` 取反。只检查参数名，不检查参数值或 JSON 正文。`id`、`page`、`q` 等常见名称出现在多个列表中，因此命中只是提示，不是结论。
+可用 `param:ssrf`、`param:sqli`、`param:nosqli`、`param:xss`、`param:lfi`、`param:redirect`、`param:rce`、`param:ssti`、`param:upload`、`param:auth`、`param:xxe`、`param:graphql`、`param:jwt`、`param:access`、`param:prototype` 或 `param:any` 过滤；加 `-` 取反。只检查参数名，不检查参数值。`id`、`page`、`q` 等常见名称出现在多个列表中，因此命中只是提示，不是结论。
 
 ## 设置
 
@@ -92,18 +95,19 @@ _Tapline: 设置_（或流量面板的齿轮）打开带搜索的设置标签页
 全局存储中，同一 VS Code 配置文件下的所有项目共用，不写入 `settings.json`。该页还可以
 把 VS Code 自身的代理指向当前抓包端口，也可以再撤销。
 
-| 设置项                                      | 默认值           | 作用                                                   |
-| ------------------------------------------- | ---------------- | ------------------------------------------------------ |
-| `tapline.autoStart`                         | `false`          | VS Code 启动时自动开始抓包                             |
-| `tapline.port`                              | `3606`           | 抓包端口；被占用时退回空闲端口，`0` 表示总是由系统分配 |
-| `tapline.terminal.profiles`                 | openssl, git     | 向新终端注入的变量                                     |
-| `tapline.ssl.hosts` / `ssl.noHosts`         | `["*"]` / `[]`   | 解密哪些主机，以及排除哪些主机                         |
-| `tapline.ssl.insecureUpstream`              | `true`           | 解密连接是否接受任意上游证书                           |
-| `tapline.ssl.noProxy`                       | `[]`             | 追加到抓包环境 `NO_PROXY` 的域名                       |
-| `tapline.maxEntries` / `tapline.maxBodyKiB` | `2000` / `512`   | 保留的请求数与正文字节数                               |
-| `tapline.mcp.enabled` / `tapline.mcp.port`  | `true` / `3607`  | 供 AI 助手使用的 MCP 端点                              |
-| `tapline.grpc.protoFiles`                   | `["**/*.proto"]` | 解码 gRPC 消息用的 schema                              |
-| `tapline.rules`                             | `[]`             | 拦截规则，用 _Tapline: 规则…_ 编辑                     |
+| 设置项                                      | 默认值           | 作用                                                        |
+| ------------------------------------------- | ---------------- | ----------------------------------------------------------- |
+| `tapline.autoStart`                         | `false`          | VS Code 启动时自动开始抓包                                  |
+| `tapline.port`                              | `3606`           | 抓包端口；被占用时退回空闲端口，`0` 表示总是由系统分配      |
+| `tapline.terminal.profiles`                 | openssl, git     | 向新终端注入的变量                                          |
+| `tapline.ssl.hosts` / `ssl.noHosts`         | `["*"]` / `[]`   | 解密哪些主机，以及排除哪些主机                              |
+| `tapline.ssl.insecureUpstream`              | `true`           | 解密连接是否接受任意上游证书                                |
+| `tapline.ssl.noProxy`                       | `[]`             | 追加到抓包环境 `NO_PROXY` 的域名                            |
+| `tapline.maxEntries` / `tapline.maxBodyKiB` | `2000` / `512`   | 保留的请求数与正文字节数                                    |
+| `tapline.mcp.enabled` / `tapline.mcp.port`  | `true` / `3607`  | 供 AI 助手使用的 MCP 端点                                   |
+| `tapline.grpc.protoFiles`                   | `["**/*.proto"]` | 解码 gRPC 消息用的 schema                                   |
+| `tapline.filter.*`                          | 全部 `true`      | 隐藏 CDN、分析、字体、媒体、组件、认证/支付及静态扩展名请求 |
+| `tapline.rules`                             | `[]`             | 拦截规则，用 _Tapline: 规则…_ 编辑                          |
 
 ## 规则
 
@@ -191,6 +195,37 @@ Tapline 使用 Go TLS，无法保证与 Charles 对异常证书的接受范围�
 _Tapline: 配置 MCP 服务器…_ 提供一键安装到 Cursor、复制 URL、`mcp.json` 片段或
 `claude mcp add` 命令。
 
+在 **Tapline 设置 → MCP** 中，**每次 MCP 分析的请求数**用于设置每次 `list_requests`
+调用最多返回的最新请求数（默认 **15**，可设为 1 到 500）。MCP 客户端可以请求更少；
+超过设置值的请求数会被限制。
+
+### 使用本地模型自动分析流量
+
+Tapline 还可以将已完成的请求发送给本地 OpenAI 兼容模型，并标记包含安全问题的请求。
+安装 Llama CLI 并启动 Nexus Security 模型：
+
+```sh
+curl -LsSf https://llama.app/install.sh | sh
+llama serve -hf King3Djbl/nexus-security-GGUF:Q4_K_M
+```
+
+在 **Tapline 设置 → MCP** 中，将 **本地 LLM API 地址**设为
+`http://127.0.0.1:9931/v1`，并选择**自动流量分析**模式：
+
+- **关闭**：禁用分析（默认）。
+- **元数据和请求头**：发送 URL、状态和请求/响应头。
+- **完整请求和响应**：还会发送已捕获的文本正文（每个正文最多 12,000 个字符）；不会发送二进制正文。
+- **分析范围**默认仅分析 Tapline“目标”列表中的主机和扩展名；选择**全部**可分析所有已捕获请求。
+- **MCP 超时时间（秒）**设置每次模型 API 请求的等待上限（默认 **60** 秒，可设为 1 到 600 秒）。
+
+分析通过 Llama 的 OpenAI 兼容 API 在本地运行，并使用 `/models` 返回的第一个模型。
+发现问题的流量行会显示盾牌图标和高亮；悬停图标可查看详情。分析按顺序进行，失败会记录到
+Tapline 输出通道。
+
+此自动分析直接调用配置的模型 API，不通过 MCP 协议调用模型。Tapline 的 MCP 服务器仍可供
+外部 MCP 客户端使用。请求头和正文可能包含凭据或个人数据，即使使用本地模型，也请谨慎选择
+分析模式。
+
 ## 工作原理
 
 Node agent 驱动随扩展打包的、打了补丁的 [sing-box](third_party/patches/sing-box/README.md)：
@@ -234,6 +269,16 @@ code --install-extension tapline-linux-x64-*.vsix --force
 
 把 `linux-x64` 换成你的目标平台（`darwin-arm64`、`darwin-x64`、`linux-arm64`、
 `win32-x64`、`win32-arm64`）。直接 `npx @vscode/vsce package` 不会放入核心。
+
+**Firefox 对每个网站都报 `SEC_ERROR_BAD_SIGNATURE`（对端证书签名无效）** - 浏览器里仍信任着旧的
+Tapline 根证书。根证书每次安装只生成一次；重新生成后名称仍是 `Tapline Root CA`，但密钥已变，
+Firefox 会选中旧证书并拒绝所有叶证书。在 设置 → 隐私与安全 → 证书 → 查看证书 → 证书颁发机构
+中删除旧条目，再重新导入当前证书（_Tapline: Copy Root Certificate Path_）。_Open Captured
+Browser_ 读取系统证书库，不受影响。可用以下命令核对指纹：
+
+```sh
+openssl x509 -in <证书路径> -noout -fingerprint -sha256
+```
 
 ## 发版
 

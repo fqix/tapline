@@ -42,6 +42,7 @@ export class MarkdownString {
     ) {}
 }
 export const config: Record<string, unknown> = {}
+export const treeViewSelection = new EventEmitter<{ selection: unknown[] }>()
 export const workspace = {
     getConfiguration: () => ({
         get: <T>(key: string, fallback: T) => (config[key] as T) ?? fallback
@@ -49,7 +50,12 @@ export const workspace = {
     onDidChangeConfiguration: () => ({ dispose() {} })
 }
 export const window = {
-    createTreeView: () => ({ selection: [], description: '', dispose() {} }),
+    createTreeView: () => ({
+        selection: [],
+        description: '',
+        onDidChangeSelection: treeViewSelection.event,
+        dispose() {}
+    }),
     createOutputChannel: () => ({ info() {}, warn() {}, error() {}, debug() {}, dispose() {} })
 }
 export const commands = { executeCommand: vi.fn() }

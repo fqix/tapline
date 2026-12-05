@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../../shared/model'
+import type { TrustStatus } from '../../extension/environment/systemTrust'
 
+const preferenceState = vi.hoisted(() => ({ targets: [] as string[] }))
+vi.mock('../../extension/preferences', () => ({
+    preferences: {
+        get: (key: string, fallback: unknown) =>
+            key === 'targets' ? preferenceState.targets : fallback,
+        onDidChange: () => ({ dispose() {} })
+    }
+}))
 vi.mock('vscode', () => import('../helpers/vscodeMock'))
 const mock = await import('../helpers/vscodeMock')
 const { TrafficView } = await import('../../extension/views/trafficView')
@@ -58,10 +67,16 @@ describe('TrafficView structure mode', () => {
         const view = new TrafficView(client(items))
         const hosts = view.getChildren()
         expect(hosts).toEqual([
+            { kind: 'mainScreen' },
+            { kind: 'targetGroup' },
+            { kind: 'hostDivider' }
+        ])
+        const capturedHosts = view.getChildren(hosts[2])
+        expect(capturedHosts).toEqual([
             { kind: 'host', host: 'api.example.com' },
             { kind: 'host', host: 'static.example.com' }
         ])
-        const api = view.getChildren(hosts[0])
+        const api = view.getChildren(capturedHosts[0])
         expect(api).toEqual([
             { kind: 'folder', host: 'api.example.com', prefix: 'health' },
             { kind: 'folder', host: 'api.example.com', prefix: 'v1' }
@@ -77,7 +92,7 @@ describe('TrafficView structure mode', () => {
             { kind: 'transaction', id: 't5' }
         ])
         // Root requests hang directly off the host.
-        expect(view.getChildren(hosts[1])).toEqual([{ kind: 'transaction', id: 't4' }])
+        expect(view.getChildren(capturedHosts[1])).toEqual([{ kind: 'transaction', id: 't4' }])
     })
 
     it('renders labels, counts and click commands', () => {
@@ -93,6 +108,140 @@ describe('TrafficView structure mode', () => {
         expect(
             view.getTreeItem({ kind: 'folder', host: 'api.example.com', prefix: 'v1/users' }).label
         ).toBe('users')
+    })
+
+    it('marks hosts covered by a target with a distinct icon', () => {
+        preferenceState.targets = ['example.com']
+        const view = new TrafficView(client(items))
+        const item = view.getTreeItem({ kind: 'host', host: 'api.example.com' })
+
+        expect(item.contextValue).toBe('host-target')
+        expect((item.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
+        view.dispose()
+        preferenceState.targets = []
+    })
+
+    it('shows configured target patterns before captured hosts with an unset context menu', () => {
+        preferenceState.targets = ['example.com', '*.test.net']
+        const view = new TrafficView(client(items))
+        const root = view.getChildren()
+
+        expect(root.slice(0, 3)).toEqual([
+            { kind: 'mainScreen' },
+            { kind: 'targetGroup' },
+            { kind: 'hostDivider' }
+        ])
+        expect(view.getTreeItem(root[1]).label).toBe('Targets')
+        const capturedHosts = view.getTreeItem(root[2])
+        expect(capturedHosts.label).toBe('Captured hosts')
+        expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
+        expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
+        expect(view.getChildren(root[1])).toEqual([
+            { kind: 'targetToken', token: 'example.com' },
+            { kind: 'targetToken', token: '*.test.net' }
+        ])
+        expect(view.getChildren(root[2])).toEqual([
+            { kind: 'host', host: 'api.example.com' },
+            { kind: 'host', host: 'static.example.com' }
+        ])
+        expect(view.getParent({ kind: 'host', host: 'api.example.com' })).toEqual({
+            kind: 'hostDivider'
+        })
+        const target = view.getTreeItem({ kind: 'targetToken', token: 'example.com' })
+        expect(target.label).toBe('example.com')
+        expect(target.contextValue).toBe('target-pin')
+        expect((target.command as any).command).toBe('tapline.openTarget')
+        expect(view.getParent({ kind: 'targetToken', token: 'example.com' })).toEqual({
+            kind: 'targetGroup'
+        })
+        view.dispose()
+        preferenceState.targets = []
+    })
+
+    it('always shows target and captured-host groups when both are empty', () => {
+        preferenceState.targets = []
+        const view = new TrafficView(client([]))
+
+        const root = view.getChildren()
+        expect(root).toEqual([
+            { kind: 'mainScreen' },
+            { kind: 'targetGroup' },
+            { kind: 'hostDivider' }
+        ])
+        expect(view.getTreeItem(root[1]).label).toBe('Targets')
+        expect(view.getChildren(root[1])).toEqual([])
+        const capturedHosts = view.getTreeItem(root[2])
+        expect(capturedHosts.label).toBe('Captured hosts')
+        expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
+        expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
+        expect(view.getChildren(root[2])).toEqual([])
+
+        view.dispose()
+    })
+
+    it('shows capture actions above targets and captured hosts', () => {
+        const runningClient = client([])
+        const view = new TrafficView(runningClient)
+        const root = view.getChildren()
+        const main = view.getTreeItem(root[0])
+
+        expect(main.label).toBe('Tapline')
+        expect(main.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
+        const runningActions = view.getChildren(root[0])
+        expect(
+            runningActions.map((action) => {
+                const item = view.getTreeItem(action)
+                return { label: item.label, command: (item.command as any).command }
+            })
+        ).toEqual([
+            { label: 'New Captured Terminal', command: 'tapline.openTerminal' },
+            { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
+            { label: 'Copy Root Certificate Path', command: 'tapline.copyCertificatePath' },
+            { label: 'Install Root Certificate', command: 'tapline.installCertificate' }
+        ])
+        expect(view.getParent(runningActions[0])).toEqual({ kind: 'mainScreen' })
+
+        runningClient.running = false
+        const stoppedActions = view.getChildren(root[0])
+        expect(
+            stoppedActions.map((action) => {
+                const item = view.getTreeItem(action)
+                return { label: item.label, command: (item.command as any).command }
+            })
+        ).toEqual([
+            { label: 'Start Capture', command: 'tapline.start' },
+            { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
+            { label: 'Install Root Certificate', command: 'tapline.installCertificate' }
+        ])
+        view.dispose()
+    })
+
+    it('shows the certificate action matching the current trust state', () => {
+        const status = { value: 'installed' as TrustStatus }
+        const onDidChange = new mock.EventEmitter<TrustStatus | undefined>()
+        const view = new TrafficView(client([]), {
+            get status() {
+                return status.value
+            },
+            onDidChange: onDidChange.event
+        })
+        const actions = () =>
+            view.getChildren({ kind: 'mainScreen' }).map((node) => {
+                const item = view.getTreeItem(node)
+                return { label: item.label, command: (item.command as any).command }
+            })
+
+        expect(actions().at(-1)).toEqual({
+            label: 'Trust Root Certificate',
+            command: 'tapline.trustCertificate'
+        })
+        status.value = 'trusted'
+        onDidChange.fire('trusted')
+        expect(actions().at(-1)).toEqual({
+            label: 'Uninstall Root Certificate',
+            command: 'tapline.uninstallCertificate'
+        })
+        view.dispose()
     })
 
     it('resolves parents so reveal() can walk up the tree', () => {

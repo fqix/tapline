@@ -32,6 +32,8 @@ export function Composer({
     fuzzDraft,
     onFuzzDraft,
     fuzzFiles,
+    fuzzTexts,
+    onFuzzText,
     fuzzStatus,
     onPickFiles
 }: {
@@ -44,6 +46,9 @@ export function Composer({
     fuzzDraft: FuzzDraft
     onFuzzDraft(next: FuzzDraft): void
     fuzzFiles: FuzzFile[]
+    /** Payload text per wordlist; edits stay in the webview. */
+    fuzzTexts: Record<string, string>
+    onFuzzText(path: string, text: string): void
     fuzzStatus: FuzzStatus
     onPickFiles(): void
 }) {
@@ -155,6 +160,8 @@ export function Composer({
                             draft={fuzzDraft}
                             onChange={onFuzzDraft}
                             files={fuzzFiles}
+                            texts={fuzzTexts}
+                            onText={onFuzzText}
                             status={fuzzStatus}
                             onPickFiles={onPickFiles}
                         />

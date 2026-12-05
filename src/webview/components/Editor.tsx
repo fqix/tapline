@@ -5,6 +5,8 @@ import { AdvancedBody, type BodyUpdate } from './AdvancedBody'
 import { bodyModes, graphqlBody, multipartBody, type BodyDraft, type BodyMode } from '../lib/body'
 import type { Pair } from '../lib/http'
 import { parseFormBody, serializeFormBody, type FormPair } from '../lib/form'
+import { detectJunkKind, junkFragment, randomParamName } from '../lib/junk'
+import { transformPipeline, transforms, type TransformKey } from '../lib/transform'
 import { t } from '../lib/i18n'
 import { IconButton } from './IconButton'
 import { PairsEditor } from './PairsEditor'
@@ -125,12 +127,14 @@ export function Editor({
     const set = (patch: Partial<EditorValue>) => onChange({ ...value, ...patch })
     const editorRef = useRef<HTMLDivElement>(null)
     const urlField = useRef<HTMLInputElement>(null)
+    /** Last text field inside the editor, used when a toolbar click moved focus away. */
+    const lastField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
     /**
      * Replace the selection in whichever text field has focus with `$FUZZ$`. A native
      * value setter makes React see the change, so this also works for pair and auth
      * fields owned by child components.
      */
-    const markFuzz = () => {
+    const focusedTextField = () => {
         const field = document.activeElement
         if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return
         if (!editorRef.current?.contains(field)) return
@@ -139,6 +143,18 @@ export function Editor({
             !['text', 'password', 'search', 'tel', 'url', 'email'].includes(field.type)
         )
             return
+        lastField.current = field
+        return field
+    }
+    const activeTextField = () => {
+        const focused = focusedTextField()
+        if (focused) return focused
+        const last = lastField.current
+        return last?.isConnected ? last : null
+    }
+    const markFuzz = () => {
+        const field = activeTextField()
+        if (!field) return
         const start = field.selectionStart
         const end = field.selectionEnd
         if (start == null || end == null || start === end) return
@@ -154,6 +170,27 @@ export function Editor({
         const caret = start + FUZZ_MARKER.length
         field.setSelectionRange(caret, caret)
     }
+    const transformSelection = (fn: (text: string) => { output: string; error?: string }) => {
+        const field = activeTextField()
+        if (!field) return
+        const start = field.selectionStart
+        const end = field.selectionEnd
+        if (start == null || end == null || start === end) return
+        const selected = field.value.slice(start, end)
+        const result = fn(selected)
+        if (result.error) return
+        const next = field.value.slice(0, start) + result.output + field.value.slice(end)
+        const prototype =
+            field instanceof HTMLTextAreaElement
+                ? HTMLTextAreaElement.prototype
+                : HTMLInputElement.prototype
+        const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+        if (!setter) return
+        setter.call(field, next)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        field.setSelectionRange(start, start + result.output.length)
+        setTransformOpen(false)
+    }
     const pasteCurl = (event: React.ClipboardEvent) => {
         const text = event.clipboardData.getData('text/plain')
         if (onCurl && looksLikeCurl(text)) {
@@ -167,6 +204,10 @@ export function Editor({
     )
     const [bulk, setBulk] = useState(false)
     const [bodyRaw, setBodyRaw] = useState(false)
+    const [junkBytes, setJunkBytes] = useState(8192)
+    const [transformOpen, setTransformOpen] = useState(false)
+    const [chainMode, setChainMode] = useState(false)
+    const [chain, setChain] = useState<TransformKey[]>([])
     const [formState, setFormState] = useState(() => ({
         body: value.body,
         url: value.url,
@@ -232,6 +273,68 @@ export function Editor({
             setHeaderState({ text: headers, pairs })
         }
         set({ bodyEncoding: undefined, bodyError: undefined, ...update, headers })
+    }
+    const insertJunk = (bytes: number) => {
+        if (phase !== 'request' || bodyDisabled) return
+        if (mode === 'binary' || mode === 'GraphQL') return
+        const size = Math.max(1, Math.floor(bytes))
+        if (mode === 'form-data') {
+            const parts = [
+                ...(value.bodyDraft?.parts ?? []),
+                {
+                    name: randomParamName(),
+                    value: junkFragment('text', size),
+                    enabled: true,
+                    type: 'text' as const
+                }
+            ]
+            const bodyDraft = { ...value.bodyDraft, mode: 'form-data' as const, parts }
+            const boundary = `----Tapline${crypto.randomUUID().replace(/-/g, '')}`
+            try {
+                setBody(
+                    { body: multipartBody(parts, boundary), bodyEncoding: 'base64', bodyDraft },
+                    `multipart/form-data; boundary=${boundary}`
+                )
+            } catch (error) {
+                setBody({ body: '', bodyDraft, bodyError: String(error) })
+            }
+            return
+        }
+        if (mode === 'x-www-form-urlencoded') {
+            const params = new URLSearchParams(value.bodyEncoding ? '' : value.body)
+            params.append(randomParamName(), junkFragment('text', size))
+            setBody(
+                { body: params.toString(), bodyDraft: { mode: 'x-www-form-urlencoded' } },
+                'application/x-www-form-urlencoded'
+            )
+            return
+        }
+        const kind = detectJunkKind(type)
+        let body = value.bodyEncoding ? '' : value.body
+        if (kind === 'json') {
+            const fragment = junkFragment('json', size)
+            const trimmed = body.trimStart()
+            body = trimmed.startsWith('{')
+                ? trimmed.replace('{', `{${fragment}`)
+                : `{${fragment.slice(0, -1)}}`
+        } else if (kind === 'xml') {
+            body = `${junkFragment('xml', size)}${body}`
+        } else if (kind === 'multipart') {
+            const boundary = /boundary=("?)([^";]+)\1/i.exec(type)?.[2]
+            const name = randomParamName()
+            const part = `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${junkFragment('text', Math.max(1, size - name.length - 60))}\r\n`
+            body =
+                boundary && body.includes(`--${boundary}--`)
+                    ? body.replace(`--${boundary}--`, `${part}--${boundary}--`)
+                    : `${part}${body}`
+        } else {
+            const fragment = junkFragment(kind, size)
+            body = `${body}${body && !body.endsWith('&') ? '&' : ''}${fragment}`
+        }
+        setBody(
+            { body, bodyDraft: value.bodyDraft ?? { mode: mode === 'none' ? 'raw' : mode } },
+            type || (kind === 'json' ? 'application/json' : undefined)
+        )
     }
     const changeMode = (mode: BodyMode) => {
         setBodyRaw(false)
@@ -325,7 +428,16 @@ export function Editor({
                 ? !!authorization
                 : false
     return (
-        <div ref={editorRef} className="editor" data-clipboard="" onPaste={pasteCurl}>
+        <div
+            ref={editorRef}
+            className="editor"
+            data-clipboard=""
+            onPaste={pasteCurl}
+            onFocusCapture={(e) => {
+                if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+                    lastField.current = e.target
+            }}
+        >
             {phase === 'request' ? (
                 <div className="request-line">
                     <select
@@ -397,6 +509,78 @@ export function Editor({
                         onClick={markFuzz}
                     />
                 )}
+                <span
+                    className="transform-menu"
+                    onBlur={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node))
+                            setTransformOpen(false)
+                    }}
+                >
+                    <IconButton
+                        icon="symbol-string"
+                        label={t('transform')}
+                        title={t('transformHint')}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => setTransformOpen((v) => !v)}
+                    />
+                    {transformOpen && (
+                        <menu>
+                            <li className="transform-chain">
+                                <button
+                                    type="button"
+                                    aria-pressed={chainMode}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                        setChainMode(!chainMode)
+                                        setChain([])
+                                    }}
+                                >
+                                    {chainMode ? '✓ ' : ''}
+                                    {t('chainTransforms')}
+                                </button>
+                            </li>
+                            {chainMode && (
+                                <li className="transform-steps">
+                                    {chain.length
+                                        ? chain.map((key) => t(key)).join(' + ')
+                                        : t('chainEmpty')}
+                                </li>
+                            )}
+                            {(Object.keys(transforms) as TransformKey[]).map((key) => (
+                                <li key={key}>
+                                    <button
+                                        type="button"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() =>
+                                            chainMode
+                                                ? setChain((steps) => [...steps, key])
+                                                : transformSelection(transforms[key])
+                                        }
+                                    >
+                                        {t(key)}
+                                    </button>
+                                </li>
+                            ))}
+                            {chainMode && (
+                                <li>
+                                    <button
+                                        type="button"
+                                        disabled={!chain.length}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                            transformSelection((text) =>
+                                                transformPipeline(text, chain)
+                                            )
+                                            setChain([])
+                                        }}
+                                    >
+                                        {t('applyChain')}
+                                    </button>
+                                </li>
+                            )}
+                        </menu>
+                    )}
+                </span>
                 {active === 'headers' && (
                     <IconButton
                         icon="list-flat"
@@ -508,6 +692,33 @@ export function Editor({
                                         {bodyRaw ? t('formFields') : t('bulkEdit')}
                                     </button>
                                 )}
+                                <span className="body-toolbar-spacer" />
+                                <label className="junk-control muted">
+                                    {t('junkData')}
+                                    <select
+                                        aria-label={t('junkData')}
+                                        value={junkBytes}
+                                        onChange={(e) => setJunkBytes(Number(e.target.value))}
+                                    >
+                                        {[8192, 16384, 32768, 65536, 131072, 1048576].map(
+                                            (size) => (
+                                                <option key={size} value={size}>
+                                                    {size >= 1048576
+                                                        ? `${size / 1048576} MB`
+                                                        : `${size / 1024} KB`}
+                                                </option>
+                                            )
+                                        )}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        className="button secondary"
+                                        title={t('insertJunkHint')}
+                                        onClick={() => insertJunk(junkBytes)}
+                                    >
+                                        {t('insertJunk')}
+                                    </button>
+                                </label>
                             </div>
                         )}
                         {bodyDisabled && (

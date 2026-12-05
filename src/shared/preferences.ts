@@ -1,3 +1,5 @@
+import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
+
 export const preferenceSchema: Record<string, PreferenceSchema> = {
     autoStart: {
         type: 'boolean',
@@ -75,6 +77,37 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: 3607,
         description: '%config.mcp.port%'
     },
+    'mcp.analysisRequestLimit': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 500,
+        default: 15,
+        description: 'Maximum requests returned to MCP clients for analysis per list request.'
+    },
+    'mcp.timeoutSeconds': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 600,
+        default: 60,
+        description: '%config.mcp.timeoutSeconds%'
+    },
+    'mcp.analysisMode': {
+        type: 'string',
+        enum: ['off', 'metadata', 'full'],
+        default: 'off',
+        description: 'Automatically analyze captured traffic with a local LLM.'
+    },
+    'mcp.analysisScope': {
+        type: 'string',
+        enum: ['targets', 'all'],
+        default: 'targets',
+        description: 'Analyze configured targets only or all captured requests.'
+    },
+    'mcp.llmApiBaseUrl': {
+        type: 'string',
+        default: 'http://127.0.0.1:9931/v1',
+        description: 'OpenAI-compatible API base URL for the local LLM.'
+    },
     'grpc.protoFiles': {
         type: 'array',
         items: {
@@ -83,6 +116,31 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: ['**/*.proto'],
         description: '%config.grpc.protoFiles%'
     },
+    targets: {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [],
+        description: 'Target hosts and extensions.'
+    },
+    ...Object.fromEntries(
+        NOISE_GROUPS.map((group) => [
+            noisePreferenceKey(group.id),
+            { type: 'boolean', default: true, description: `Hide ${group.en} requests.` }
+        ])
+    ),
+    ...Object.fromEntries(
+        NOISE_GROUPS.map((group) => [
+            noisePatternsPreferenceKey(group.id),
+            {
+                type: 'array',
+                items: { type: 'string' },
+                default: [...group.tokens],
+                description: `Patterns enabled for the ${group.en} filter.`
+            }
+        ])
+    ),
     rules: {
         type: 'array',
         default: [],
@@ -309,10 +367,40 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         en: 'Loopback port of the MCP endpoint.',
         zh: 'MCP 端点的本地回环端口。'
     },
+    'mcp.analysisRequestLimit': {
+        en: 'Maximum number of requests an MCP client can receive in one list_requests response for analysis. Defaults to the newest 15; the client may request fewer.',
+        zh: 'MCP 客户端单次 list_requests 响应中可获取的分析请求数上限。默认取最新的 15 条；客户端可以请求更少。'
+    },
+    'mcp.timeoutSeconds': {
+        en: 'Maximum time in seconds to wait for each local LLM API request during automatic traffic analysis.',
+        zh: '自动流量分析期间等待本地 LLM API 每次请求的最长时间（秒）。'
+    },
+    'mcp.analysisMode': {
+        en: 'Automatically analyze completed captured requests with the configured OpenAI-compatible model. Off disables analysis; metadata includes URLs, status and headers; full also includes captured text bodies. Traffic is sent to the configured endpoint.',
+        zh: '使用配置的 OpenAI 兼容模型自动分析已完成的抓包请求。关闭表示禁用；元数据包括 URL、状态和请求头；完整模式还会发送已捕获的文本正文。流量会发送到配置的端点。'
+    },
+    'mcp.analysisScope': {
+        en: 'Choose whether automatic LLM analysis is limited to requests matching Tapline Targets or includes all captured requests.',
+        zh: '选择自动 LLM 分析仅限于匹配 Tapline 目标的请求，还是包含所有已捕获请求。'
+    },
+    'mcp.llmApiBaseUrl': {
+        en: 'OpenAI-compatible API base URL for your local model, for example http://127.0.0.1:9931/v1 (llama serve). The first model returned by /models is used.',
+        zh: '本地模型的 OpenAI 兼容 API 基础地址，例如 http://127.0.0.1:9931/v1（llama serve）。将使用 /models 返回的第一个模型。'
+    },
     'grpc.protoFiles': {
         en: 'Glob patterns (relative to the workspace) or absolute paths of .proto files used to decode gRPC messages with field names. Without a matching schema, messages are decoded by field number.',
         zh: '用于解码 gRPC 消息的 .proto 文件：相对工作区的 glob 或绝对路径。没有匹配的 schema 时按字段编号解码。'
     },
+    targets: {
+        en: 'Hosts and extensions marked as targets in the traffic tree.',
+        zh: '在流量树中标记为目标的主机和扩展名。'
+    },
+    ...Object.fromEntries(
+        NOISE_GROUPS.map((group) => [
+            noisePreferenceKey(group.id),
+            { en: `Hide ${group.en} requests.`, zh: `隐藏${group.zh}请求。` }
+        ])
+    ),
     rules: {
         en: 'rules',
         zh: 'rules'

@@ -1,138 +1,167 @@
-import { FUZZ_MARKER } from '../../shared/model'
-import type { ComposeDraft } from '../types/messages'
-import { parseAuth } from './auth'
-import { parseFormBody } from './form'
+import { hasFuzzMarkerText, type ComposeRequest } from '../../shared/model'
 
-/** One `$FUZZ$` occurrence as shown in the Fuzz tab's table. */
+/** One independently selectable `$FUZZ$` occurrence in the request. */
 export interface MarkedLocation {
     location: string
     element: string
+    targetIndex: number
 }
 
-const marked = (value?: string) => !!value?.includes(FUZZ_MARKER)
+const markerMatches = (value: string) => value.match(/\$FUZZ\$|%24FUZZ%24/gi) ?? []
 
-function urlLocations(url: string): MarkedLocation[] {
-    if (!marked(url)) return []
+function decode(value: string) {
     try {
-        const parsed = new URL(url)
-        const rows: MarkedLocation[] = []
-        for (const [name, value] of parsed.searchParams)
-            if (marked(name) || marked(value))
-                rows.push({ location: 'Params', element: name || '(name)' })
-        if (marked(parsed.pathname)) rows.push({ location: 'URL', element: 'path' })
-        if (marked(parsed.host)) rows.push({ location: 'URL', element: 'host' })
-        if (marked(parsed.hash)) rows.push({ location: 'URL', element: 'fragment' })
-        if (!rows.length && marked(url)) rows.push({ location: 'URL', element: 'URL' })
-        return rows
+        return decodeURIComponent(value.replace(/\+/g, ' '))
     } catch {
-        return [{ location: 'URL', element: 'URL' }]
+        return value
     }
 }
 
-function headerLocations(headers: string): MarkedLocation[] {
+function urlLocations(url: string, nextIndex: () => number): MarkedLocation[] {
     const rows: MarkedLocation[] = []
-    for (const line of headers.split('\n')) {
-        const at = line.indexOf(':')
-        if (at <= 0) continue
-        const name = line.slice(0, at).trim()
-        const value = line.slice(at + 1).trim()
-        if (marked(name)) rows.push({ location: 'Headers', element: name })
-        if (!marked(value)) continue
-        if (name.toLowerCase() === 'authorization') {
-            const auth = parseAuth(value)
-            const element =
-                auth.type === 'basic'
-                    ? marked(auth.username)
-                        ? 'username'
-                        : marked(auth.password)
-                          ? 'password'
-                          : 'value'
-                    : auth.type === 'bearer'
-                      ? 'token'
-                      : 'value'
-            rows.push({ location: 'Authorization', element })
-        } else rows.push({ location: 'Headers', element: name })
+    const queryStart = url.indexOf('?')
+    const hashStart = url.indexOf('#')
+    const authorityStart = url.indexOf('://') + 3
+    const authorityDelimiter = authorityStart >= 3 ? url.slice(authorityStart).search(/[/?#]/) : -1
+    const authorityEnd =
+        authorityStart >= 3
+            ? authorityDelimiter < 0
+                ? url.length
+                : authorityStart + authorityDelimiter
+            : -1
+
+    const append = (value: string, location: string, element: string) => {
+        for (const _match of markerMatches(value))
+            rows.push({ location, element, targetIndex: nextIndex() })
+    }
+
+    const rawMarkers = [...url.matchAll(/\$FUZZ\$|%24FUZZ%24/gi)]
+    for (const marker of rawMarkers) {
+        const index = marker.index ?? 0
+        if (hashStart >= 0 && index > hashStart) {
+            append(marker[0], 'URL', 'fragment')
+        } else if (queryStart >= 0 && index > queryStart) {
+            const queryEnd = hashStart >= 0 ? hashStart : url.length
+            const start = url.lastIndexOf('&', index)
+            const end = url.indexOf('&', index)
+            const segment = url.slice(
+                start > queryStart ? start + 1 : queryStart + 1,
+                end >= 0 && end < queryEnd ? end : queryEnd
+            )
+            const equals = segment.indexOf('=')
+            const name = decode(equals < 0 ? segment : segment.slice(0, equals))
+            const valueStart = equals < 0 ? segment.length : equals + 1
+            const markerOffset = index - (start > queryStart ? start + 1 : queryStart + 1)
+            append(
+                marker[0],
+                'Params',
+                markerOffset < valueStart ? name || '(name)' : name || '(value)'
+            )
+        } else if (authorityEnd >= 0 && index >= authorityStart && index < authorityEnd) {
+            append(marker[0], 'URL', 'host')
+        } else {
+            append(marker[0], 'URL', 'path')
+        }
     }
     return rows
 }
 
-function jsonLocations(value: unknown, path: string, rows: MarkedLocation[]) {
-    if (typeof value === 'string') {
-        if (marked(value)) rows.push({ location: 'Body', element: path || 'JSON value' })
-    } else if (Array.isArray(value)) {
-        value.forEach((item, index) => jsonLocations(item, `${path}[${index}]`, rows))
-    } else if (value && typeof value === 'object') {
-        for (const [name, item] of Object.entries(value)) {
-            const child = path ? `${path}.${name}` : name
-            if (marked(name)) rows.push({ location: 'Body', element: child })
-            jsonLocations(item, child, rows)
+function headerLocations(headers: Record<string, string>, nextIndex: () => number) {
+    const rows: MarkedLocation[] = []
+    for (const [name, value] of Object.entries(headers)) {
+        const nameMarkers = markerMatches(name)
+        for (const _marker of nameMarkers)
+            rows.push({ location: 'Headers', element: name, targetIndex: nextIndex() })
+        const valueMarkers = [...value.matchAll(/\$FUZZ\$|%24FUZZ%24/gi)]
+        const auth = name.toLowerCase() === 'authorization'
+        const basicPrefix = /^Basic\s+/i.exec(value)?.[0].length ?? 0
+        const basicSeparator = value.indexOf(':', basicPrefix)
+        for (const marker of valueMarkers) {
+            const element = !auth
+                ? name
+                : basicPrefix > 0 && basicSeparator >= 0
+                  ? (marker.index ?? 0) < basicSeparator
+                      ? 'username'
+                      : 'password'
+                  : /^Bearer\s/i.test(value)
+                    ? 'token'
+                    : 'value'
+            rows.push({
+                location: auth ? 'Authorization' : 'Headers',
+                element,
+                targetIndex: nextIndex()
+            })
         }
     }
+    return rows
 }
 
-function bodyLocations(draft: ComposeDraft, contentType: string): MarkedLocation[] {
-    const body = draft.body ?? ''
-    const mode =
-        draft.bodyDraft?.mode ??
-        (contentType === 'application/x-www-form-urlencoded'
-            ? 'x-www-form-urlencoded'
-            : body
-              ? 'raw'
-              : 'none')
-    if (mode === 'GraphQL') {
-        const rows: MarkedLocation[] = []
-        if (marked(draft.bodyDraft?.query))
-            rows.push({ location: 'Body', element: 'GraphQL query' })
-        if (marked(draft.bodyDraft?.variables))
-            rows.push({ location: 'Body', element: 'GraphQL variables' })
-        if (marked(draft.bodyDraft?.operationName))
-            rows.push({ location: 'Body', element: 'GraphQL operation name' })
+function bodyLocations(body: string, contentType: string, nextIndex: () => number) {
+    const rows: MarkedLocation[] = []
+    const append = (value: string, element: string) => {
+        for (const _marker of markerMatches(value))
+            rows.push({ location: 'Body', element, targetIndex: nextIndex() })
+    }
+
+    if (contentType === 'application/x-www-form-urlencoded') {
+        for (const segment of body.split('&')) {
+            const equals = segment.indexOf('=')
+            const name = decode(equals < 0 ? segment : segment.slice(0, equals))
+            const value = equals < 0 ? '' : segment.slice(equals + 1)
+            append(equals < 0 ? segment : segment.slice(0, equals), `${name || '(name)'} (name)`)
+            append(value, name || '(value)')
+        }
         return rows
     }
-    if (mode === 'form-data') {
-        return (draft.bodyDraft?.parts ?? []).flatMap((part, index) => {
-            const name = part.name || `field ${index + 1}`
-            const rows: MarkedLocation[] = []
-            if (marked(part.name)) rows.push({ location: 'Body', element: `${name} (name)` })
-            if (marked(part.value)) rows.push({ location: 'Body', element: name })
+
+    if (contentType.endsWith('json')) {
+        try {
+            const visit = (value: unknown, path: string) => {
+                if (typeof value === 'string') {
+                    append(value, path || 'JSON value')
+                } else if (Array.isArray(value)) {
+                    value.forEach((item, index) => visit(item, `${path}[${index}]`))
+                } else if (value && typeof value === 'object') {
+                    for (const [name, item] of Object.entries(value)) {
+                        const child = path ? `${path}.${name}` : name
+                        append(name, `${child} (name)`)
+                        visit(item, child)
+                    }
+                }
+            }
+            visit(JSON.parse(body) as unknown, '')
             return rows
-        })
+        } catch {
+            // Invalid JSON is shown as one raw body value below.
+        }
     }
-    if (mode === 'x-www-form-urlencoded') {
-        return parseFormBody(body).flatMap((pair) => {
-            const rows: MarkedLocation[] = []
-            if (marked(pair.name)) rows.push({ location: 'Body', element: pair.name })
-            if (marked(pair.value)) rows.push({ location: 'Body', element: pair.name || '(name)' })
-            return rows
-        })
-    }
-    if (!marked(body)) return []
-    try {
-        const rows: MarkedLocation[] = []
-        jsonLocations(JSON.parse(body), '', rows)
-        return rows.length ? rows : [{ location: 'Body', element: 'JSON value' }]
-    } catch {
-        return [{ location: 'Body', element: 'raw body' }]
-    }
+
+    append(body, 'raw body')
+    return rows
 }
 
-/** Table rows for every marked value in a (Re)Play request. */
-export function fuzzMarkerLocations(draft: ComposeDraft): MarkedLocation[] {
-    const contentType = draft.headers
-        .split('\n')
-        .find((line) => /^\s*content-type\s*:/i.test(line))
-        ?.split(':')[1]
+/** Table rows for every independently selectable marker in a request. */
+export function fuzzMarkerLocations(request: ComposeRequest): MarkedLocation[] {
+    let index = 0
+    const nextIndex = () => index++
+    const contentType = Object.entries(request.headers)
+        .find(([name]) => name.toLowerCase() === 'content-type')?.[1]
         ?.split(';')[0]
         .trim()
         .toLowerCase()
+
     const rows = [
-        ...urlLocations(draft.url),
-        ...headerLocations(draft.headers),
-        ...bodyLocations(draft, contentType ?? '')
+        ...urlLocations(request.url, nextIndex),
+        ...headerLocations(request.headers, nextIndex),
+        ...bodyLocations(request.body, contentType ?? '', nextIndex)
     ]
-    return rows.filter(
-        (row, index) =>
-            rows.findIndex((r) => r.location === row.location && r.element === row.element) ===
-            index
+
+    // Keep malformed or non-text values visible rather than silently hiding a marker.
+    const expected = [request.url, ...Object.entries(request.headers).flat(), request.body].reduce(
+        (count, value) => count + (hasFuzzMarkerText(value) ? markerMatches(value).length : 0),
+        0
     )
+    while (rows.length < expected)
+        rows.push({ location: 'Request', element: 'Marked value', targetIndex: nextIndex() })
+    return rows
 }
