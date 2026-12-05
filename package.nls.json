@@ -36,6 +36,8 @@
     "command.openHost": "Open Host Overview",
     "command.setTarget": "Set as Target",
     "command.unsetTarget": "Unset Target",
+    "command.unsetAllTargets": "Unset all",
+    "command.clearCapturedHosts": "Clear all",
     "command.openText": "Open as Text",
     "command.openSequence": "Open Traffic Panel",
     "view.welcome.stopped": "$(info) Capture is stopped.\nNew integrated terminals and debug sessions will be routed through Tapline automatically once capture starts.\n[$(play) Start Capture](command:tapline.start)\n[$(globe) Open Captured Browser](command:tapline.openBrowser)\nThe browser uses its own isolated profile, routed through the proxy.",

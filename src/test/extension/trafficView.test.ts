@@ -195,7 +195,8 @@ describe('TrafficView structure mode', () => {
         ).toEqual([
             { label: 'New Captured Terminal', command: 'tapline.openTerminal' },
             { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
-            { label: 'Copy Root Certificate Path', command: 'tapline.copyCertificatePath' }
+            { label: 'Copy Root Certificate Path', command: 'tapline.copyCertificatePath' },
+            { label: 'Uninstall Root Certificate', command: 'tapline.uninstallCertificate' }
         ])
         expect(view.getParent(runningActions[0])).toEqual({ kind: 'mainScreen' })
 
@@ -208,7 +209,8 @@ describe('TrafficView structure mode', () => {
             })
         ).toEqual([
             { label: 'Start Capture', command: 'tapline.start' },
-            { label: 'Open Captured Browser', command: 'tapline.openBrowser' }
+            { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
+            { label: 'Uninstall Root Certificate', command: 'tapline.uninstallCertificate' }
         ])
         view.dispose()
     })

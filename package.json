@@ -242,6 +242,16 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.unsetAllTargets",
+                "title": "%command.unsetAllTargets%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearCapturedHosts",
+                "title": "%command.clearCapturedHosts%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -464,6 +474,16 @@
                     "group": "1_target@1"
                 },
                 {
+                    "command": "tapline.unsetAllTargets",
+                    "when": "view == tapline.traffic && viewItem == target-group",
+                    "group": "1_target@2"
+                },
+                {
+                    "command": "tapline.clearCapturedHosts",
+                    "when": "view == tapline.traffic && viewItem == host-divider",
+                    "group": "1_clear@1"
+                },
+                {
                     "command": "tapline.replay",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "inline@1"
@@ -573,6 +593,14 @@
                 },
                 {
                     "command": "tapline.unsetTarget",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.unsetAllTargets",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearCapturedHosts",
                     "when": "false"
                 },
                 {

@@ -94,6 +94,12 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                           label: vscode.l10n.t('Copy Root Certificate Path'),
                           icon: 'copy',
                           command: 'tapline.copyCertificatePath'
+                      },
+                      {
+                          kind: 'mainAction',
+                          label: vscode.l10n.t('Uninstall Root Certificate'),
+                          icon: 'workspace-untrusted',
+                          command: 'tapline.uninstallCertificate'
                       }
                   ]
                 : [
@@ -108,6 +114,12 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                           label: vscode.l10n.t('Open Captured Browser'),
                           icon: 'globe',
                           command: 'tapline.openBrowser'
+                      },
+                      {
+                          kind: 'mainAction',
+                          label: vscode.l10n.t('Uninstall Root Certificate'),
+                          icon: 'workspace-untrusted',
+                          command: 'tapline.uninstallCertificate'
                       }
                   ]
         if (node.kind === 'targetGroup')

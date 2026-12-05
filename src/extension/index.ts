@@ -471,6 +471,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             )
         await preferences.update('targets', targets)
     })
+    command('tapline.unsetAllTargets', () => preferences.update('targets', []))
+    command('tapline.clearCapturedHosts', () => client!.clear())
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
