@@ -25,9 +25,15 @@ describeCore('window sessions', () => {
         socket!: net.Socket
         events: any[] = []
         sequence = 0
-        pending = new Map<number, (message: any) => void>()
+        pending = new Map<number, { resolve(message: any): void; reject(error: Error): void }>()
+        socketError?: Error
         async connect() {
             this.socket = net.connect(pipePath(directory))
+            this.socket.on('error', (error) => {
+                this.socketError = error
+                for (const pending of this.pending.values()) pending.reject(error)
+                this.pending.clear()
+            })
             await new Promise<void>((resolve, reject) => {
                 this.socket.once('connect', resolve)
                 this.socket.once('error', reject)
@@ -36,26 +42,29 @@ describeCore('window sessions', () => {
                 const m = JSON.parse(line)
                 if (m.event) this.events.push(m.event)
                 else {
-                    this.pending.get(m.id)?.(m)
+                    this.pending.get(m.id)?.resolve(m)
                     this.pending.delete(m.id)
                 }
             })
             this.socket.on('close', () => {
                 for (const pending of this.pending.values())
-                    pending({ error: 'Agent connection closed' })
+                    pending.reject(new Error('Agent connection closed'))
                 this.pending.clear()
             })
             peers.push(this)
             return this
         }
         call(method: string, args: object = {}): Promise<any> {
+            if (this.socketError) return Promise.reject(this.socketError)
             const id = ++this.sequence
             return new Promise((resolve, reject) => {
-                this.pending.set(id, (m) =>
-                    m.error
-                        ? reject(new Error(`${method}: ${m.error}\n${stderr}`))
-                        : resolve(m.result)
-                )
+                this.pending.set(id, {
+                    resolve: (message) =>
+                        message.error
+                            ? reject(new Error(`${method}: ${message.error}\n${stderr}`))
+                            : resolve(message.result),
+                    reject
+                })
                 this.socket.write(JSON.stringify({ id, method, ...args }) + '\n')
             })
         }
