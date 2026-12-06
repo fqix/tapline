@@ -282,21 +282,25 @@ llama serve -hf King3Djbl/nexus-security-GGUF:Q4_K_M
 ```
 
 In **Tapline Settings → MCP**, set **Local LLM API base URL** to
-`http://127.0.0.1:9931/v1` and choose **Automatic traffic analysis**:
+`http://127.0.0.1:9931/v1`, then choose **MCP analysis mode** and **Analysis content**:
 
+- **Auto** sends each completed request automatically; **Manual** only analyzes a request
+  when you choose **Analyze with MCP** from its context menu. Auto still allows manual
+  analysis, and analysis never runs while **Enable MCP server** is off.
 - **Off** disables analysis (the default).
 - **Metadata and headers** sends the URL, status and request/response headers.
 - **Full request and response** also sends captured text bodies (up to 12,000 characters
   per body); binary bodies are not sent.
 - **Analysis scope** defaults to **Targets**, using the hosts and extensions in Tapline’s
-  target list. Choose **All** to analyze every captured request.
+  target list. Choose **All** to analyze every captured request automatically.
 - **MCP timeout (seconds)** sets how long each model API request may take (default **60**,
   configurable from 1 to 600 seconds).
+- **Requests per MCP analysis** also caps how many requests are analyzed at the same time.
 
 Analysis runs locally through Llama’s OpenAI-compatible API. The first model returned by
 `/models` is used. Findings are shown with a shield icon and highlight on the matching
-traffic row; hover the icon to read them. Analysis is sequential, and failures are
-reported in the Tapline output channel.
+traffic row; hover the icon to read them. Analysis respects the requests-per-analysis
+limit, and failures are reported in the Tapline output channel.
 
 For each transaction, Tapline sends this system instruction to the model:
 

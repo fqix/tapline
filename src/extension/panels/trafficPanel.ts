@@ -17,7 +17,7 @@ import type {
     TrafficAnalysis,
     Transaction
 } from '../../shared/model'
-import { analyzeTraffic } from '../llmAnalysis'
+import { analyzeTraffic, type AnalysisMode } from '../llmAnalysis'
 import { searchTransactions } from '../../utils/search'
 import {
     toRow,
@@ -105,6 +105,7 @@ export class TrafficPanel implements vscode.Disposable {
     private readonly analysisQueued = new Set<string>()
     private readonly analysisStarted = new Set<string>()
     private readonly analysisModes = new Map<string, string>()
+    private readonly analysisManual = new Set<string>()
     private readonly analysisResults = new Map<
         string,
         { analyzing?: boolean; error?: string; result?: TrafficAnalysis }
@@ -138,6 +139,7 @@ export class TrafficPanel implements vscode.Disposable {
                         this.analysisModes.delete(id)
                         this.analysisStarted.delete(id)
                         this.analysisQueued.delete(id)
+                        this.analysisManual.delete(id)
                         this.dirty.add(id)
                         this.revealed.delete(`${id}:request`)
                         this.revealed.delete(`${id}:response`)
@@ -150,6 +152,8 @@ export class TrafficPanel implements vscode.Disposable {
                 if (change.affectsConfiguration('tapline.filter')) this.postNoise()
                 if (change.affectsConfiguration('tapline.targets')) this.postTargets()
                 if (
+                    change.affectsConfiguration('tapline.mcp.enabled') ||
+                    change.affectsConfiguration('tapline.mcp.analysisTrigger') ||
                     change.affectsConfiguration('tapline.mcp.analysisMode') ||
                     change.affectsConfiguration('tapline.mcp.llmApiBaseUrl') ||
                     change.affectsConfiguration('tapline.mcp.analysisScope') ||
@@ -284,21 +288,39 @@ export class TrafficPanel implements vscode.Disposable {
             this.enqueueAnalysis(transaction)
     }
 
-    retryAnalysis(id: string) {
+    /** Analyze one request on demand, regardless of the automatic analysis mode. */
+    analyze(id: string) {
         const transaction = this.client.transactions.get(id)
-        if (!transaction || !this.analysisResults.get(id)?.error) return
+        if (!transaction) return
+        const config = this.analysisConfig()
+        if (!config.enabled)
+            throw new Error(vscode.l10n.t('Enable MCP in Settings to analyze traffic.'))
+        if (config.mode !== 'metadata' && config.mode !== 'full')
+            throw new Error(vscode.l10n.t('Choose an analysis content other than Off in Settings.'))
+        if (this.analysisQueued.has(id) || this.analysisStarted.has(id)) return
         this.analysisResults.delete(id)
         this.analysisModes.delete(id)
-        this.enqueueAnalysis(transaction)
+        this.analysisManual.delete(id)
+        this.enqueueAnalysis(transaction, true)
+    }
+
+    retryAnalysis(id: string) {
+        this.analyze(id)
     }
 
     private analysisConfig() {
+        const enabled = preferences.get<boolean>('mcp.enabled', true)
+        const trigger = preferences.get<string>('mcp.analysisTrigger', 'auto')
+        const requestLimit = preferences.get<number>('mcp.analysisRequestLimit', 15)
         const mode = preferences.get<string>('mcp.analysisMode', 'off')
         const endpoint = preferences.get<string>('mcp.llmApiBaseUrl', 'http://127.0.0.1:9931/v1')
         const timeoutSeconds = preferences.get<number>('mcp.timeoutSeconds', 60)
         const scope = preferences.get<string>('mcp.analysisScope', 'targets')
         const targets = preferences.get<string[]>('targets', [])
         return {
+            enabled,
+            trigger,
+            requestLimit,
             mode,
             endpoint,
             timeoutSeconds,
@@ -308,32 +330,43 @@ export class TrafficPanel implements vscode.Disposable {
         }
     }
 
-    private enqueueAnalysis(transaction: Transaction) {
+    private enqueueAnalysis(transaction: Transaction, manual = false) {
         const config = this.analysisConfig()
+        const supported = config.mode === 'metadata' || config.mode === 'full'
         const matchesScope =
             config.scope === 'all' ||
             (config.scope === 'targets' &&
                 isTargetRequest(transaction.host, transaction.path, config.targets))
-        if (
-            (config.mode !== 'metadata' && config.mode !== 'full') ||
-            transaction.state === 'pending' ||
-            !matchesScope ||
-            this.analysisQueued.has(transaction.id) ||
-            this.analysisStarted.has(transaction.id) ||
-            this.analysisModes.get(transaction.id) === config.key
-        ) {
-            if (
-                !matchesScope &&
+        const allowed =
+            config.enabled && supported && (manual || (config.trigger === 'auto' && matchesScope))
+        if (!allowed) {
+            const clear =
                 !this.analysisStarted.has(transaction.id) &&
+                (!config.enabled ||
+                    !supported ||
+                    (config.trigger === 'auto' &&
+                        !matchesScope &&
+                        !this.analysisManual.has(transaction.id)))
+            if (
+                clear &&
                 (this.analysisResults.has(transaction.id) || this.analysisModes.has(transaction.id))
             ) {
                 this.analysisResults.delete(transaction.id)
                 this.analysisModes.delete(transaction.id)
+                this.analysisManual.delete(transaction.id)
                 this.dirty.add(transaction.id)
                 this.scheduleRows()
             }
             return
         }
+        if (
+            transaction.state === 'pending' ||
+            this.analysisQueued.has(transaction.id) ||
+            this.analysisStarted.has(transaction.id) ||
+            (!manual && this.analysisModes.get(transaction.id) === config.key)
+        )
+            return
+        if (manual) this.analysisManual.add(transaction.id)
         this.analysisStarted.add(transaction.id)
         this.analysisQueued.add(transaction.id)
         this.analysisQueue.push(transaction.id)
@@ -347,81 +380,98 @@ export class TrafficPanel implements vscode.Disposable {
         if (this.analyzing) return
         this.analyzing = true
         try {
-            while (this.analysisQueue.length) {
-                const id = this.analysisQueue.shift()!
-                this.analysisQueued.delete(id)
-                const transaction = this.client.transactions.get(id)
-                const config = this.analysisConfig()
-                const matchesScope =
-                    config.scope === 'all' ||
-                    (config.scope === 'targets' &&
-                        !!transaction &&
-                        isTargetRequest(transaction.host, transaction.path, config.targets))
-                if (
-                    !transaction ||
-                    (config.mode !== 'metadata' && config.mode !== 'full') ||
-                    !matchesScope ||
-                    transaction.state === 'pending'
-                ) {
-                    const previous = this.analysisResults.get(id)
-                    if (config.mode === 'off' && previous?.result && matchesScope)
-                        this.analysisResults.set(id, { result: previous.result })
-                    else this.analysisResults.delete(id)
-                    this.analysisStarted.delete(id)
-                    this.dirty.add(id)
-                    this.scheduleRows()
-                    continue
-                }
-                try {
-                    const result = await analyzeTraffic(
-                        transaction,
-                        config.mode,
-                        config.endpoint,
-                        config.timeoutSeconds
-                    )
-                    if (this.analysisConfig().key === config.key)
-                        this.analysisResults.set(id, { result })
-                    this.analysisModes.set(id, config.key)
-                } catch (error) {
-                    const message = error instanceof Error ? error.message : String(error)
-                    if (this.analysisConfig().key === config.key)
-                        this.analysisResults.set(id, { error: message })
-                    this.analysisModes.set(id, config.key)
-                    this.client.output.error(
-                        `AI analysis failed for ${transaction.url}: ${message}`
-                    )
-                } finally {
-                    this.analysisStarted.delete(id)
-                    const current = this.analysisConfig()
-                    if (current.key !== config.key) {
-                        if (this.analysisResults.get(id)?.analyzing) this.analysisResults.delete(id)
-                        this.analysisModes.delete(id)
-                    }
-                    const stillMatches =
-                        current.scope === 'all' ||
-                        (current.scope === 'targets' &&
-                            isTargetRequest(transaction.host, transaction.path, current.targets))
-                    if (!stillMatches) {
-                        this.analysisResults.delete(id)
-                        this.analysisModes.delete(id)
-                    }
-                    if (this.client.transactions.has(id)) {
-                        this.dirty.add(id)
-                        this.scheduleRows()
-                    } else {
-                        this.analysisResults.delete(id)
-                        this.analysisModes.delete(id)
-                    }
-                    if (
-                        this.client.transactions.has(id) &&
-                        (current.mode === 'metadata' || current.mode === 'full')
-                    )
-                        this.enqueueAnalysis(transaction)
-                }
-            }
+            const workers = Math.min(
+                10,
+                Math.max(1, Math.floor(this.analysisConfig().requestLimit || 1))
+            )
+            await Promise.all(Array.from({ length: workers }, () => this.drainAnalysisQueue()))
         } finally {
             this.analyzing = false
             if (this.analysisQueue.length) void this.runAnalysisQueue()
+        }
+    }
+
+    private async drainAnalysisQueue() {
+        while (this.analysisQueue.length) {
+            const id = this.analysisQueue.shift()!
+            this.analysisQueued.delete(id)
+            await this.runAnalysis(id)
+        }
+    }
+
+    private async runAnalysis(id: string) {
+        const transaction = this.client.transactions.get(id)
+        const config = this.analysisConfig()
+        const manual = this.analysisManual.has(id)
+        const supported = config.mode === 'metadata' || config.mode === 'full'
+        const matchesScope =
+            config.scope === 'all' ||
+            (config.scope === 'targets' &&
+                !!transaction &&
+                isTargetRequest(transaction.host, transaction.path, config.targets))
+        if (
+            !transaction ||
+            !config.enabled ||
+            !supported ||
+            (!manual && (config.trigger !== 'auto' || !matchesScope)) ||
+            transaction.state === 'pending'
+        ) {
+            this.analysisResults.delete(id)
+            this.analysisStarted.delete(id)
+            this.analysisManual.delete(id)
+            this.dirty.add(id)
+            this.scheduleRows()
+            return
+        }
+        try {
+            const result = await analyzeTraffic(
+                transaction,
+                config.mode as AnalysisMode,
+                config.endpoint,
+                config.timeoutSeconds
+            )
+            if (this.analysisConfig().key === config.key) this.analysisResults.set(id, { result })
+            this.analysisModes.set(id, config.key)
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            if (this.analysisConfig().key === config.key)
+                this.analysisResults.set(id, { error: message })
+            this.analysisModes.set(id, config.key)
+            this.client.output.error(`AI analysis failed for ${transaction.url}: ${message}`)
+        } finally {
+            this.analysisStarted.delete(id)
+            const current = this.analysisConfig()
+            if (current.key !== config.key) {
+                if (this.analysisResults.get(id)?.analyzing) this.analysisResults.delete(id)
+                this.analysisModes.delete(id)
+                this.analysisManual.delete(id)
+            }
+            const stillMatches =
+                current.scope === 'all' ||
+                (current.scope === 'targets' &&
+                    isTargetRequest(transaction.host, transaction.path, current.targets)) ||
+                this.analysisManual.has(id)
+            if (!stillMatches) {
+                this.analysisResults.delete(id)
+                this.analysisModes.delete(id)
+                this.analysisManual.delete(id)
+            }
+            if (this.client.transactions.has(id)) {
+                this.dirty.add(id)
+                this.scheduleRows()
+            } else {
+                this.analysisResults.delete(id)
+                this.analysisModes.delete(id)
+                this.analysisManual.delete(id)
+            }
+            if (
+                this.client.transactions.has(id) &&
+                current.enabled &&
+                current.trigger === 'auto' &&
+                (current.mode === 'metadata' || current.mode === 'full') &&
+                !this.analysisManual.has(id)
+            )
+                this.enqueueAnalysis(transaction)
         }
     }
 
@@ -455,6 +505,7 @@ export class TrafficPanel implements vscode.Disposable {
                     this.analysisModes.delete(id)
                     this.analysisStarted.delete(id)
                     this.analysisQueued.delete(id)
+                    this.analysisManual.delete(id)
                     rows.removed ??= []
                     rows.removed.push(id)
                 }
@@ -971,6 +1022,8 @@ function panelStrings(): Record<string, string> {
         fuzz: vscode.l10n.t('Fuzz'),
         fuzzWordlists: vscode.l10n.t('Wordlists'),
         fuzzAddFiles: vscode.l10n.t('Add files…'),
+        fuzzCheckAll: vscode.l10n.t('Check all'),
+        fuzzUncheckAll: vscode.l10n.t('Uncheck all'),
         fuzzNoFiles: vscode.l10n.t('No wordlists added yet'),
         fuzzLines: vscode.l10n.t('payloads'),
         fuzzPickList: vscode.l10n.t('Select a wordlist to view or edit its payloads'),

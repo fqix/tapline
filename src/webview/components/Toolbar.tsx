@@ -170,12 +170,19 @@ export function Toolbar({
                         onClick={() =>
                             onChange({
                                 ...filters,
+                                // Picking All or Target leaves the host drill-down so the
+                                // chosen scope actually applies to the whole table.
+                                ...(quick === 'all' || quick === 'target'
+                                    ? { host: undefined, hostTarget: undefined }
+                                    : {}),
                                 quick:
                                     quick === 'all'
                                         ? []
-                                        : filters.quick.includes(quick)
-                                          ? filters.quick.filter((selected) => selected !== quick)
-                                          : [...filters.quick, quick]
+                                        : quick === 'target' && filters.host
+                                          ? [...new Set([...filters.quick, quick])]
+                                          : filters.quick.includes(quick)
+                                            ? filters.quick.filter((selected) => selected !== quick)
+                                            : [...filters.quick, quick]
                             })
                         }
                     >

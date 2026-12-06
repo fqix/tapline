@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DEFAULT_WORDLIST_PATHS } from '../../shared/defaultWordlists'
 import { fuzzTargetKey, fuzzTargets, type FuzzTarget } from '../../shared/model'
 import { fuzzMarkerLocations } from '../lib/fuzzMarkers'
 import { t } from '../lib/i18n'
@@ -9,7 +8,7 @@ import { composeRequest, validComposeUrl } from './Composer'
 import { StatusBadge } from './StatusBadge'
 
 export const emptyFuzzDraft = (): FuzzDraft => ({
-    files: [...DEFAULT_WORDLIST_PATHS],
+    files: [],
     delayMs: 0
 })
 
@@ -89,6 +88,9 @@ export function FuzzConfig({
                 ? draft.files.filter((f) => f !== path)
                 : [...draft.files, path]
         })
+    const allSelected = files.length > 0 && files.every((file) => draft.files.includes(file.path))
+    const toggleAll = () =>
+        onChange({ ...draft, files: allSelected ? [] : files.map((file) => file.path) })
     const start = () => {
         setError(undefined)
         if (!validComposeUrl(request.url)) return setError(t('fuzzInvalidUrl'))
@@ -192,6 +194,14 @@ export function FuzzConfig({
             <section>
                 <h4 className="fuzz-head">
                     {t('fuzzWordlists')}
+                    <button
+                        type="button"
+                        className="button secondary"
+                        onClick={toggleAll}
+                        disabled={!files.length}
+                    >
+                        {allSelected ? t('fuzzUncheckAll') : t('fuzzCheckAll')}
+                    </button>
                     <button type="button" className="button secondary" onClick={onPickFiles}>
                         {t('fuzzAddFiles')}
                     </button>

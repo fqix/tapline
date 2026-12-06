@@ -41,6 +41,11 @@ export const settingsCatalog: Record<
     },
     'mcp.enabled': { category: 'mcp', en: 'Enable MCP server', zh: '启用 MCP 服务' },
     'mcp.port': { category: 'mcp', en: 'MCP port', zh: 'MCP 端口' },
+    'mcp.analysisTrigger': {
+        category: 'mcp',
+        en: 'MCP analysis mode',
+        zh: 'MCP 分析模式'
+    },
     'mcp.analysisRequestLimit': {
         category: 'mcp',
         en: 'Requests per MCP analysis',
@@ -53,8 +58,8 @@ export const settingsCatalog: Record<
     },
     'mcp.analysisMode': {
         category: 'mcp',
-        en: 'Automatic traffic analysis',
-        zh: '自动流量分析'
+        en: 'Analysis content',
+        zh: '分析内容'
     },
     'mcp.analysisScope': {
         category: 'mcp',

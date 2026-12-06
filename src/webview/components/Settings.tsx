@@ -309,27 +309,35 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                                 >
                                                     {schema.enum.map((option) => (
                                                         <option key={option} value={option}>
-                                                            {key === 'mcp.analysisMode'
-                                                                ? option === 'off'
+                                                            {key === 'mcp.analysisTrigger'
+                                                                ? option === 'auto'
                                                                     ? zh
-                                                                        ? '关闭'
-                                                                        : 'Off'
-                                                                    : option === 'metadata'
+                                                                        ? '自动'
+                                                                        : 'Auto'
+                                                                    : zh
+                                                                      ? '手动'
+                                                                      : 'Manual'
+                                                                : key === 'mcp.analysisMode'
+                                                                  ? option === 'off'
                                                                       ? zh
-                                                                          ? '元数据和请求头'
-                                                                          : 'Metadata and headers'
-                                                                      : zh
-                                                                        ? '完整请求和响应'
-                                                                        : 'Full request and response'
-                                                                : key === 'mcp.analysisScope'
-                                                                  ? option === 'targets'
-                                                                      ? zh
-                                                                          ? '仅目标'
-                                                                          : 'Targets'
-                                                                      : zh
-                                                                        ? '全部请求'
-                                                                        : 'All'
-                                                                  : option}
+                                                                          ? '关闭'
+                                                                          : 'Off'
+                                                                      : option === 'metadata'
+                                                                        ? zh
+                                                                            ? '元数据和请求头'
+                                                                            : 'Metadata and headers'
+                                                                        : zh
+                                                                          ? '完整请求和响应'
+                                                                          : 'Full request and response'
+                                                                  : key === 'mcp.analysisScope'
+                                                                    ? option === 'targets'
+                                                                        ? zh
+                                                                            ? '仅目标'
+                                                                            : 'Targets'
+                                                                        : zh
+                                                                          ? '全部请求'
+                                                                          : 'All'
+                                                                    : option}
                                                         </option>
                                                     ))}
                                                 </select>

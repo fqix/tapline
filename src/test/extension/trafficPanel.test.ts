@@ -61,8 +61,8 @@ afterEach(() => {
     ui.settings = {}
 })
 
-it('retries a failed AI traffic analysis from a request action', async () => {
-    const transaction = {
+const sampleTransaction = () =>
+    ({
         id: 't1',
         sequence: 1,
         timestamp: 1,
@@ -86,7 +86,10 @@ it('retries a failed AI traffic analysis from a request action', async () => {
         duration: 1,
         tls: true,
         frames: []
-    } as Transaction
+    }) as Transaction
+
+it('retries a failed AI traffic analysis from a request action', async () => {
+    const transaction = sampleTransaction()
     ui.settings = {
         'mcp.analysisMode': 'metadata',
         'mcp.analysisScope': 'all'
@@ -127,6 +130,36 @@ it('retries a failed AI traffic analysis from a request action', async () => {
                 )
             ).toBe(true)
         )
+    } finally {
+        panel.dispose()
+    }
+})
+
+it('waits for a manual MCP analysis when the mode is manual', async () => {
+    const transaction = sampleTransaction()
+    ui.settings = {
+        'mcp.analysisTrigger': 'manual',
+        'mcp.analysisMode': 'metadata',
+        'mcp.analysisScope': 'all'
+    }
+    ui.analyze.mockResolvedValue({ summary: 'No issues', findings: [] })
+    const panel = new TrafficPanel(
+        {} as vscode.ExtensionContext,
+        {
+            transactions: new Map([[transaction.id, transaction]]),
+            rules: () => [],
+            onEvent: () => ({ dispose() {} }),
+            output: { error() {} }
+        } as unknown as AgentClient,
+        {} as PanelActions
+    )
+    try {
+        panel.show()
+        ui.receive!({ type: 'ready' })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(ui.analyze).not.toHaveBeenCalled()
+        panel.retryAnalysis(transaction.id)
+        await vi.waitFor(() => expect(ui.analyze).toHaveBeenCalledTimes(1))
     } finally {
         panel.dispose()
     }

@@ -4,7 +4,6 @@ import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { toCurl, toHAR, type ComposeRequest, type Transaction } from '../shared/model'
-import { targetMatchesHost } from '../shared/targets'
 import { AgentClient } from './client'
 import { ComparisonDocuments } from './providers/comparisonDocuments'
 import { TransactionDocuments } from './providers/transactionDocuments'
@@ -71,6 +70,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             },
             () => client!.compose(request)
         )
+    /** Hosts whose every captured request is in `ids`; they vanish when those are deleted. */
+    const clearedHosts = (ids: string[]) => {
+        const totals = new Map<string, number>()
+        for (const t of client!.transactions.values()) {
+            const host = t.host.toLowerCase()
+            totals.set(host, (totals.get(host) ?? 0) + 1)
+        }
+        const removed = new Map<string, number>()
+        for (const id of ids) {
+            const host = client!.transactions.get(id)?.host.toLowerCase()
+            if (host) removed.set(host, (removed.get(host) ?? 0) + 1)
+        }
+        return [...removed]
+            .filter(([host, count]) => count >= (totals.get(host) ?? 0))
+            .map(([host]) => host)
+    }
+    /** A captured host that no longer exists takes its exact target pin with it. */
+    const pruneTargets = async (hosts: string[]) => {
+        if (!hosts.length) return
+        const gone = new Set(hosts)
+        const targets = preferences.get<string[]>('targets', [])
+        const next = targets.filter((token) => !gone.has(token.toLowerCase()))
+        if (next.length !== targets.length) await preferences.update('targets', next)
+    }
+    const clearAllTraffic = async () => {
+        const gone = [
+            ...new Set([...client!.transactions.values()].map((t) => t.host.toLowerCase()))
+        ]
+        await client!.clear()
+        await pruneTargets(gone)
+    }
     /** Write the given transactions (or all) to a HAR file chosen by the user. */
     const exportHar = async (selected: Transaction[]) => {
         const items = selected.filter(
@@ -170,7 +200,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
                 },
                 confirm
             )
-            if (choice === confirm) await client!.delete(selected)
+            if (choice !== confirm) return
+            const gone = clearedHosts(selected)
+            await client!.delete(selected)
+            await pruneTargets(gone)
         },
         exportHar: (ids) => exportHar(ids.map(byId)),
         saveRules: (rules) => client!.saveRules(rules),
@@ -328,7 +361,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
     })
     command('tapline.toggleRecording', () => client!.setRecording(!client!.recording))
-    command('tapline.clear', () => client!.clear())
+    command('tapline.clear', clearAllTraffic)
     command('tapline.status', async () => {
         const running = client!.running
         const picks: (vscode.QuickPickItem & { run: () => unknown })[] = [
@@ -464,18 +497,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             await preferences.update('targets', [...targets, node.host])
     })
     command('tapline.unsetTarget', async (node?: TrafficNode) => {
-        if (node?.kind !== 'host' && node?.kind !== 'targetToken') return
+        const token =
+            node?.kind === 'targetToken'
+                ? node.token
+                : node?.kind === 'host'
+                  ? node.host
+                  : undefined
+        if (!token) return
         const targets = preferences
             .get<string[]>('targets', [])
-            .filter((token) =>
-                node.kind === 'targetToken'
-                    ? token !== node.token
-                    : !targetMatchesHost(node.host, token)
-            )
+            .filter((value) => value.toLowerCase() !== token.toLowerCase())
         await preferences.update('targets', targets)
     })
     command('tapline.unsetAllTargets', () => preferences.update('targets', []))
-    command('tapline.clearCapturedHosts', () => client!.clear())
+    command('tapline.clearCapturedHosts', clearAllTraffic)
+    command('tapline.clearCapturedHost', async (node?: TrafficNode) => {
+        if (node?.kind !== 'host') return
+        await actions.delete(view.forHost(node.host).map((t) => t.id))
+    })
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)

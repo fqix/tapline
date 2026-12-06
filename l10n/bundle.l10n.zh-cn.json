@@ -403,5 +403,9 @@
     "URL decode": "URL 解码",
     "Chain transforms": "串联转换",
     "Pick transforms in order": "按顺序选择转换",
-    "Apply chain": "应用组合"
+    "Apply chain": "应用组合",
+    "Check all": "全选",
+    "Uncheck all": "全不选",
+    "Enable MCP in Settings to analyze traffic.": "请在设置中启用 MCP 后再分析流量。",
+    "Choose an analysis content other than Off in Settings.": "请在设置中选择“关闭”以外的分析内容。"
 }

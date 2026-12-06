@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DEFAULT_WORDLIST_PATHS } from '../../shared/defaultWordlists'
 import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
 import type { Rule, Transaction } from '../../shared/model'
 import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
@@ -56,8 +55,8 @@ export function useTraffic() {
     const [draft, setDraftState] = useState<ComposeDraft | undefined>(() => state().draft)
     const [fuzzDraft, setFuzzDraftState] = useState<FuzzDraft | undefined>(() => {
         const saved = state().fuzzDraft
-        // Built-in payload lists are ready to run until the user picks their own.
-        return saved?.files.length ? saved : { ...saved, files: [...DEFAULT_WORDLIST_PATHS] }
+        // Wordlists start unchecked; a saved selection is kept as the user left it.
+        return saved ?? { files: [], delayMs: 0 }
     })
     const [fuzzFiles, setFuzzFiles] = useState<FuzzFile[]>(() => state().fuzzFiles ?? [])
     /** Payload text per wordlist, loaded on demand; edits are not written back to disk. */

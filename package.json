@@ -231,6 +231,11 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.clearCapturedHost",
+                "title": "%command.clearCapturedHost%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -463,6 +468,11 @@
                     "group": "1_clear@1"
                 },
                 {
+                    "command": "tapline.clearCapturedHost",
+                    "when": "view == tapline.traffic && (viewItem == host || viewItem == host-target)",
+                    "group": "1_clear@1"
+                },
+                {
                     "command": "tapline.replay",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "inline@1"
@@ -583,6 +593,10 @@
                     "when": "false"
                 },
                 {
+                    "command": "tapline.clearCapturedHost",
+                    "when": "false"
+                },
+                {
                     "command": "tapline.openText",
                     "when": "false"
                 },
@@ -629,7 +643,7 @@
                 },
                 {
                     "command": "tapline.retryAnalysis",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAnalysisFailed",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "2_act@2"
                 },
                 {
