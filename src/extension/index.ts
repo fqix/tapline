@@ -21,6 +21,7 @@ let client: AgentClient | undefined
 /** What `activate` returns; the end-to-end tests drive the extension through it. */
 export interface TaplineApi {
     client: AgentClient
+    preferences: typeof preferences
     setVSCodeProxy(enabled: boolean): Promise<void>
 }
 
@@ -600,7 +601,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             preferences.get<boolean>('autoStart', false) ? startCapture(false) : undefined
         )
         .catch((error) => client!.output.error(String(error)))
-    return { client, setVSCodeProxy: (enabled) => updateVSCodeProxy(client!, enabled) }
+    return {
+        client,
+        preferences,
+        setVSCodeProxy: (enabled) => updateVSCodeProxy(client!, enabled)
+    }
 }
 
 export async function deactivate() {

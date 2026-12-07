@@ -119,6 +119,16 @@ suite('Tapline end to end', function () {
         const extension = vscode.extensions.getExtension<TaplineApi>('fqix.tapline')
         assert.ok(extension, 'extension is installed')
         api = await extension.activate()
+        // Pin the suite's preconditions instead of depending on the one-shot migration
+        // from legacy `tapline.*` settings, which can race on a fresh profile.
+        for (const [key, value] of Object.entries({
+            'ssl.hosts': [],
+            'mcp.port': 3627,
+            autoStart: false,
+            rules: [],
+            port: 0
+        }))
+            await api.preferences.update(key, value)
         origin = await echoServer()
     })
 

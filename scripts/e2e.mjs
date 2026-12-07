@@ -44,9 +44,10 @@ await build({
     logLevel: 'info'
 })
 
-// Fresh user profile exercises legacy global-setting migration. A fixed MCP port away
-// from the default so a developer's own agent never collides, and no host to decrypt so
-// capture starts without a trusted CA.
+// Fresh user profile seeds legacy global settings. The suite re-pins them after
+// activation, so a missed migration cannot change its preconditions. A fixed MCP port
+// away from the default so a developer's own agent never collides, and no host to
+// decrypt so capture starts without a trusted CA.
 const workspace = join(OUT, 'e2e-workspace')
 const userSettings = join(OUT, 'e2e-user-data', 'User')
 mkdirSync(userSettings, { recursive: true })
