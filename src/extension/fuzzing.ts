@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import {
     applyFuzz,
@@ -6,10 +7,13 @@ import {
     type FuzzTarget,
     type Transaction
 } from '../shared/model'
+import type { BypassVariant } from '../shared/bypass'
 import type { FuzzFile, FuzzResult } from '../webview/types/messages'
 
 const MAX_BYTES = 5 * 1024 * 1024
-const MAX_LINES = 20000
+export const MAX_LINES = 20000
+/** Baseline requests sent per target when auto-calibration is on. */
+const CALIBRATION_REQUESTS = 2
 
 export interface Wordlist extends FuzzFile {
     words: string[]
@@ -53,25 +57,35 @@ export async function loadWordlist(path: string): Promise<Wordlist> {
  * Send one request per payload × target through the proxy. Runs to completion
  * unless `stop()` is called; reports progress after each send and never rejects.
  */
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 export function startFuzz({
     lists,
     targets,
     request,
+    variants,
     send,
-    report
+    report,
+    delayMs = 0,
+    calibrate = false
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
     request: ComposeRequest
+    /** Ready-made requests (401/403 bypasses); used instead of wordlists and targets. */
+    variants?: BypassVariant[]
     send(request: ComposeRequest): Promise<Transaction>
     report(report: FuzzReport): void
+    delayMs?: number
+    calibrate?: boolean
 }): FuzzRun {
     const words = lists.flatMap((list) => list.words)
-    const total = words.length * targets.length
+    const total = variants ? variants.length : words.length * targets.length
+    const delay = Math.max(0, Math.floor(delayMs))
     let stopped = false
     let done = 0
     const finished = (async () => {
-        if (!words.length || !targets.length) {
+        if (!variants && (!words.length || !targets.length)) {
             report({
                 running: false,
                 done: 0,
@@ -81,12 +95,30 @@ export function startFuzz({
             return
         }
         report({ running: true, done: 0, total, reset: true })
-        for (const target of targets) {
-            for (const payload of words) {
+        // Auto-calibration: random payloads show which status/size replies are just noise.
+        const baseline: { status: number; bytes: number }[] = []
+        if (calibrate && !variants) {
+            for (const target of targets) {
+                for (let i = 0; i < CALIBRATION_REQUESTS; i++) {
+                    if (stopped) break
+                    try {
+                        const sent = await send(applyFuzz(request, target, randomUUID()))
+                        if (sent.status !== undefined && !sent.error)
+                            baseline.push({ status: sent.status, bytes: sent.responseBytes })
+                    } catch {
+                        // A failed baseline only means less to filter against.
+                    }
+                }
+            }
+        }
+        if (variants) {
+            for (const variant of variants) {
                 if (stopped) break
-                const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
+                if (delay && done) await wait(delay)
+                if (stopped) break
+                const result: FuzzResult = { target: 'Bypass', payload: variant.label }
                 try {
-                    const sent = await send(applyFuzz(request, target, payload))
+                    const sent = await send(variant.request)
                     result.id = sent.id
                     result.status = sent.status
                     result.error = sent.error
@@ -96,8 +128,29 @@ export function startFuzz({
                 done++
                 report({ running: true, done, total, result })
             }
-            if (stopped) break
-        }
+        } else
+            for (const target of targets) {
+                for (const payload of words) {
+                    if (stopped) break
+                    if (delay && done) await wait(delay)
+                    if (stopped) break
+                    const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
+                    try {
+                        const sent = await send(applyFuzz(request, target, payload))
+                        result.id = sent.id
+                        result.status = sent.status
+                        result.error = sent.error
+                        result.baseline = baseline.some(
+                            (b) => b.status === sent.status && b.bytes === sent.responseBytes
+                        )
+                    } catch (error) {
+                        result.error = error instanceof Error ? error.message : String(error)
+                    }
+                    done++
+                    report({ running: true, done, total, result })
+                }
+                if (stopped) break
+            }
         report({ running: false, done, total })
     })()
     return { stop: () => (stopped = true), finished }

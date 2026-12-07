@@ -56,33 +56,6 @@
                 }
             ]
         },
-        "viewsWelcome": [
-            {
-                "view": "tapline.traffic",
-                "contents": "%view.welcome.certificate%",
-                "when": "!tapline.running && tapline.certificateStatus == 'missing'"
-            },
-            {
-                "view": "tapline.traffic",
-                "contents": "%view.welcome.certificateTrust%",
-                "when": "!tapline.running && tapline.certificateStatus == 'installed'"
-            },
-            {
-                "view": "tapline.traffic",
-                "contents": "%view.welcome.certificateTrusted%",
-                "when": "!tapline.running && tapline.certificateStatus == 'trusted'"
-            },
-            {
-                "view": "tapline.traffic",
-                "contents": "%view.welcome.stopped%",
-                "when": "!tapline.running"
-            },
-            {
-                "view": "tapline.traffic",
-                "contents": "%view.welcome.running%",
-                "when": "tapline.running"
-            }
-        ],
         "languages": [
             {
                 "id": "tapline-http",
@@ -164,6 +137,12 @@
                 "icon": "$(debug-restart)"
             },
             {
+                "command": "tapline.retryAnalysis",
+                "title": "%command.retryAnalysis%",
+                "category": "Tapline",
+                "icon": "$(refresh)"
+            },
+            {
                 "command": "tapline.delete",
                 "title": "%command.delete%",
                 "category": "Tapline",
@@ -232,6 +211,31 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.setTarget",
+                "title": "%command.setTarget%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.unsetTarget",
+                "title": "%command.unsetTarget%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.unsetAllTargets",
+                "title": "%command.unsetAllTargets%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearCapturedHosts",
+                "title": "%command.clearCapturedHosts%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearCapturedHost",
+                "title": "%command.clearCapturedHost%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -260,6 +264,12 @@
                 "title": "%command.sendToFuzzer%",
                 "category": "Tapline",
                 "icon": "$(run-all)"
+            },
+            {
+                "command": "tapline.bypass403",
+                "title": "%command.bypass403%",
+                "category": "Tapline",
+                "icon": "$(shield)"
             },
             {
                 "command": "tapline.rules",
@@ -438,6 +448,31 @@
             ],
             "view/item/context": [
                 {
+                    "command": "tapline.setTarget",
+                    "when": "view == tapline.traffic && viewItem == host",
+                    "group": "1_target@1"
+                },
+                {
+                    "command": "tapline.unsetTarget",
+                    "when": "view == tapline.traffic && (viewItem == host-target || viewItem == target-pin)",
+                    "group": "1_target@1"
+                },
+                {
+                    "command": "tapline.unsetAllTargets",
+                    "when": "view == tapline.traffic && viewItem == target-group",
+                    "group": "1_target@2"
+                },
+                {
+                    "command": "tapline.clearCapturedHosts",
+                    "when": "view == tapline.traffic && viewItem == host-divider",
+                    "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.clearCapturedHost",
+                    "when": "view == tapline.traffic && (viewItem == host || viewItem == host-target)",
+                    "group": "1_clear@1"
+                },
+                {
                     "command": "tapline.replay",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "inline@1"
@@ -542,6 +577,26 @@
                     "when": "false"
                 },
                 {
+                    "command": "tapline.setTarget",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.unsetTarget",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.unsetAllTargets",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearCapturedHosts",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearCapturedHost",
+                    "when": "false"
+                },
+                {
                     "command": "tapline.openText",
                     "when": "false"
                 },
@@ -587,19 +642,29 @@
                     "group": "2_act@1"
                 },
                 {
+                    "command": "tapline.retryAnalysis",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@2"
+                },
+                {
                     "command": "tapline.compose",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
-                    "group": "2_act@2"
+                    "group": "2_act@3"
                 },
                 {
                     "command": "tapline.sendToFuzzer",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
-                    "group": "2_act@4"
+                    "group": "2_act@5"
+                },
+                {
+                    "command": "tapline.bypass403",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
+                    "group": "2_act@6"
                 },
                 {
                     "command": "tapline.openText",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
-                    "group": "2_act@3"
+                    "group": "2_act@4"
                 },
                 {
                     "command": "tapline.copyCurl",

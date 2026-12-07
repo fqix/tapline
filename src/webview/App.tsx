@@ -9,12 +9,14 @@ import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
 import { useTraffic } from './hooks/useTraffic'
+import { isNoise } from '../shared/noise'
+import { isTargetRequest } from '../shared/targets'
 import {
-    defaultFilters,
     defaultSort,
     matches,
     parseQuery,
     remoteQuery,
+    resetFilters,
     sortRows,
     type Sort
 } from './lib/filter'
@@ -41,7 +43,10 @@ export function App() {
         fuzzDraft,
         setFuzzDraft,
         fuzzFiles,
+        fuzzTexts,
+        editFuzzList,
         fuzzStatus,
+        noise,
         curlImport,
         setCurlImport
     } = useTraffic()
@@ -89,20 +94,34 @@ export function App() {
     const visible = useMemo(
         () =>
             sortRows(
-                [...rows.values()].filter((row) => matches(row, deferred, terms, remoteIds)),
+                [...rows.values()].filter(
+                    (row) =>
+                        !isNoise(row.host, row.path, noise) &&
+                        matches(row, deferred, terms, remoteIds)
+                ),
                 sort
             ),
-        [rows, deferred, terms, remoteIds, sort]
+        [rows, deferred, terms, remoteIds, sort, noise]
     )
     const hostRows = useMemo(
-        () => (deferred.host ? [...rows.values()].filter((r) => r.host === deferred.host) : []),
-        [rows, deferred.host]
+        () =>
+            deferred.host
+                ? [...rows.values()].filter((r) =>
+                      deferred.hostTarget
+                          ? isTargetRequest(r.host, r.path, [deferred.host!])
+                          : r.host === deferred.host
+                  )
+                : [],
+        [rows, deferred.host, deferred.hostTarget]
     )
     const setLayout = (next: Layout) => {
         setLayoutState(next)
         saveState({ layout: next })
     }
-    const clearFilters = useCallback(() => setFilters(defaultFilters), [setFilters])
+    const clearFilters = useCallback(
+        () => setFilters((current) => resetFilters(current)),
+        [setFilters]
+    )
     // Keep the multi-selection honest when rows disappear or the primary changes elsewhere.
     useEffect(() => {
         setSelection((s) => {
@@ -163,7 +182,7 @@ export function App() {
     )
     const showHost = useCallback(
         (host: string) => {
-            setFilters({ ...defaultFilters, host })
+            setFilters((current) => resetFilters(current, { host }))
             onSelect(undefined)
             setPane('inspector')
         },
@@ -187,6 +206,8 @@ export function App() {
                 fuzzDraft={fuzzDraft ?? emptyFuzzDraft()}
                 onFuzzDraft={setFuzzDraft}
                 fuzzFiles={fuzzFiles}
+                fuzzTexts={fuzzTexts}
+                onFuzzText={editFuzzList}
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
             />
@@ -229,6 +250,7 @@ export function App() {
                         sort={sort}
                         onSort={setSort}
                         focus={focus}
+                        targets={deferred.targets}
                         onClearFilters={clearFilters}
                     />
                 }

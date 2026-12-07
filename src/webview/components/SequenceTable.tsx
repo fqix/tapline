@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { bytes, duration, formatHttpVersion } from '../../shared/model'
-import { columns, toggleSort, type Column, type Sort } from '../lib/filter'
+import { columns, isTarget, toggleSort, type Column, type Sort } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { saveState, state, vscode } from '../lib/vscode'
 import type { Row } from '../types/messages'
@@ -65,6 +65,12 @@ const pathIcon = (row: Row) =>
                   ? 'edit'
                   : undefined
 
+const findingPriority = ['critical', 'high', 'medium', 'low', 'info'] as const
+const primaryFinding = (row: Row) =>
+    [...(row.aiFindings ?? [])].sort(
+        (a, b) => findingPriority.indexOf(a.severity) - findingPriority.indexOf(b.severity)
+    )[0]
+
 export interface SelectOptions {
     /** Add to / remove from the selection (Cmd/Ctrl-click). */
     toggle?: boolean
@@ -76,6 +82,7 @@ const RowView = memo(function RowView({
     row,
     selected,
     primary,
+    target,
     comparisonIds,
     selectedIds,
     onSelect
@@ -84,6 +91,8 @@ const RowView = memo(function RowView({
     selected: boolean
     /** The row the inspector shows (one of the selected). */
     primary: boolean
+    /** The row's host or extension matches the target list. */
+    target: boolean
     comparisonIds?: string[]
     selectedIds?: string[]
     onSelect(id: string, options?: SelectOptions): void
@@ -93,9 +102,19 @@ const RowView = memo(function RowView({
         row.scheme === 'ws' || row.scheme === 'wss'
             ? row.scheme.toUpperCase()
             : formatHttpVersion(row.httpVersion)
+    const findings = row.aiFindings ?? []
+    const topFinding = primaryFinding(row)
+    const findingTitle = `${t('aiFindings')}\n${findings
+        .map(
+            (finding) =>
+                `${finding.severity.toUpperCase()}: ${finding.title}${
+                    finding.evidence ? `\n${finding.evidence}` : ''
+                }`
+        )
+        .join('\n\n')}`
     return (
         <div
-            className={`grid-row ${selected ? 'selected' : ''} ${primary ? 'primary' : ''} ${row.state} ${row.paused ? 'paused' : ''} ${row.paramHits?.length ? 'param-hit' : ''}`}
+            className={`grid-row ${selected ? 'selected' : ''} ${primary ? 'primary' : ''} ${row.state} ${row.paused ? 'paused' : ''} ${row.paramHits?.length ? 'param-hit' : ''} ${target ? 'target-hit' : ''} ${findings.length ? `ai-finding ai-${topFinding?.severity}` : ''}`}
             role="row"
             aria-selected={selected}
             data-vscode-context={JSON.stringify({
@@ -105,6 +124,8 @@ const RowView = memo(function RowView({
                 taplineReplay: !!row.replayOf,
                 taplineMarked: !!row.marked,
                 taplineCanReplay: canReplay,
+                taplineAnalysisFailed: !!row.aiError,
+                taplineDenied: row.status === 401 || row.status === 403,
                 taplineCompareCount: comparisonIds?.length ?? 0,
                 ids:
                     comparisonIds?.length === 2
@@ -140,10 +161,32 @@ const RowView = memo(function RowView({
                     title={row.rules ? t('rulesApplied') : undefined}
                     aria-hidden="true"
                 />
+                {target && (
+                    <span
+                        className="codicon codicon-target target-hit-icon"
+                        title={t('scopeTarget')}
+                    />
+                )}
                 {row.paramHits?.length ? (
                     <span
                         className="codicon codicon-shield param-hit-icon"
                         title={`${t('suspiciousParams')}: ${row.paramHits.join(', ')}`}
+                    />
+                ) : undefined}
+                {findings.length ? (
+                    <span
+                        className={`codicon codicon-shield ai-finding-icon ai-${topFinding?.severity}`}
+                        title={findingTitle}
+                    />
+                ) : row.aiAnalyzing ? (
+                    <span
+                        className="codicon codicon-sync codicon-modifier-spin ai-analyzing-icon"
+                        title={t('aiAnalysisRunning')}
+                    />
+                ) : row.aiError ? (
+                    <span
+                        className="codicon codicon-warning ai-error-icon"
+                        title={t('aiAnalysisFailed', row.aiError)}
                     />
                 ) : undefined}
                 {row.marked && (
@@ -178,6 +221,7 @@ export function SequenceTable({
     sort,
     onSort,
     focus,
+    targets,
     onClearFilters
 }: {
     rows: Row[]
@@ -188,6 +232,8 @@ export function SequenceTable({
     sort: Sort
     onSort(sort: Sort): void
     focus?: { id: string; tick: number }
+    /** Target whitelist used for the row signal. */
+    targets?: string
     onClearFilters(): void
 }) {
     const index = useMemo(() => rows.findIndex((r) => r.id === selected), [rows, selected])
@@ -333,6 +379,7 @@ export function SequenceTable({
                         row={row}
                         selected={row.id === selected || selectedSet.has(row.id)}
                         primary={row.id === selected}
+                        target={isTarget(row, targets ?? '')}
                         comparisonIds={
                             selection.length === 2 && selectedSet.has(row.id)
                                 ? selection

@@ -36,6 +36,19 @@ export interface Timings {
 
 export type TransactionState = 'pending' | 'completed' | 'error'
 
+export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info'
+
+export interface TrafficFinding {
+    severity: FindingSeverity
+    title: string
+    evidence?: string
+}
+
+export interface TrafficAnalysis {
+    summary: string
+    findings: TrafficFinding[]
+}
+
 /** One length-prefixed gRPC message, decoded with the schema when one matched. */
 export interface GrpcMessage {
     index: number
@@ -245,6 +258,8 @@ export interface Settings {
     maxBodyBytes: number
     /** Loopback port of the MCP endpoint; 0 disables it. */
     mcpPort: number
+    /** Maximum requests returned by one MCP list_requests call for analysis. */
+    mcpAnalysisRequestLimit: number
     /** Absolute paths of .proto files used to decode gRPC messages. */
     protoFiles: string[]
     /** Interception rules, applied in order. */
@@ -259,6 +274,7 @@ export const defaultSettings: Settings = {
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
     mcpPort: 3607,
+    mcpAnalysisRequestLimit: 15,
     protoFiles: [],
     rules: []
 }
@@ -283,6 +299,12 @@ export interface ComposeRequest {
 
 /** Text selected with "Set Fuzz" is replaced by this token and filled verbatim. */
 export const FUZZ_MARKER = '$FUZZ$'
+/** The same token after URLSearchParams / percent-encoding (`$` becomes `%24`). */
+const ENCODED_FUZZ_MARKER = encodeURIComponent(FUZZ_MARKER)
+
+/** Marker check for one value; accepts the percent-encoded form used in URLs/forms. */
+export const hasFuzzMarkerText = (value: string) =>
+    value.includes(FUZZ_MARKER) || value.toLowerCase().includes(ENCODED_FUZZ_MARKER.toLowerCase())
 
 /** A value in the base request that each wordlist entry can replace. */
 export type FuzzTarget =
@@ -290,17 +312,19 @@ export type FuzzTarget =
     | { kind: 'header'; name: string }
     | { kind: 'form'; name: string }
     | { kind: 'json'; name: string }
-    | { kind: 'marker' }
+    | { kind: 'marker'; index: number }
     | { kind: 'body' }
 
 export const fuzzTargetKey = (target: FuzzTarget) =>
-    target.kind === 'body' || target.kind === 'marker'
+    target.kind === 'body'
         ? target.kind
-        : `${target.kind}:${target.name}`
+        : target.kind === 'marker'
+          ? `${target.kind}:${target.index}`
+          : `${target.kind}:${target.name}`
 
 export const fuzzTargetLabel = (target: FuzzTarget) => {
     if (target.kind === 'body') return 'Body'
-    if (target.kind === 'marker') return 'Marker'
+    if (target.kind === 'marker') return `Marker ${target.index + 1}`
     const prefix = { query: 'Query', header: 'Header', form: 'Form', json: 'Body JSON' }[
         target.kind
     ]
@@ -309,16 +333,24 @@ export const fuzzTargetLabel = (target: FuzzTarget) => {
 
 /** Is the marker present anywhere in the request that is sent? */
 export const hasFuzzMarker = (request: Pick<ComposeRequest, 'url' | 'headers' | 'body'>) =>
-    [request.url, ...Object.entries(request.headers).flat(), request.body].some((value) =>
-        value.includes(FUZZ_MARKER)
-    )
+    [request.url, ...Object.entries(request.headers).flat(), request.body].some(hasFuzzMarkerText)
 
 /** Fuzzable values of a request, in the order they appear. */
 export function fuzzTargets(
     request: Pick<ComposeRequest, 'url' | 'headers' | 'body' | 'bodyEncoding'>
 ): FuzzTarget[] {
     const targets: FuzzTarget[] = []
-    if (hasFuzzMarker(request)) targets.push({ kind: 'marker' })
+    let markerIndex = 0
+    const addMarkers = (value: string) => {
+        const matches = value.match(/\$FUZZ\$|%24FUZZ%24/gi) ?? []
+        for (const _match of matches) targets.push({ kind: 'marker', index: markerIndex++ })
+    }
+    addMarkers(request.url)
+    for (const [name, value] of Object.entries(request.headers)) {
+        addMarkers(name)
+        addMarkers(value)
+    }
+    addMarkers(request.body)
     try {
         const params = new Set([...new URL(request.url).searchParams.keys()])
         for (const name of params) targets.push({ kind: 'query', name })
@@ -366,9 +398,21 @@ export function applyFuzz(
 ): ComposeRequest {
     if (target.kind === 'body') return { ...request, body: payload, bodyEncoding: undefined }
     if (target.kind === 'marker') {
-        const replace = (value: string) => value.split(FUZZ_MARKER).join(payload)
-        const basicMarker = (value: string) =>
-            /^Basic\s/i.test(value) && value.includes(FUZZ_MARKER)
+        let remaining = target.index
+        const replace = (value: string) => {
+            let replaced = false
+            const result = value.replace(/\$FUZZ\$|%24FUZZ%24/gi, (marker) => {
+                if (remaining > 0) {
+                    remaining--
+                    return marker
+                }
+                if (remaining < 0) return marker
+                remaining = -1
+                replaced = true
+                return marker.startsWith('%') ? encodeURIComponent(payload) : payload
+            })
+            return { value: result, replaced }
+        }
         const encodeBasic = (credentials: string) =>
             'Basic ' +
             btoa(
@@ -376,19 +420,24 @@ export function applyFuzz(
                     String.fromCharCode(b)
                 ).join('')
             )
+        const url = replace(request.url).value
+        const headers = Object.fromEntries(
+            Object.entries(request.headers).map(([name, value]) => {
+                const replacedName = replace(name)
+                const replacedValue = replace(value)
+                const filled =
+                    replacedValue.replaced && /^Basic\s/i.test(value)
+                        ? encodeBasic(replacedValue.value.replace(/^Basic\s+/i, ''))
+                        : replacedValue.value
+                return [replacedName.value, filled]
+            })
+        )
+        const body = replace(request.body).value
         return {
             ...request,
-            url: replace(request.url),
-            headers: Object.fromEntries(
-                Object.entries(request.headers).map(([name, value]) => {
-                    const filled = replace(value)
-                    return [
-                        replace(name),
-                        basicMarker(value) ? encodeBasic(filled.replace(/^Basic\s+/i, '')) : filled
-                    ]
-                })
-            ),
-            body: replace(request.body)
+            url,
+            headers,
+            body
         }
     }
     if (target.kind === 'form') {

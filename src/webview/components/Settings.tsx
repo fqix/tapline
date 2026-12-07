@@ -14,6 +14,11 @@ import {
     type CaptureTarget,
     type Profile
 } from '../../utils/environment'
+import {
+    isNoisePatternsPreferenceKey,
+    NOISE_GROUPS,
+    noisePatternsPreferenceKey
+} from '../../shared/noise'
 import { vscode } from '../lib/vscode'
 import type { HostMessage } from '../types/messages'
 
@@ -88,9 +93,11 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [pending, setPending] = useState(false)
     const [query, setQuery] = useState('')
     const [category, setCategory] = useState<SettingsCategory>('all')
+    const [selectedExamples, setSelectedExamples] = useState<Record<string, string>>({})
     const locale = zh ? 'zh' : 'en'
     const matches = Object.entries(preferenceSchema).filter(
-        ([key]) => key !== 'rules' && matchesSetting(key, query)
+        ([key]) =>
+            key !== 'rules' && !isNoisePatternsPreferenceKey(key) && matchesSetting(key, query)
     )
     const visible = matches.filter(
         ([key]) => category === 'all' || settingsCatalog[key]?.category === category
@@ -221,6 +228,25 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                         visible.map(([key, schema]) => {
                             const value = values[key]
                             const description = preferenceDescriptions[key][zh ? 'zh' : 'en']
+                            const noiseGroup = key.startsWith('filter.')
+                                ? NOISE_GROUPS.find((group) => key === `filter.${group.id}`)
+                                : undefined
+                            const patternsKey = noiseGroup
+                                ? noisePatternsPreferenceKey(noiseGroup.id)
+                                : undefined
+                            const enabledPatterns = new Set(
+                                noiseGroup
+                                    ? (Array.isArray(values[patternsKey!])
+                                          ? (values[patternsKey!] as string[])
+                                          : Boolean(value)
+                                            ? noiseGroup.tokens
+                                            : []
+                                      ).filter((token) => noiseGroup.tokens.includes(token))
+                                    : []
+                            )
+                            const selectedExample = noiseGroup
+                                ? selectedExamples[noiseGroup.id]
+                                : undefined
                             const text =
                                 drafts[key] ??
                                 (schema.type === 'array'
@@ -239,7 +265,30 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                     >
                                         {description}
                                     </p>
-                                    {schema.type === 'boolean' ? (
+                                    {noiseGroup ? (
+                                        <input
+                                            id={`setting-${key}`}
+                                            aria-describedby={`description-${key}`}
+                                            type="checkbox"
+                                            checked={
+                                                enabledPatterns.size === noiseGroup.tokens.length
+                                            }
+                                            ref={(element) => {
+                                                if (element)
+                                                    element.indeterminate =
+                                                        enabledPatterns.size > 0 &&
+                                                        enabledPatterns.size <
+                                                            noiseGroup.tokens.length
+                                            }}
+                                            disabled={pending}
+                                            onChange={(e) =>
+                                                save(
+                                                    patternsKey!,
+                                                    e.target.checked ? [...noiseGroup.tokens] : []
+                                                )
+                                            }
+                                        />
+                                    ) : schema.type === 'boolean' ? (
                                         <input
                                             id={`setting-${key}`}
                                             aria-describedby={`description-${key}`}
@@ -250,7 +299,49 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                         />
                                     ) : (
                                         <>
-                                            {schema.type === 'integer' ? (
+                                            {schema.enum ? (
+                                                <select
+                                                    id={`setting-${key}`}
+                                                    aria-describedby={`description-${key}`}
+                                                    value={String(value)}
+                                                    disabled={pending}
+                                                    onChange={(e) => save(key, e.target.value)}
+                                                >
+                                                    {schema.enum.map((option) => (
+                                                        <option key={option} value={option}>
+                                                            {key === 'mcp.analysisTrigger'
+                                                                ? option === 'auto'
+                                                                    ? zh
+                                                                        ? '自动'
+                                                                        : 'Auto'
+                                                                    : zh
+                                                                      ? '手动'
+                                                                      : 'Manual'
+                                                                : key === 'mcp.analysisMode'
+                                                                  ? option === 'off'
+                                                                      ? zh
+                                                                          ? '关闭'
+                                                                          : 'Off'
+                                                                      : option === 'metadata'
+                                                                        ? zh
+                                                                            ? '元数据和请求头'
+                                                                            : 'Metadata and headers'
+                                                                        : zh
+                                                                          ? '完整请求和响应'
+                                                                          : 'Full request and response'
+                                                                  : key === 'mcp.analysisScope'
+                                                                    ? option === 'targets'
+                                                                        ? zh
+                                                                            ? '仅目标'
+                                                                            : 'Targets'
+                                                                        : zh
+                                                                          ? '全部请求'
+                                                                          : 'All'
+                                                                    : option}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            ) : schema.type === 'integer' ? (
                                                 <input
                                                     id={`setting-${key}`}
                                                     aria-describedby={`description-${key}`}
@@ -258,6 +349,20 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                                     min={schema.minimum}
                                                     max={schema.maximum}
                                                     value={text}
+                                                    onChange={(e) =>
+                                                        setDrafts({
+                                                            ...drafts,
+                                                            [key]: e.target.value
+                                                        })
+                                                    }
+                                                />
+                                            ) : schema.type === 'string' ? (
+                                                <input
+                                                    id={`setting-${key}`}
+                                                    aria-describedby={`description-${key}`}
+                                                    type="url"
+                                                    value={text}
+                                                    disabled={pending}
                                                     onChange={(e) =>
                                                         setDrafts({
                                                             ...drafts,
@@ -324,6 +429,82 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                                 {zh ? '保存' : 'Save'}
                                             </button>
                                         </>
+                                    )}
+                                    {noiseGroup && (
+                                        <div className="settings-examples">
+                                            <small className="muted">
+                                                {zh
+                                                    ? '匹配的域名和扩展名示例'
+                                                    : 'Matching host and extension examples'}
+                                            </small>
+                                            <div className="settings-example-list">
+                                                {noiseGroup.tokens.map((token) => (
+                                                    <div
+                                                        className="settings-example-item"
+                                                        key={token}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={enabledPatterns.has(token)}
+                                                            disabled={pending}
+                                                            aria-label={
+                                                                zh
+                                                                    ? `启用 ${token}`
+                                                                    : `Enable ${token}`
+                                                            }
+                                                            onChange={(e) => {
+                                                                const next = new Set(
+                                                                    enabledPatterns
+                                                                )
+                                                                if (e.target.checked)
+                                                                    next.add(token)
+                                                                else next.delete(token)
+                                                                save(patternsKey!, [...next])
+                                                            }}
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            className="settings-example"
+                                                            aria-expanded={
+                                                                selectedExample === token
+                                                            }
+                                                            aria-controls={`filter-example-${noiseGroup.id}`}
+                                                            onClick={() =>
+                                                                setSelectedExamples((previous) => ({
+                                                                    ...previous,
+                                                                    [noiseGroup.id]:
+                                                                        previous[noiseGroup.id] ===
+                                                                        token
+                                                                            ? ''
+                                                                            : token
+                                                                }))
+                                                            }
+                                                        >
+                                                            {token}
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <p
+                                                className="settings-example-match muted"
+                                                id={`filter-example-${noiseGroup.id}`}
+                                                aria-live="polite"
+                                            >
+                                                {selectedExample
+                                                    ? `${zh ? '示例请求' : 'Example request'}: ${sampleRequest(selectedExample)} — ${
+                                                          enabledPatterns.has(selectedExample)
+                                                              ? zh
+                                                                  ? '启用此过滤器时会隐藏'
+                                                                  : 'hidden while this filter is enabled'
+                                                              : zh
+                                                                ? '停用此过滤器时会显示'
+                                                                : 'shown while this filter is disabled'
+                                                      }`
+                                                    : zh
+                                                      ? '点击示例查看会被匹配的请求。'
+                                                      : 'Click an example to see a request it matches.'}
+                                            </p>
+                                        </div>
                                     )}
                                     {key === 'port' && (
                                         <div className="settings-proxy-actions">
@@ -412,4 +593,10 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             </div>
         </section>
     )
+}
+
+function sampleRequest(token: string): string {
+    if (token.startsWith('.')) return `https://example.com/assets/sample${token}`
+    const host = token.startsWith('*.') ? `api.${token.slice(2)}` : token
+    return `https://${host}/resource`
 }

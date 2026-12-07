@@ -8,10 +8,12 @@ import {
     isHtmlRow,
     isJsRow,
     isJsonRow,
+    isTarget,
     matches,
     parseQuery,
     quickFilters,
     remoteQuery,
+    resetFilters,
     sortRows,
     toggleSort,
     type Filters
@@ -131,13 +133,13 @@ describe('matches', () => {
         expect(matches(ok, filters({ text: 'nope' }))).toBe(false)
     })
     it('applies quick status classes', () => {
-        expect(matches(ok, filters({ quick: '2xx' }))).toBe(true)
-        expect(matches(notFound, filters({ quick: '2xx' }))).toBe(false)
-        expect(matches(notFound, filters({ quick: '4xx' }))).toBe(true)
-        expect(matches(pending, filters({ quick: 'pending' }))).toBe(true)
-        expect(matches(failed, filters({ quick: 'error' }))).toBe(true)
-        expect(matches(notFound, filters({ quick: 'error' }))).toBe(true)
-        expect(matches(ok, filters({ quick: 'error' }))).toBe(false)
+        expect(matches(ok, filters({ quick: ['2xx'] }))).toBe(true)
+        expect(matches(notFound, filters({ quick: ['2xx'] }))).toBe(false)
+        expect(matches(notFound, filters({ quick: ['4xx'] }))).toBe(true)
+        expect(matches(pending, filters({ quick: ['pending'] }))).toBe(true)
+        expect(matches(failed, filters({ quick: ['error'] }))).toBe(true)
+        expect(matches(notFound, filters({ quick: ['error'] }))).toBe(true)
+        expect(matches(ok, filters({ quick: ['error'] }))).toBe(false)
     })
     it('applies quick type and protocol filters', () => {
         const jsonRow = row(10, 'https://api.example.com/data', {
@@ -177,18 +179,18 @@ describe('matches', () => {
             responseHeaders: { 'Content-Type': 'text/html' }
         })
 
-        expect(matches(jsonRow, filters({ quick: 'json' }))).toBe(true)
-        expect(matches(jsonRow, filters({ quick: 'js' }))).toBe(false)
-        expect(matches(jsRow, filters({ quick: 'json' }))).toBe(false)
-        expect(matches(jsRow, filters({ quick: 'js' }))).toBe(true)
-        expect(matches(htmlRow, filters({ quick: 'js' }))).toBe(false)
-        expect(matches(htmlRow, filters({ quick: 'html' }))).toBe(true)
-        expect(matches(htmlErrorRow, filters({ quick: 'html' }))).toBe(false)
-        expect(matches(redirectRow, filters({ quick: 'html' }))).toBe(false)
-        expect(matches(optionsRow, filters({ quick: 'html' }))).toBe(false)
-        expect(matches(wsRow, filters({ quick: 'html' }))).toBe(false)
-        expect(matches(wsRow, filters({ quick: 'ws' }))).toBe(true)
-        expect(matches(jsonRow, filters({ quick: 'ws' }))).toBe(false)
+        expect(matches(jsonRow, filters({ quick: ['json'] }))).toBe(true)
+        expect(matches(jsonRow, filters({ quick: ['js'] }))).toBe(false)
+        expect(matches(jsRow, filters({ quick: ['json'] }))).toBe(false)
+        expect(matches(jsRow, filters({ quick: ['js'] }))).toBe(true)
+        expect(matches(htmlRow, filters({ quick: ['js'] }))).toBe(false)
+        expect(matches(htmlRow, filters({ quick: ['html'] }))).toBe(true)
+        expect(matches(htmlErrorRow, filters({ quick: ['html'] }))).toBe(false)
+        expect(matches(redirectRow, filters({ quick: ['html'] }))).toBe(false)
+        expect(matches(optionsRow, filters({ quick: ['html'] }))).toBe(false)
+        expect(matches(wsRow, filters({ quick: ['html'] }))).toBe(false)
+        expect(matches(wsRow, filters({ quick: ['ws'] }))).toBe(true)
+        expect(matches(jsonRow, filters({ quick: ['ws'] }))).toBe(false)
     })
     it('restricts to a host and hides tunnels', () => {
         expect(matches(ok, filters({ host: 'api.example.com' }))).toBe(true)
@@ -196,18 +198,108 @@ describe('matches', () => {
         expect(matches(tunnel, filters({}))).toBe(true)
         expect(matches(tunnel, filters({ hideTunnels: true }))).toBe(false)
     })
+    it('filters to requests matching a clicked host or extension target', () => {
+        const subdomain = row(31, 'https://api.example.com/users')
+        const root = row(32, 'https://example.com/')
+        const image = row(33, 'https://cdn.test/image.png')
+        const unrelated = row(34, 'https://other.test/page')
+
+        expect(matches(subdomain, filters({ host: 'example.com', hostTarget: true }))).toBe(true)
+        expect(matches(root, filters({ host: '*.example.com', hostTarget: true }))).toBe(true)
+        expect(matches(image, filters({ host: '.png', hostTarget: true }))).toBe(true)
+        expect(matches(unrelated, filters({ host: '.png', hostTarget: true }))).toBe(false)
+        expect(matches(subdomain, filters({ host: 'example.com' }))).toBe(false)
+    })
+    it('marks target domains/subdomains and extensions without filtering rows', () => {
+        const asset = row(20, 'https://cdn.example.com/assets/app.js')
+        const root = row(21, 'https://example.com/')
+        const other = row(22, 'https://other.test/image.png')
+        expect(isTarget(ok, 'example.com')).toBe(true)
+        expect(isTarget(asset, 'cdn.example.com')).toBe(true)
+        expect(isTarget(root, '*.example.com')).toBe(true)
+        expect(isTarget(asset, 'example.com .js')).toBe(true)
+        expect(isTarget(other, '.js')).toBe(false)
+        expect(isTarget(other, 'example.com')).toBe(false)
+        // The target list is a signal only; it must not hide other requests.
+        expect(matches(other, filters({ targets: 'example.com' }))).toBe(true)
+    })
+    it('filters to all configured target hosts and extensions', () => {
+        const subdomain = row(23, 'https://www.example.com/')
+        const secondDomain = row(24, 'https://test.net/api')
+        const unrelated = row(25, 'https://elsewhere.net/')
+        const targets = 'example.com test.net'
+
+        expect(matches(subdomain, filters({ quick: ['target'], targets }))).toBe(true)
+        expect(matches(secondDomain, filters({ quick: ['target'], targets }))).toBe(true)
+        expect(matches(unrelated, filters({ quick: ['target'], targets }))).toBe(false)
+        expect(matches(unrelated, filters({ quick: ['target'] }))).toBe(false)
+    })
+    it('filters requests with ordinary query parameters', () => {
+        const withParams = row(29, 'https://api.example.com/data?version=1')
+        const withoutParams = row(30, 'https://api.example.com/data')
+
+        expect(withParams.hasParams).toBe(true)
+        expect(withoutParams.hasParams).toBe(false)
+        expect(matches(withParams, filters({ quick: ['params'] }))).toBe(true)
+        expect(matches(withoutParams, filters({ quick: ['params'] }))).toBe(false)
+    })
+    it('combines multiple quick filters across groups', () => {
+        const targetJson = row(26, 'https://api.example.com/data', {
+            responseHeaders: { 'Content-Type': 'application/json' }
+        })
+        const targetHtml = row(27, 'https://api.example.com/page', {
+            responseHeaders: { 'Content-Type': 'text/html' }
+        })
+        const targetJsonWithParams = {
+            ...targetJson,
+            hasParams: true,
+            paramHits: ['SSRF']
+        }
+        const filtersOn = filters({
+            quick: ['2xx', '4xx', 'json', 'target', 'params'],
+            targets: 'example.com'
+        })
+
+        expect(matches(targetJsonWithParams, filtersOn)).toBe(true)
+        expect(matches(targetJson, filtersOn)).toBe(false)
+        expect(matches(targetHtml, filtersOn)).toBe(false)
+        expect(
+            matches(
+                row(28, 'https://other.example.net/data', {
+                    status: 404,
+                    responseHeaders: { 'Content-Type': 'application/json' }
+                }),
+                filtersOn
+            )
+        ).toBe(false)
+    })
+    it('preserves multiple targets when resetting transient filters', () => {
+        const current = filters({
+            text: 'status:500',
+            host: 'api.example.com',
+            targets: 'example.com test.net'
+        })
+
+        expect(resetFilters(current, { host: 'test.net' })).toEqual(
+            filters({ host: 'test.net', targets: 'example.com test.net' })
+        )
+        expect(resetFilters(current)).toEqual(filters({ targets: 'example.com test.net' }))
+    })
     it('reports whether filters are active', () => {
         expect(isFiltered(filters({}))).toBe(false)
-        expect(isFiltered(filters({ quick: 'json' }))).toBe(true)
-        expect(isFiltered(filters({ quick: 'js' }))).toBe(true)
-        expect(isFiltered(filters({ quick: 'html' }))).toBe(true)
-        expect(isFiltered(filters({ quick: 'ws' }))).toBe(true)
+        expect(isFiltered(filters({ quick: ['json'] }))).toBe(true)
+        expect(isFiltered(filters({ quick: ['js'] }))).toBe(true)
+        expect(isFiltered(filters({ quick: ['html'] }))).toBe(true)
+        expect(isFiltered(filters({ quick: ['ws'] }))).toBe(true)
+        expect(isFiltered(filters({ quick: ['target'] }))).toBe(true)
+        expect(isFiltered(filters({ quick: ['params'] }))).toBe(true)
     })
 })
 
 describe('quickFilters and media type helpers', () => {
-    it('defines the complete list of 11 quick filters', () => {
+    it('defines the complete list of 13 quick filters', () => {
         expect(quickFilters).toEqual([
+            'target',
             'all',
             '2xx',
             '3xx',
@@ -218,7 +310,8 @@ describe('quickFilters and media type helpers', () => {
             'json',
             'js',
             'html',
-            'ws'
+            'ws',
+            'params'
         ])
     })
 

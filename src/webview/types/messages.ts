@@ -1,11 +1,12 @@
 import type { CaptureTarget } from '../../utils/environment'
-import { suspiciousCategories } from '../../shared/suspiciousParams'
+import { parameterInfo } from '../../shared/suspiciousParams'
 import type {
     BreakpointEdit,
     ComposeRequest,
     FuzzTarget,
     Rule,
     RulePhase,
+    TrafficFinding,
     Transaction
 } from '../../shared/model'
 
@@ -58,10 +59,17 @@ export type Row = Pick<
     rules: number
     /** Vulnerability classes of the request's query/form parameter names. */
     paramHits: string[]
+    /** Whether the request has any query, form, multipart or JSON parameters. */
+    hasParams: boolean
+    /** Findings from automatic local LLM analysis, when enabled. */
+    aiFindings?: TrafficFinding[]
+    aiAnalyzing?: boolean
+    aiError?: string
 }
 
 /** Row projection shared by the extension host and tests. */
 export function toRow(t: Transaction): Row {
+    const params = parameterInfo(t)
     const type = Object.entries(t.responseHeaders ?? {}).find(
         ([k]) => k.toLowerCase() === 'content-type'
     )?.[1]
@@ -89,7 +97,8 @@ export function toRow(t: Transaction): Row {
         paused: t.paused,
         local: t.local,
         rules: t.rules?.length ?? 0,
-        paramHits: suspiciousCategories(t),
+        paramHits: params.categories,
+        hasParams: params.hasParams,
         contentType: (type ?? '').split(';')[0].trim().toLowerCase(),
         websocket: t.frames.length > 0 || t.status === 101 || t.scheme.startsWith('ws'),
         events: t.events?.length,
@@ -122,9 +131,15 @@ export type HostMessage =
     /** Select a row and scroll it into view (tree click, replay). */
     | { type: 'focus'; id: string }
     /** Filter the table to one host and show its overview. */
-    | { type: 'host'; host: string }
+    | { type: 'host'; host: string; target?: boolean }
+    /** Clear the host filter while preserving other filters. */
+    | { type: 'clearHost' }
+    /** Target hosts and extensions, shared with the traffic tree. */
+    | { type: 'targets'; targets: string[] }
     /** The current rule set (on ready and whenever the setting changes). */
     | { type: 'rules'; rules: Rule[] }
+    /** Noise groups enabled in Settings; matching rows are hidden. */
+    | { type: 'noise'; groups: Record<string, boolean> }
     /**
      * Ids matching the host-evaluated part of a filter query (bodies, headers).
      * `scanned` lists the ids the answer covers when it is a delta.
@@ -139,6 +154,8 @@ export type HostMessage =
     | { type: 'frameResent'; id: string; frameId: string; error?: string }
     /** Wordlists read by the host, with the number of payloads loaded from each. */
     | { type: 'fuzzFiles'; files: FuzzFile[] }
+    /** Payloads of one wordlist, requested when the user opens it in the editor. */
+    | { type: 'fuzzList'; path: string; words: string[] }
     /** One message per payload, plus start and finish messages without a result. */
     | {
           type: 'fuzzStatus'
@@ -168,12 +185,15 @@ export type PanelMessage =
     | { type: 'select'; id: string | undefined }
     | { type: 'delete'; ids: string[] }
     | { type: 'exportHar'; ids: string[] }
+    | { type: 'saveTargets'; targets: string[] }
     | { type: 'saveRules'; rules: Rule[] }
     | { type: 'pickFile'; ruleId: string }
     | { type: 'resume'; id: string; edit: BreakpointEdit }
     | { type: 'abort'; id: string }
     | { type: 'compose'; request: ComposeRequest }
     | { type: 'pickFuzzFiles' }
+    /** Load one wordlist's payloads for viewing or editing in the webview. */
+    | { type: 'readFuzzList'; path: string }
     | { type: 'startFuzz'; start: FuzzStart }
     | { type: 'stopFuzz' }
     /** Parse a curl command on the host (curlconverter) into a composer draft. */
@@ -191,6 +211,8 @@ export interface FuzzResult {
     payload: string
     status?: number
     error?: string
+    /** The reply matched the auto-calibration baseline (same status and size). */
+    baseline?: boolean
 }
 
 export interface FuzzFile {
@@ -203,6 +225,12 @@ export interface FuzzStart {
     request: ComposeRequest
     files: string[]
     targets: FuzzTarget[]
+    /** Payloads edited in the webview; these are used instead of the file contents. */
+    words?: Record<string, string[]>
+    /** Delay between requests in ms; 0 sends as fast as possible. */
+    delayMs?: number
+    /** Send random-payload baseline requests and mark matching replies as noise. */
+    calibrate?: boolean
 }
 
 export type Layout = 'stacked' | 'side'
@@ -212,6 +240,12 @@ export type Pane = 'inspector' | 'stats' | 'rules' | 'composer'
 /** Fuzz wordlists; the base request is the same draft the (Re)Play editor holds. */
 export interface FuzzDraft {
     files: string[]
+    /** Enabled request locations, stored as `fuzzTargetKey` values. */
+    targetKeys?: string[]
+    /** Delay between requests in ms; 0 sends as fast as possible. */
+    delayMs?: number
+    /** Send random-payload baseline requests and mark matching replies as noise. */
+    calibrate?: boolean
 }
 
 /** Composer contents; headers are `Name: value` lines. */
@@ -235,6 +269,9 @@ export interface PanelState {
     layout?: Layout
     filter?: string
     host?: string
+    hostTarget?: boolean
+    /** Target hosts/extensions that get a signal in the table. */
+    targets?: string
     ratio?: number
     collapsed?: string[]
     bodyView?: Record<string, string>

@@ -27,12 +27,12 @@ export interface TaplineApi {
 export async function activate(context: vscode.ExtensionContext): Promise<TaplineApi> {
     await preferences.initialize(context)
     client = new AgentClient(context)
-    const view = new TrafficView(client)
+    const certificate = new CertificateTrust(client)
+    const view = new TrafficView(client, certificate)
     const documents = new TransactionDocuments(client)
     const comparisons = new ComparisonDocuments()
     const environment = new CaptureEnvironment(context, client)
     const capturedBrowser = new CapturedBrowser(client, context.globalStorageUri.fsPath)
-    const certificate = new CertificateTrust(client)
     const protos = new ProtoIndex(client)
     const byId = (id: string) => {
         const t = client!.transactions.get(id)
@@ -70,6 +70,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             },
             () => client!.compose(request)
         )
+    /** Hosts whose every captured request is in `ids`; they vanish when those are deleted. */
+    const clearedHosts = (ids: string[]) => {
+        const totals = new Map<string, number>()
+        for (const t of client!.transactions.values()) {
+            const host = t.host.toLowerCase()
+            totals.set(host, (totals.get(host) ?? 0) + 1)
+        }
+        const removed = new Map<string, number>()
+        for (const id of ids) {
+            const host = client!.transactions.get(id)?.host.toLowerCase()
+            if (host) removed.set(host, (removed.get(host) ?? 0) + 1)
+        }
+        return [...removed]
+            .filter(([host, count]) => count >= (totals.get(host) ?? 0))
+            .map(([host]) => host)
+    }
+    /** A captured host that no longer exists takes its exact target pin with it. */
+    const pruneTargets = async (hosts: string[]) => {
+        if (!hosts.length) return
+        const gone = new Set(hosts)
+        const targets = preferences.get<string[]>('targets', [])
+        const next = targets.filter((token) => !gone.has(token.toLowerCase()))
+        if (next.length !== targets.length) await preferences.update('targets', next)
+    }
+    const clearAllTraffic = async () => {
+        const gone = [
+            ...new Set([...client!.transactions.values()].map((t) => t.host.toLowerCase()))
+        ]
+        await client!.clear()
+        await pruneTargets(gone)
+    }
     /** Write the given transactions (or all) to a HAR file chosen by the user. */
     const exportHar = async (selected: Transaction[]) => {
         const items = selected.filter(
@@ -169,7 +200,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
                 },
                 confirm
             )
-            if (choice === confirm) await client!.delete(selected)
+            if (choice !== confirm) return
+            const gone = clearedHosts(selected)
+            await client!.delete(selected)
+            await pruneTargets(gone)
         },
         exportHar: (ids) => exportHar(ids.map(byId)),
         saveRules: (rules) => client!.saveRules(rules),
@@ -177,6 +211,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         abort: (id) => client!.abort(id)
     }
     const panel = new TrafficPanel(context, client, actions)
+    context.subscriptions.push(
+        view.view.onDidChangeSelection((event) => {
+            if (!event.selection.length) panel.clearHost()
+        })
+    )
     const settingsPanel = new SettingsPanel(context, client)
     const status = vscode.window.createStatusBarItem(
         'tapline.status',
@@ -322,7 +361,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
     })
     command('tapline.toggleRecording', () => client!.setRecording(!client!.recording))
-    command('tapline.clear', () => client!.clear())
+    command('tapline.clear', clearAllTraffic)
     command('tapline.status', async () => {
         const running = client!.running
         const picks: (vscode.QuickPickItem & { run: () => unknown })[] = [
@@ -375,6 +414,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     })
     command('tapline.openHost', (node?: TrafficNode) => {
         if (node?.kind === 'host') panel.showHost(node.host)
+    })
+    command('tapline.openTarget', (node?: TrafficNode) => {
+        if (node?.kind === 'targetToken') panel.showTarget(node.token)
     })
     for (const [name, action] of Object.entries({
         compareOriginal,
@@ -430,6 +472,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         const t = one(node)
         if (t) panel.focus((await replay(t)).id)
     })
+    command('tapline.retryAnalysis', (context?: { id?: string }) => {
+        if (context?.id) panel.retryAnalysis(context.id)
+    })
     command('tapline.openSequence', () => panel.show())
     command('tapline.delete', async (node?: TrafficNode | { id?: string; ids?: string[] }) => {
         const ids =
@@ -445,6 +490,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.exportHar', (node?: TrafficNode) =>
         exportHar(node ? view.selected(node) : [...client!.transactions.values()])
     )
+    command('tapline.setTarget', async (node?: TrafficNode) => {
+        if (node?.kind !== 'host') return
+        const targets = preferences.get<string[]>('targets', [])
+        if (!targets.includes(node.host))
+            await preferences.update('targets', [...targets, node.host])
+    })
+    command('tapline.unsetTarget', async (node?: TrafficNode) => {
+        const token =
+            node?.kind === 'targetToken'
+                ? node.token
+                : node?.kind === 'host'
+                  ? node.host
+                  : undefined
+        if (!token) return
+        const targets = preferences
+            .get<string[]>('targets', [])
+            .filter((value) => value.toLowerCase() !== token.toLowerCase())
+        await preferences.update('targets', targets)
+    })
+    command('tapline.unsetAllTargets', () => preferences.update('targets', []))
+    command('tapline.clearCapturedHosts', clearAllTraffic)
+    command('tapline.clearCapturedHost', async (node?: TrafficNode) => {
+        if (node?.kind !== 'host') return
+        await actions.delete(view.forHost(node.host).map((t) => t.id))
+    })
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
@@ -454,6 +524,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
             throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be fuzzed'))
         panel.showFuzzer(composeDraft(t))
+    })
+    command('tapline.bypass403', (node?: TrafficNode) => {
+        const t = one(node)
+        if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
+            throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))
+        panel.showFuzzer(composeDraft(t))
+        panel.runBypass({
+            url: t.url,
+            method: t.method,
+            headers: t.requestHeaders,
+            body: t.requestBody,
+            replayOf: t.id
+        })
     })
     command('tapline.settings', () => settingsPanel.show())
     command('tapline.rules', () => panel.showPane('rules'))

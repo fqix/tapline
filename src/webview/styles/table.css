@@ -239,6 +239,39 @@ body.resizing-column {
 .grid-row.selected.param-hit .param-hit-icon {
     color: inherit;
 }
+.grid-row.target-hit .target-hit-icon {
+    color: var(--ok);
+}
+.grid-row.ai-finding {
+    box-shadow: inset 2px 0 var(--bad);
+}
+.grid-row.ai-finding.ai-medium {
+    box-shadow: inset 2px 0 var(--warn);
+}
+.grid-row.ai-finding.ai-low,
+.grid-row.ai-finding.ai-info {
+    box-shadow: inset 2px 0 var(--vscode-charts-blue, #3794ff);
+}
+.grid-row .ai-finding-icon,
+.grid-row .ai-error-icon {
+    margin-right: 4px;
+}
+.grid-row .ai-critical,
+.grid-row .ai-high,
+.grid-row .ai-error-icon {
+    color: var(--bad);
+}
+.grid-row .ai-medium {
+    color: var(--warn);
+}
+.grid-row .ai-low,
+.grid-row .ai-info,
+.grid-row .ai-analyzing-icon {
+    color: var(--vscode-charts-blue, #3794ff);
+}
+.grid-row.selected.target-hit .target-hit-icon {
+    color: inherit;
+}
 .grid-row .seq,
 .grid-row .c-proto {
     color: var(--vscode-descriptionForeground);

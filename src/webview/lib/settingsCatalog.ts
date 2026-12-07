@@ -1,9 +1,11 @@
 import { preferenceDescriptions } from '../../shared/preferences'
+import { NOISE_GROUPS, noisePreferenceKey } from '../../shared/noise'
 
 export const settingsCategories = [
     { id: 'general', en: 'General', zh: '常规' },
     { id: 'capture', en: 'Capture & HTTPS', zh: '抓包与 HTTPS' },
     { id: 'environment', en: 'Terminal & Debug', zh: '终端与调试' },
+    { id: 'filters', en: 'Filters', zh: '过滤' },
     { id: 'mcp', en: 'MCP', zh: 'MCP' },
     { id: 'grpc', en: 'gRPC', zh: 'gRPC' }
 ] as const
@@ -39,7 +41,44 @@ export const settingsCatalog: Record<
     },
     'mcp.enabled': { category: 'mcp', en: 'Enable MCP server', zh: '启用 MCP 服务' },
     'mcp.port': { category: 'mcp', en: 'MCP port', zh: 'MCP 端口' },
-    'grpc.protoFiles': { category: 'grpc', en: 'Protobuf schemas', zh: 'Protobuf 文件' }
+    'mcp.analysisTrigger': {
+        category: 'mcp',
+        en: 'MCP analysis mode',
+        zh: 'MCP 分析模式'
+    },
+    'mcp.analysisRequestLimit': {
+        category: 'mcp',
+        en: 'Requests per MCP analysis',
+        zh: '每次 MCP 分析的请求数'
+    },
+    'mcp.timeoutSeconds': {
+        category: 'mcp',
+        en: 'MCP timeout (seconds)',
+        zh: 'MCP 超时时间（秒）'
+    },
+    'mcp.analysisMode': {
+        category: 'mcp',
+        en: 'Analysis content',
+        zh: '分析内容'
+    },
+    'mcp.analysisScope': {
+        category: 'mcp',
+        en: 'Analysis scope',
+        zh: '分析范围'
+    },
+    'mcp.llmApiBaseUrl': {
+        category: 'mcp',
+        en: 'Local LLM API base URL',
+        zh: '本地 LLM API 地址'
+    },
+    'grpc.protoFiles': { category: 'grpc', en: 'Protobuf schemas', zh: 'Protobuf 文件' },
+    targets: { category: 'filters', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
+    ...Object.fromEntries(
+        NOISE_GROUPS.map((group) => [
+            noisePreferenceKey(group.id),
+            { category: 'filters' as const, en: group.en, zh: group.zh }
+        ])
+    )
 }
 
 /** Match every search term against names, descriptions, keys and category labels. */
