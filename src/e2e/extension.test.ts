@@ -158,9 +158,17 @@ suite('Tapline end to end', function () {
         // Diagnostics only: a hook that throws would make Mocha skip the remaining tests.
         try {
             const { connected, running, port, mcpUrl } = api.client
+            // The suite configures the extension through legacy user settings. What VS Code
+            // holds for them now, next to what the extension is running with.
+            const legacy = vscode.workspace.getConfiguration('tapline')
+            const userSettings = {
+                'mcp.port': legacy.inspect('mcp.port')?.globalValue,
+                'ssl.hosts': legacy.inspect('ssl.hosts')?.globalValue
+            }
             console.log(
                 `\n--- Tapline after "${this.currentTest.title}" failed ---\n` +
-                    `${JSON.stringify({ connected, running, port, mcpUrl })}\n${taplineLog()}\n---`
+                    `${JSON.stringify({ connected, running, port, mcpUrl, userSettings })}\n` +
+                    `${taplineLog()}\n---`
             )
         } catch (error) {
             console.log(`Could not read the Tapline log: ${error}`)

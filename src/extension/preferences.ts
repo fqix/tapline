@@ -45,6 +45,12 @@ export class Preferences {
     private storage?: vscode.Memento
     private snapshot = ''
     private listeners = new Set<(event: Change) => void>()
+    /**
+     * Legacy settings copied over by this activation, `undefined` when that had already
+     * happened. Logged on start: a setting that was not migrated silently falls back to its
+     * default, which is otherwise indistinguishable from a setting that was never made.
+     */
+    migrated?: string[]
     readonly onDidChange = (listener: (event: Change) => void) => {
         this.listeners.add(listener)
         return {
@@ -57,14 +63,17 @@ export class Preferences {
         this.storage = context.globalState
         if (!this.storage.get('preferences.migrated')) {
             const legacy = vscode.workspace.getConfiguration('tapline')
+            this.migrated = []
             for (const [key, schema] of Object.entries(preferenceSchema)) {
                 const value = legacy.inspect(key)?.globalValue
                 if (
                     value !== undefined &&
                     this.storage.get(`preferences.${key}`) === undefined &&
                     validatePreference(value, schema)
-                )
+                ) {
                     await this.storage.update(`preferences.${key}`, value)
+                    this.migrated.push(key)
+                }
             }
             await this.storage.update('preferences.migrated', true)
         }
