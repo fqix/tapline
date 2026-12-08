@@ -162,10 +162,17 @@ describeCore('window sessions', () => {
             expect((await windows[0].call('snapshot')).transactions).toHaveLength(0)
             expect((await windows[1].call('snapshot')).transactions).toHaveLength(1)
             const unfinished = net.connect(started[0].port, '127.0.0.1')
+            // Stopping the window may drop this connection with a reset instead of a clean
+            // close. Either way it is closed; without a listener the reset is an uncaught
+            // error that fails the whole run although every test passed.
+            unfinished.on('error', () => {})
             const unfinishedClosed = new Promise<void>((resolve) =>
                 unfinished.once('close', () => resolve())
             )
-            await new Promise<void>((resolve) => unfinished.once('connect', resolve))
+            await new Promise<void>((resolve, reject) => {
+                unfinished.once('connect', resolve)
+                unfinished.once('error', reject)
+            })
             await windows[0].call('stop')
             await unfinishedClosed
             const restarted = await windows[0].call('start')
