@@ -27,6 +27,10 @@ export interface TaplineApi {
 export async function activate(context: vscode.ExtensionContext): Promise<TaplineApi> {
     await preferences.initialize(context)
     client = new AgentClient(context)
+    if (preferences.migrated)
+        client.output.info(
+            `Migrated legacy settings: ${preferences.migrated.join(', ') || 'none found'}`
+        )
     const certificate = new CertificateTrust(client)
     const view = new TrafficView(client, certificate)
     const documents = new TransactionDocuments(client)

@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process'
 import http from 'node:http'
 import net from 'node:net'
 import { join } from 'node:path'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { X509Certificate } from 'node:crypto'
 import { httpsServer, selfSigned, viaProxyTLS } from '../test/helpers/helpers'
 import { promisify } from 'node:util'
@@ -97,6 +97,31 @@ function echoServer() {
     })
 }
 
+/**
+ * What the extension wrote to its output channel since the last call. That channel is the
+ * only record of why a start or a request went wrong, and the test runner does not show it.
+ * VS Code keeps it under the scratch user data directory `.vscode-test.mjs` points at.
+ */
+let logRead = 0
+function taplineLog() {
+    const logs = join(
+        vscode.workspace.workspaceFolders![0].uri.fsPath,
+        '..',
+        'e2e-user-data',
+        'logs'
+    )
+    const files = existsSync(logs)
+        ? readdirSync(logs, { recursive: true, encoding: 'utf8' })
+              .filter((name) => name.endsWith('Tapline.log'))
+              .sort()
+        : []
+    if (!files.length) return `(no Tapline.log under ${logs})`
+    const text = readFileSync(join(logs, files.at(-1)!), 'utf8')
+    const added = text.slice(logRead)
+    logRead = text.length
+    return added.split('\n').slice(-200).join('\n') || '(nothing new)'
+}
+
 const setRules = async (rules: Rule[]) => {
     await vscode.extensions
         .getExtension<TaplineApi>('fqix.tapline')!
@@ -126,6 +151,28 @@ suite('Tapline end to end', function () {
         await setRules([])
         origin?.server.close()
         if (api?.client.running) await api.client.stop()
+    })
+
+    teardown(function () {
+        if (this.currentTest?.state !== 'failed') return
+        // Diagnostics only: a hook that throws would make Mocha skip the remaining tests.
+        try {
+            const { connected, running, port, mcpUrl } = api.client
+            // The suite configures the extension through legacy user settings. What VS Code
+            // holds for them now, next to what the extension is running with.
+            const legacy = vscode.workspace.getConfiguration('tapline')
+            const userSettings = {
+                'mcp.port': legacy.inspect('mcp.port')?.globalValue,
+                'ssl.hosts': legacy.inspect('ssl.hosts')?.globalValue
+            }
+            console.log(
+                `\n--- Tapline after "${this.currentTest.title}" failed ---\n` +
+                    `${JSON.stringify({ connected, running, port, mcpUrl, userSettings })}\n` +
+                    `${taplineLog()}\n---`
+            )
+        } catch (error) {
+            console.log(`Could not read the Tapline log: ${error}`)
+        }
     })
 
     test('activates and registers its commands', async () => {
