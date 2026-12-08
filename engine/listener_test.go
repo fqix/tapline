@@ -65,8 +65,14 @@ func TestTrackedConnDeadlineResetIsAtomic(t *testing.T) {
 		}
 	})
 	<-delayed.resetStarted
-	// Wake the pump to inspect the new deadline before the reset finishes.
-	conn.readWake <- struct{}{}
+	// Wake the pump to inspect the new deadline before the reset finishes. It may not
+	// have taken the wake-up of the first SetReadDeadline yet, and is then already on
+	// its way to that check: a blocking send would wait for a pump that waits for the
+	// reset this test is holding back.
+	select {
+	case conn.readWake <- struct{}{}:
+	default:
+	}
 	select {
 	case <-delayed.reads:
 		t.Error("read restarted before deadline reset completed")
