@@ -5,6 +5,8 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0]
+
 ### Added
 
 - Rules can match on more than the URL and method: `match` takes request `headers`,
