@@ -97,7 +97,8 @@ func (s *session) askBody(ctx context.Context, msg map[string]any, body io.ReadC
 		return ipc.Message{}, ctx.Err()
 	case result := <-replies:
 		if result.Error != "" {
-			return ipc.Message{}, errors.New(result.Error)
+			// The refusal itself may say how to fail, so it travels with the error.
+			return result, errors.New(result.Error)
 		}
 		return result, nil
 	}

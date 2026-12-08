@@ -59,6 +59,8 @@ export interface RequestDecision {
     local?: { status: number; headers: WireHeaders; body: Buffer }
     /** Fail the request with a 502 (breakpoint abort). */
     abort?: string
+    /** With `abort`: drop the client's connection instead of answering with the 502. */
+    disconnect?: boolean
     throttle?: Throttle
 }
 export interface ResponseDecision {
@@ -427,7 +429,12 @@ export class Inspector {
                     })) || {}
                 if (!this.sessions.has(id)) return
                 if (decision.abort) {
-                    this.send({ type: 'request-result', id, error: decision.abort })
+                    this.send({
+                        type: 'request-result',
+                        id,
+                        error: decision.abort,
+                        ...(decision.disconnect ? { disconnect: true } : {})
+                    })
                     void buffered.read().catch(() => {})
                     return
                 }

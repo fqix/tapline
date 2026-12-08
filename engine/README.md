@@ -46,6 +46,8 @@ ID and source `socket` metadata, including the inbound window identity. The
 controller returns inspection, request/response edits, local answers, or aborts.
 Bodies use `<id>:<phase>:in|out` streams with `chunk`, `credit` and `end` frames.
 Only one chunk per stream remains unacknowledged, providing bounded backpressure.
+A `request-result` with `error` answers 502; with `disconnect` as well, the client's
+connection is dropped without an answer (HTTP/3 keeps the 502).
 `abort` cancels the session; `failure` records transport errors; `closed` completes
 lifecycle cleanup. Opaque tunnel completion ignores only local `io.ErrClosedPipe`
 teardown races; network errors remain failures.

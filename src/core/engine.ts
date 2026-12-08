@@ -40,6 +40,7 @@ import {
     defaultSettings,
     isHostIntercepted,
     matchHost,
+    matchesRequest,
     ruleLabel,
     ruleMatches,
     type BreakpointEdit,
@@ -95,6 +96,11 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
     private matched = new Map<string, Rule[]>()
     /** Transactions held at a breakpoint, resolved by `resume` / `abort`. */
     private holds = new Map<string, (result: BreakpointEdit | 'abort') => void>()
+    /**
+     * Requests a `timeout` fault leaves unanswered. Unlike `holds` they are not let go when
+     * the list is cleared: they end with their connection or with capture.
+     */
+    private stalls = new Map<string, () => void>()
 
     constructor(
         readonly directory: string,
@@ -249,6 +255,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.inspector = undefined
         this.running = false
         for (const id of this.holds.keys()) this.release(id)
+        for (const id of this.stalls.keys()) this.unstall(id)
         if (this.backend) await this.backend.stop(this)
         else await inspector?.stop()
         for (const t of this.transactions.values())
@@ -430,9 +437,20 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             t.requestHeaders = flatten(info.headers)
             this.publish(t)
         }
-        const rules = this.settings.rules.filter(
-            (r) => r.enabled && ruleMatches(r, info.method, info.url)
+        let rules = this.settings.rules.filter(
+            (r) =>
+                r.enabled &&
+                ruleMatches(r, info.method, info.url) &&
+                matchesRequest(r.match, info.url, info.headers)
         )
+        // Reading the body buffers it in full, so only do it for a rule that got this far.
+        if (rules.some((r) => r.match?.body)) {
+            const text = decodeBody(
+                await info.body(),
+                getHeader(info.headers, 'content-encoding')
+            ).bytes.toString('utf8')
+            rules = rules.filter((r) => !r.match?.body || text.includes(r.match.body))
+        }
         if (!rules.length) return undefined
         this.matched.set(id, rules)
         const decision: RequestDecision = {}
@@ -442,6 +460,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         let headers: WireHeaders = { ...info.headers }
         let body: Buffer | undefined
         let hold = false
+        let stall = false
         const decoded = async () =>
             decodeBody(body ?? (await info.body()), getHeader(headers, 'content-encoding')).bytes
         rules: for (const rule of rules) {
@@ -493,9 +512,28 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                 case 'breakpoint':
                     if (rule.request && t) hold = true
                     break
+                case 'fault':
+                    if (rule.fault === 'timeout') stall = true
+                    else {
+                        decision.abort = `Connection closed by Tapline rule "${ruleLabel(rule)}"`
+                        decision.disconnect = true
+                    }
+                    applied.push(ruleLabel(rule))
+                    break rules
             }
         }
-        if (hold && t && !decision.local) {
+        if (stall) {
+            if (t) {
+                this.describeRequest(t, method, url, headers)
+                t.rules = applied
+                this.publish(t)
+            }
+            // Never answered: this ends when the client gives up or capture stops.
+            await new Promise<void>((resolve) => this.stalls.set(id, resolve))
+            decision.abort = 'Left without an answer by a Tapline rule'
+            return decision
+        }
+        if (hold && t && !decision.local && !decision.abort) {
             // Show the request as it stands after the rules above, then wait for the user.
             const original = body ?? (await decoded())
             this.describeRequest(t, method, url, headers)
@@ -595,6 +633,10 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         if (!resolve) return
         this.holds.delete(id)
         resolve('abort')
+    }
+    private unstall(id: string) {
+        this.stalls.get(id)?.()
+        this.stalls.delete(id)
     }
     /** Let a transaction held at a breakpoint continue, with the user's edits. */
     resume(id: string, edit: BreakpointEdit = {}) {
@@ -831,6 +873,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.captures.delete(id)
         this.matched.delete(id)
         this.release(id)
+        this.unstall(id)
         if (!t) return
         if (t.state === 'pending') {
             if (t.scheme === 'connect' || t.frames.length || t.status === 101) this.finish(t)
@@ -842,6 +885,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.captures.delete(id)
         this.matched.delete(id)
         this.release(id)
+        this.unstall(id)
         if (t) this.finish(t, error)
     }
 

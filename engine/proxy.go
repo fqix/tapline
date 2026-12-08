@@ -167,7 +167,13 @@ func (r *runtime) onRequest(req *http.Request, pc *goproxy.ProxyCtx) (*http.Requ
 		"type": "request", "request": requestMetadata(req), "socket": r.socketMetadata(req),
 	}, req.Body, func() http.Header { return originalRequest.Trailer })
 	if err != nil {
-		return req, failedResponse(req, session, err)
+		// Finish first: closing the connection also ends the session, and whichever gets
+		// there first decides whether the controller's reason is reported.
+		response := failedResponse(req, session, err)
+		if result.Disconnect {
+			r.disconnect(req)
+		}
+		return req, response
 	}
 	if result.Local {
 		session.local = true
@@ -355,6 +361,15 @@ func localResponse(req *http.Request, result ipc.Message, output *ipc.BodyReader
 		Header: ipc.HTTPHeaders(result.Headers), ContentLength: contentLength(ipc.HTTPHeaders(result.Headers)),
 		Body:    &forwardBody{body: output, finish: func() { session.finish(output.EOF(), nil) }},
 		Request: req, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+	}
+}
+
+// disconnect drops the client's connection so that it gets no answer at all: the
+// response the proxy still writes for a failed request then has nowhere to go. Requests
+// that did not arrive over a tracked connection (HTTP/3) keep the plain failure.
+func (r *runtime) disconnect(req *http.Request) {
+	if value, ok := r.connections.Load(req.RemoteAddr); ok {
+		closeQuietly(value.(*trackedConn))
 	}
 }
 

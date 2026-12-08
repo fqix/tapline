@@ -156,14 +156,16 @@ export interface Transaction {
 // ---- rules ---------------------------------------------------------------
 
 export type RulePhase = 'request' | 'response'
-export type RuleKind = 'breakpoint' | 'rewrite' | 'mapLocal' | 'mapRemote' | 'block' | 'throttle'
+export type RuleKind =
+    'breakpoint' | 'rewrite' | 'mapLocal' | 'mapRemote' | 'block' | 'throttle' | 'fault'
 export const ruleKinds: RuleKind[] = [
     'breakpoint',
     'rewrite',
     'mapLocal',
     'mapRemote',
     'block',
-    'throttle'
+    'throttle',
+    'fault'
 ]
 
 /** Header, status, URL and body edits applied by a rewrite rule (or at a breakpoint). */
@@ -180,6 +182,20 @@ export interface Edit {
     bodyReplace?: { pattern: string; replacement: string }
 }
 
+/**
+ * Conditions on the request beyond its URL and method; every one given must hold. A value
+ * is compared exactly, or as a case-insensitive wildcard when it contains `*`; an empty
+ * value only asks for the header or parameter to be present.
+ */
+export interface RuleMatch {
+    /** Request headers, by case-insensitive name. */
+    headers?: Record<string, string>
+    /** Query parameters; any occurrence of a repeated one may match. */
+    query?: Record<string, string>
+    /** Text the decoded request body contains. */
+    body?: string
+}
+
 interface RuleBase {
     id: string
     enabled: boolean
@@ -188,6 +204,7 @@ interface RuleBase {
     url?: string
     /** Comma-separated methods, case-insensitive; empty matches every method. */
     method?: string
+    match?: RuleMatch
 }
 
 export type Rule = RuleBase &
@@ -209,6 +226,11 @@ export type Rule = RuleBase &
           }
         | { kind: 'block'; status?: number }
         | { kind: 'throttle'; latencyMs?: number; kbps?: number }
+        | {
+              kind: 'fault'
+              /** `timeout` never answers; `close` drops the connection without an answer. */
+              fault: 'timeout' | 'close'
+          }
     )
 
 /** Fields a user can change while a transaction is held at a breakpoint. */
@@ -244,6 +266,36 @@ export function ruleMatches(rule: Pick<Rule, 'url' | 'method'>, method: string, 
         if (wanted.length && !wanted.includes(method.toUpperCase())) return false
     }
     return matchWildcard(rule.url ?? '', url)
+}
+
+const matchValue = (pattern: string, value: string) =>
+    pattern === '' || (pattern.includes('*') ? matchWildcard(pattern, value) : value === pattern)
+
+/**
+ * The header and query conditions of a rule. The body condition is not checked here: it
+ * needs the request body, which is only read when a rule that got this far asks for it.
+ */
+export function matchesRequest(
+    match: RuleMatch | undefined,
+    url: string,
+    headers: Record<string, string | string[] | undefined>
+): boolean {
+    for (const [name, pattern] of Object.entries(match?.headers ?? {})) {
+        const values = Object.entries(headers)
+            .filter(
+                ([key, value]) => key.toLowerCase() === name.toLowerCase() && value !== undefined
+            )
+            .flatMap(([, value]) => value as string | string[])
+        if (!values.some((value) => matchValue(pattern, value))) return false
+    }
+    const conditions = Object.entries(match?.query ?? {})
+    if (conditions.length) {
+        if (!URL.canParse(url)) return false
+        const query = new URL(url).searchParams
+        for (const [name, pattern] of conditions)
+            if (!query.getAll(name).some((value) => matchValue(pattern, value))) return false
+    }
+    return true
 }
 
 export const ruleLabel = (rule: Rule) => rule.name?.trim() || rule.kind

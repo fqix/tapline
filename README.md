@@ -45,7 +45,8 @@ the original, decode grpcbin fields with the workspace `.proto`._
 - **Targets** — the target button in the toolbar marks requests whose domain/subdomain or
   file extension matches the list; matching rows get a target signal and other rows stay
   visible.
-- **Rules** — breakpoints, rewrite, map local, map remote, block and throttle
+- **Rules** — breakpoints, rewrite, map local, map remote, block, throttle and fault
+  injection, matched by URL, method, headers, query and body
   ([below](#rules)).
 - **Fuzzing** — the first tab in (Re)Play: pick local wordlist files, insert `$FUZZ$`
   anywhere in the request, then send one request per payload; results appear in the traffic
@@ -172,7 +173,7 @@ own proxy at the live capture port, and take it back off again.
 
 Rules apply in order to every request whose URL matches the wildcard pattern (`*`
 matches anything, a pattern without `*` is a prefix, empty matches all) and, optionally,
-one of the listed methods. Open the editor with the ruler button or _Tapline: Rules…_;
+one of the listed methods and the conditions under `match`. Open the editor with the ruler button or _Tapline: Rules…_;
 _Break on This URL_ in a row's context menu adds a breakpoint. Example rule data:
 
 ```jsonc
@@ -196,9 +197,28 @@ _Break on This URL_ in a row's context menu adds a breakpoint. Example rule data
     { "kind": "mapLocal", "url": "*/feature-flags", "body": "{\"beta\": true}", "status": 200 },
     { "kind": "mapRemote", "url": "https://api.example.com/*", "to": "http://localhost:8080" },
     { "kind": "block", "url": "*://telemetry.*", "status": 403 },
-    { "kind": "throttle", "url": "*", "latencyMs": 800, "kbps": 256 }
+    { "kind": "throttle", "url": "*", "latencyMs": 800, "kbps": 256 },
+    {
+        "kind": "fault",
+        "url": "*/v1/payments*",
+        "method": "POST",
+        "match": {
+            "headers": { "X-Env": "staging", "Authorization": "Bearer *" },
+            "query": { "dryRun": "" },
+            "body": "\"amount\":0"
+        },
+        "fault": "close"
+    }
 ]
 ```
+
+`match` narrows any rule further, and every condition in it must hold:
+
+- `headers` and `query` map a name to the value it must have. A value is compared
+  exactly, as a case-insensitive wildcard when it contains `*`, and an empty value only
+  asks for the header or parameter to be present. Header names are case-insensitive.
+- `body` is text the request body must contain, after decompression. A rule with a body
+  condition buffers the request body before it is forwarded.
 
 | Kind         | Effect                                                                                                    |
 | ------------ | --------------------------------------------------------------------------------------------------------- |
@@ -208,6 +228,10 @@ _Break on This URL_ in a row's context menu adds a breakpoint. Example rule data
 | `mapRemote`  | Sends the request to `to` (origin, optional path prefix), keeping the path and query; `Host` follows.     |
 | `block`      | Refuses with `status` (default 403) without contacting the server.                                        |
 | `throttle`   | Delays forwarding by `latencyMs` and paces both bodies at `kbps`.                                         |
+| `fault`      | `timeout` never answers, until the client gives up; `close` drops the connection without an answer.       |
+
+A `fault` never reaches the server. `close` ends the client's whole connection, so on
+HTTP/2 the other requests on it fail too; over HTTP/3 it answers 502 instead.
 
 Rewritten and edited bodies are sent uncompressed with `Content-Encoding` removed;
 `text/event-stream` responses are never buffered, so only their status and headers can

@@ -1116,6 +1116,7 @@ function panelStrings(): Record<string, string> {
         'kind.mapRemote': vscode.l10n.t('Map Remote'),
         'kind.block': vscode.l10n.t('Block'),
         'kind.throttle': vscode.l10n.t('Throttle'),
+        'kind.fault': vscode.l10n.t('Fault'),
         'kindHelp.breakpoint': vscode.l10n.t(
             'Pause matching requests or responses so you can edit them before they continue.'
         ),
@@ -1132,6 +1133,17 @@ function panelStrings(): Record<string, string> {
         'kindHelp.throttle': vscode.l10n.t(
             'Add latency and cap bandwidth to simulate slow networks.'
         ),
+        'kindHelp.fault': vscode.l10n.t(
+            'Fail the request like a broken network: never answer, or drop the connection.'
+        ),
+        fault: vscode.l10n.t('Failure'),
+        'fault.timeout': vscode.l10n.t('No answer, until the client gives up'),
+        'fault.close': vscode.l10n.t('Close the connection without an answer'),
+        matchMore: vscode.l10n.t('More conditions'),
+        matchHeaders: vscode.l10n.t('Request headers'),
+        matchQuery: vscode.l10n.t('Query parameters'),
+        matchBody: vscode.l10n.t('Body contains'),
+        matchHint: vscode.l10n.t('one per line; a name alone means present; * is a wildcard'),
         filterHelp: vscode.l10n.t('Filter syntax'),
         filterHelpText: vscode.l10n.t(
             'Words match the URL, method or status. Use key:value terms to narrow down; prefix - to negate. body:, header:, req: and res: search headers and bodies; param:ssrf finds requests with those parameter names.'
