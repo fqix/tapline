@@ -517,6 +517,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                 setHeader(headers, 'host', new URL(url).host)
             }
             if (edit.headers) headers = toWire(edit.headers)
+            if (edit.headerEdits) applyHeaderEdits(headers, edit.headerEdits)
             if (edit.body !== undefined && !t.requestBinary) body = Buffer.from(edit.body)
         }
         if (body !== undefined) {
@@ -685,6 +686,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                 }
                 if (edit.status) status = edit.status
                 if (edit.headers) headers = toWire(edit.headers)
+                if (edit.headerEdits) applyHeaderEdits(headers, edit.headerEdits)
                 body =
                     edit.body !== undefined && !t.responseBinary ? Buffer.from(edit.body) : original
             }
@@ -858,25 +860,65 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         })
         const localPort = proxy.localPort!
         this.composedClients.add(localPort)
-        try {
-            const found = new Promise<Transaction>((resolve, reject) => {
-                const listener = (event: Event) => {
-                    if (event.type !== 'transaction') return
-                    const t = event.transaction
-                    if (t.client !== `127.0.0.1:${localPort}` || t.state === 'pending') return
-                    this.off('event', listener)
-                    if (input.replayOf) {
-                        t.replayOf = input.replayOf
-                        this.publish(t)
-                    }
-                    resolve(t)
-                }
-                this.on('event', listener)
-                setTimeout(() => {
+        let request: http.ClientRequest | undefined
+        let socket: net.Socket | tls.TLSSocket = proxy
+        let forget = () => {}
+        let held: (t: Transaction) => void = () => {}
+        const paused = new Promise<Transaction>((resolve) => (held = resolve))
+        const finished = new Promise<Transaction>((resolve, reject) => {
+            let timer: NodeJS.Timeout | undefined
+            let waiting = false
+            const arm = () => {
+                timer = setTimeout(() => {
                     this.off('event', listener)
                     reject(new Error('Replay timed out'))
                 }, 60000).unref()
-            })
+            }
+            const listener = (event: Event) => {
+                if (event.type !== 'transaction') return
+                const t = event.transaction
+                if (t.client !== `127.0.0.1:${localPort}`) return
+                if (t.state === 'pending') {
+                    // A breakpoint holds the exchange for as long as its user needs, so
+                    // neither the replay deadline nor the idle socket may end it meanwhile.
+                    if (t.paused && !waiting) {
+                        waiting = true
+                        clearTimeout(timer)
+                        request?.setTimeout(0)
+                        if (input.replayOf) t.replayOf = input.replayOf
+                        held(t)
+                    } else if (!t.paused && waiting) {
+                        waiting = false
+                        request?.setTimeout(30000)
+                        arm()
+                    }
+                    return
+                }
+                clearTimeout(timer)
+                this.off('event', listener)
+                if (input.replayOf) {
+                    t.replayOf = input.replayOf
+                    this.publish(t)
+                }
+                resolve(t)
+            }
+            forget = () => {
+                clearTimeout(timer)
+                this.off('event', listener)
+            }
+            this.on('event', listener)
+            arm()
+        })
+        // The connection lives until the exchange ends, which may be after this returns.
+        const close = () => {
+            forget()
+            request?.destroy()
+            socket.destroy()
+            this.composedClients.delete(localPort)
+            proxy.destroy()
+        }
+        void finished.then(close, close)
+        try {
             const headers: Headers = {}
             for (const [name, value] of Object.entries(input.headers))
                 if (
@@ -896,7 +938,6 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             if (body.length) headers['content-length'] = String(body.length)
             // URL.host omits default ports, matching what browsers and curl send.
             headers['host'] = target.host
-            let socket: net.Socket | tls.TLSSocket = proxy
             if (target.protocol === 'https:') {
                 const host = `${target.hostname}:${target.port || 443}`
                 proxy.write(`CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\n`)
@@ -922,7 +963,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                     ca: [this.root.certificate]
                 })
             }
-            const request = http.request({
+            const sent = http.request({
                 createConnection: () => socket as net.Socket,
                 method: input.method,
                 host: target.hostname,
@@ -932,19 +973,15 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                 setHost: false,
                 timeout: 30000
             })
-            request.on('response', (response) => response.resume())
-            request.on('error', () => {})
-            request.on('timeout', () => request.destroy(new Error('Replay timed out')))
-            request.end(body)
-            try {
-                return await found
-            } finally {
-                request.destroy()
-                socket.destroy()
-            }
-        } finally {
-            this.composedClients.delete(localPort)
-            proxy.destroy()
+            request = sent
+            sent.on('response', (response) => response.resume())
+            sent.on('error', () => {})
+            sent.on('timeout', () => sent.destroy(new Error('Replay timed out')))
+            sent.end(body)
+        } catch (error) {
+            close()
+            throw error
         }
+        return input.returnPaused ? Promise.race([finished, paused]) : finished
     }
 }

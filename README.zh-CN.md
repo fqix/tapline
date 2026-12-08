@@ -53,7 +53,7 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
   （`tapline.port`，默认 3606，被占用时自动退回空闲端口）；同一扩展存储下的窗口共用
   一个 sing-box 进程和 CA，最后关闭的窗口负责关停。
 - **MCP 服务器** — Copilot Chat、Claude Code、Cursor 等助手可以列出、搜索、读取、重放
-  和发送抓到的请求（[见下文](#mcp-服务器)）。
+  和发送抓到的请求，管理规则，并让停在断点上的请求继续（[见下文](#mcp-服务器)）。
 - 原生右键菜单、复制为 cURL、导出 HAR、状态栏控制、中英文界面。
 
 ## （重）放请求
@@ -105,6 +105,7 @@ _Tapline: 设置_（或流量面板的齿轮）打开带搜索的设置标签页
 | `tapline.ssl.noProxy`                       | `[]`             | 追加到抓包环境 `NO_PROXY` 的域名                            |
 | `tapline.maxEntries` / `tapline.maxBodyKiB` | `2000` / `512`   | 保留的请求数与正文字节数                                    |
 | `tapline.mcp.enabled` / `tapline.mcp.port`  | `true` / `3607`  | 供 AI 助手使用的 MCP 端点                                   |
+| `tapline.mcp.allowRuleChanges`              | `false`          | 允许 MCP 客户端创建、修改和删除规则                         |
 | `tapline.grpc.protoFiles`                   | `["**/*.proto"]` | 解码 gRPC 消息用的 schema                                   |
 | `tapline.filter.*`                          | 全部 `true`      | 隐藏 CDN、分析、字体、媒体、组件、认证/支付及静态扩展名请求 |
 | `tapline.rules`                             | `[]`             | 拦截规则，用 _Tapline: 规则…_ 编辑                          |
@@ -188,9 +189,21 @@ Tapline 使用 Go TLS，无法保证与 Charles 对异常证书的接受范围�
 [MCP](https://modelcontextprotocol.io) 端点（Streamable HTTP，仅监听本地回环，无额外
 进程）。工具：`list_sessions`、`status`、`list_requests`、`search`、`get_request`、
 `get_body`、`replay`、`send`、`export_har`、`start_capture`、`stop_capture`、
-`set_recording`、`clear`、`delete`；资源 `tapline://sessions/{sessionId}/requests/{id}`。
+`set_recording`、`clear`、`delete`、`list_rules`、`create_rule`、`update_rule`、
+`delete_rules`、`resume_request`、`abort_request`；资源
+`tapline://sessions/{sessionId}/requests/{id}`。
 窗口隔离下每个窗口是一个会话：`list_sessions` 列出它们，其他工具接受 `sessionId`
 （多个窗口时必填）。
+
+`create_rule`、`update_rule` 和 `delete_rules` 默认关闭，需在 **Tapline 设置 → MCP** 中
+打开**允许 MCP 修改规则**：MCP 端点没有鉴权，而规则会改动所有窗口的实时流量，直到被删除。
+这些工具使用与[规则](#规则)编辑器相同的规则数据，但有两点不同：`url` 必填（匹配全部 URL
+时写 `"*"`），映射到本地规则只能用内联 `body` 响应，不能指定 `file`。助手创建的规则对
+新请求立即生效，与其他规则保存在一起，并显示在 _Tapline: 规则…_ 中，可在那里停用或删除。
+
+停在断点上的请求可用 `list_requests` 的 `status: "paused"` 列出，`send` / `replay` 发出的
+请求一旦被断点拦住也会立即返回。`resume_request` 让它继续，并可修改方法、URL、状态码、
+请求头或正文，`abort_request` 则使它失败；这两个工具不受上述设置限制。
 
 _Tapline: 配置 MCP 服务器…_ 提供一键安装到 Cursor、复制 URL、`mcp.json` 片段或
 `claude mcp add` 命令。

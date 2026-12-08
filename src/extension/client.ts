@@ -9,6 +9,7 @@ import { isAbsolute, join } from 'node:path'
 import { pipePath } from '../agent/paths'
 import type { Message, Request, Responses } from '../agent/protocol'
 import {
+    applyRuleChange,
     defaultSettings,
     type AgentState,
     type BreakpointEdit,
@@ -72,6 +73,8 @@ export class AgentClient implements vscode.Disposable {
     private readonly events = new vscode.EventEmitter<Event>()
     readonly onEvent = this.events.event
     private disposed = false
+    /** Rule changes from the agent are stored one at a time, each over the last result. */
+    private ruleSaves: Promise<unknown> = Promise.resolve()
     private upgrading = false
     private retiringSocket?: net.Socket
     /** Absolute .proto paths found in the workspace; pushed to the agent with the settings. */
@@ -117,6 +120,10 @@ export class AgentClient implements vscode.Disposable {
             mcpAnalysisRequestLimit: config.get<number>(
                 'mcp.analysisRequestLimit',
                 defaultSettings.mcpAnalysisRequestLimit
+            ),
+            mcpRuleChanges: config.get<boolean>(
+                'mcp.allowRuleChanges',
+                defaultSettings.mcpRuleChanges
             ),
             protoFiles: this.protoFiles,
             rules: this.rules(true)
@@ -415,6 +422,25 @@ export class AgentClient implements vscode.Disposable {
             if (log.level === 'error') this.output.error(log.message)
             else if (log.level === 'warn') this.output.warn(log.message)
             else this.output.info(log.message)
+        } else if (event.type === 'rules') {
+            // The agent already applies the change; storing it here keeps it across restarts
+            // and shows it in the rules editor. The agent waits for the answer.
+            const { change, ack, deadline } = event
+            this.ruleSaves = this.ruleSaves
+                .then(() => {
+                    // By then the agent has undone the change and reported it as failed.
+                    if (Date.now() > deadline) throw new Error('The rule change arrived too late')
+                    return this.saveRules(applyRuleChange(this.rules(), change))
+                })
+                .then(
+                    () => this.call('rulesSaved', { ack }),
+                    (error) => {
+                        this.output.error(String(error))
+                        return this.call('rulesSaved', { ack, error: String(error) })
+                    }
+                )
+                .catch((error) => this.output.error(String(error)))
+            return
         } else if (event.type === 'reset') {
             void this.resync().catch((error) => this.output.error(String(error)))
             return

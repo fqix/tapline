@@ -77,6 +77,12 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: 3607,
         description: '%config.mcp.port%'
     },
+    'mcp.allowRuleChanges': {
+        type: 'boolean',
+        default: false,
+        description:
+            'Let MCP clients create, change and delete rules. Reading rules and continuing paused requests work without it.'
+    },
     'mcp.analysisTrigger': {
         type: 'string',
         enum: ['auto', 'manual'],
@@ -374,6 +380,10 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'mcp.port': {
         en: 'Loopback port of the MCP endpoint.',
         zh: 'MCP 端点的本地回环端口。'
+    },
+    'mcp.allowRuleChanges': {
+        en: 'Let AI assistants connected over MCP create, change and delete rules (breakpoints, rewrites, map local, map remote, block, throttle). The endpoint has no authentication, and rules change live traffic for every window until removed, so this is off by default. Listing rules and continuing requests held at a breakpoint work without it.',
+        zh: '允许通过 MCP 连接的 AI 助手创建、修改和删除规则（断点、改写、映射到本地、映射到远程、拦截、限速）。MCP 端点没有鉴权，规则会改动所有窗口的实时流量直到被删除，因此默认关闭。列出规则和继续停在断点上的请求不受此项限制。'
     },
     'mcp.analysisRequestLimit': {
         en: 'Maximum number of requests per MCP analysis. It also limits how many automatic analyses run at the same time; the client may request fewer rows in one list_requests call.',
