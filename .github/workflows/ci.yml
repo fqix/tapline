@@ -113,6 +113,16 @@ jobs:
         if: matrix.e2e && runner.os != 'Linux'
         run: npm run test:e2e
 
+      # The extension and its capture agent log to VS Code's log directory, not to the job.
+      - name: Upload end-to-end logs
+        if: failure() && matrix.e2e
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs-${{ matrix.target }}-attempt-${{ github.run_attempt }}
+          path: out/e2e-user-data/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
       # Only release.yml consumes the VSIX artifacts; push and PR runs skip them.
       - name: Package VSIX
         if: inputs.package

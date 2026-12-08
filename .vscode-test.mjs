@@ -10,6 +10,9 @@ export default defineConfig({
     version: process.env.VSCODE_VERSION ?? 'stable',
     mocha: { ui: 'tdd', timeout: 90000, color: true },
     launchArgs: [
+        // The agent's own output (its MCP endpoint, a refused port) is logged at debug level.
+        '--log',
+        'fqix.tapline:debug',
         '--disable-extensions',
         '--disable-workspace-trust',
         '--user-data-dir',
