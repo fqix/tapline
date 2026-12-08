@@ -56,6 +56,7 @@ type Message struct {
 	Data          Bytes          `json:"data,omitempty"`
 	Trailers      map[string]any `json:"trailers,omitempty"`
 	Error         string         `json:"error,omitempty"`
+	Disconnect    bool           `json:"disconnect,omitempty"` // with Error on a request result: drop the client connection, send no answer
 	Host          string         `json:"host,omitempty"`
 	Port          int            `json:"port,omitempty"`
 	IngressPort   int            `json:"ingressPort,omitempty"`

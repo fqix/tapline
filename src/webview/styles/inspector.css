@@ -936,6 +936,14 @@ mark.current {
 .pair > .icon-button {
     flex: none;
 }
+.rule-match > summary {
+    cursor: pointer;
+    user-select: none;
+}
+.rule-match[open] > summary {
+    margin-bottom: 6px;
+}
+
 .edit-fields {
     display: flex;
     flex-direction: column;

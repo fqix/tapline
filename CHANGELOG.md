@@ -7,6 +7,11 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
+- Rules can match on more than the URL and method: `match` takes request `headers`,
+  `query` parameters (exact, `*` as a wildcard, empty for "present") and `body` text. The
+  rules editor has them under _More conditions_, and the MCP rule tools accept them.
+- `fault` rules imitate a broken network: `timeout` never answers until the client gives
+  up, and `close` drops the connection without an answer.
 - MCP rule and breakpoint tools: `list_rules`, `create_rule`, `update_rule` and
   `delete_rules` manage breakpoints, rewrites, map-local, map-remote, block and throttle
   rules, and `resume_request` / `abort_request` continue (optionally edited) or fail a

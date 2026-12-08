@@ -74,7 +74,7 @@ const edit = z.strictObject({
     body: z.string().optional().describe('Replace the whole body'),
     bodyReplace: replacement.optional().describe('Replacement over a text body')
 })
-const match = {
+const selector = {
     name: z.string().optional(),
     // Required here although the settings format allows leaving it out: a forgotten
     // pattern would otherwise block, mock or pause every request of every window.
@@ -89,6 +89,16 @@ const match = {
         .string()
         .optional()
         .describe('Comma-separated HTTP methods; empty matches every method'),
+    match: z
+        .strictObject({
+            headers: z.record(z.string(), z.string()).optional().describe('Request headers'),
+            query: z.record(z.string(), z.string()).optional().describe('Query parameters'),
+            body: z.string().optional().describe('Text the request body contains')
+        })
+        .optional()
+        .describe(
+            'Further conditions, all of which must hold. A header or query value is compared exactly, as a wildcard when it contains *, and an empty value only asks for the name to be present'
+        ),
     enabled: z.boolean().optional().describe('Defaults to true for a new rule')
 }
 /**
@@ -99,7 +109,7 @@ const match = {
 const ruleInput = z.discriminatedUnion('kind', [
     z.strictObject({
         kind: z.literal('breakpoint'),
-        ...match,
+        ...selector,
         request: z.boolean().default(true).describe('Pause before the request is sent'),
         response: z
             .boolean()
@@ -108,28 +118,37 @@ const ruleInput = z.discriminatedUnion('kind', [
     }),
     z.strictObject({
         kind: z.literal('rewrite'),
-        ...match,
+        ...selector,
         request: edit.optional(),
         response: edit.optional()
     }),
     z.strictObject({
         kind: z.literal('mapLocal'),
-        ...match,
+        ...selector,
         body: z.string().describe('Response body served instead of contacting the server'),
         status: statusCode.optional(),
         contentType: z.string().optional().describe('Inferred from the body when omitted')
     }),
     z.strictObject({
         kind: z.literal('mapRemote'),
-        ...match,
+        ...selector,
         to: z.string().describe('Origin to send the request to, e.g. http://localhost:8080')
     }),
-    z.strictObject({ kind: z.literal('block'), ...match, status: statusCode.optional() }),
+    z.strictObject({ kind: z.literal('block'), ...selector, status: statusCode.optional() }),
     z.strictObject({
         kind: z.literal('throttle'),
-        ...match,
+        ...selector,
         latencyMs: z.number().int().min(0).optional(),
         kbps: z.number().int().min(1).optional()
+    }),
+    z.strictObject({
+        kind: z.literal('fault'),
+        ...selector,
+        fault: z
+            .enum(['timeout', 'close'])
+            .describe(
+                'timeout: never answer, the request ends when the client gives up. close: drop the connection without an answer (a 502 over HTTP/3)'
+            )
     })
 ])
 type RuleInput = z.infer<typeof ruleInput>
@@ -704,7 +723,7 @@ export function createServer(source: TrafficSource | SessionSource) {
         {
             title: 'List rules',
             description:
-                'Interception rules in the order they apply. Each request runs every enabled rule whose url and method match; block and mapLocal answer it and stop.',
+                'Interception rules in the order they apply. Each request runs every enabled rule whose url, method and match conditions hold; block, mapLocal and fault end it and stop.',
             inputSchema: { sessionId },
             annotations: { readOnlyHint: true }
         },
@@ -719,7 +738,7 @@ export function createServer(source: TrafficSource | SessionSource) {
         {
             title: 'Create a rule',
             description:
-                'Add a rule that applies to new requests at once: breakpoint (pause for resume_request / abort_request), rewrite (edit method, URL, status, headers, body), mapLocal (answer with a body), mapRemote (send to another origin), block, or throttle. It is saved to the Tapline settings shared by every window, and stays until deleted. Needs "Allow MCP rule changes" in the Tapline settings.',
+                'Add a rule that applies to new requests at once: breakpoint (pause for resume_request / abort_request), rewrite (edit method, URL, status, headers, body), mapLocal (answer with a body), mapRemote (send to another origin), block, throttle, or fault (never answer, or drop the connection). Besides url and method, match narrows a rule by request headers, query parameters and body text. It is saved to the Tapline settings shared by every window, and stays until deleted. Needs "Allow MCP rule changes" in the Tapline settings.',
             inputSchema: { sessionId, rule: ruleInput }
         },
         guard(async ({ rule }) => {

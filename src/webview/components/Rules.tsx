@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { ruleKinds, ruleLabel, type Edit, type Rule, type RuleKind } from '../../shared/model'
+import {
+    ruleKinds,
+    ruleLabel,
+    type Edit,
+    type Rule,
+    type RuleKind,
+    type RuleMatch
+} from '../../shared/model'
+import { conditionsToText, textToConditions } from '../lib/conditions'
 import { t } from '../lib/i18n'
 import { saveState, state, vscode } from '../lib/vscode'
 import { IconButton } from './IconButton'
@@ -10,7 +18,8 @@ const kindIcon: Record<RuleKind, string> = {
     mapLocal: 'file',
     mapRemote: 'arrow-swap',
     block: 'circle-slash',
-    throttle: 'pulse'
+    throttle: 'pulse',
+    fault: 'debug-disconnect'
 }
 
 export const newRuleId = () =>
@@ -32,6 +41,8 @@ export function newRule(kind: RuleKind, url = ''): Rule {
             return { ...base, kind, status: 403 }
         case 'throttle':
             return { ...base, kind, latencyMs: 500, kbps: 256 }
+        case 'fault':
+            return { ...base, kind, fault: 'timeout' }
     }
 }
 
@@ -138,6 +149,32 @@ function HeaderEdits({
             onChange={(v) => {
                 setText(v)
                 onChange(textToHeaderEdits(v))
+            }}
+        />
+    )
+}
+
+/** Header or query conditions as text; keeps the raw text while typing, like `HeaderEdits`. */
+function Conditions({
+    conditions,
+    separator,
+    placeholder,
+    onChange
+}: {
+    conditions: Record<string, string> | undefined
+    separator: string
+    placeholder: string
+    onChange(next: Record<string, string> | undefined): void
+}) {
+    const [text, setText] = useState(() => conditionsToText(conditions, separator))
+    return (
+        <Area
+            value={text}
+            rows={2}
+            placeholder={placeholder}
+            onChange={(v) => {
+                setText(v)
+                onChange(textToConditions(v, separator))
             }}
         />
     )
@@ -264,8 +301,56 @@ function EditFields({
     )
 }
 
+/**
+ * Conditions beyond URL and method. Whether the block is open is its own state: tying it
+ * to the rule would fold it away under the cursor as the last condition is deleted.
+ */
+function MatchFields({
+    match,
+    onChange
+}: {
+    match: RuleMatch | undefined
+    onChange(patch: RuleMatch): void
+}) {
+    const [open, setOpen] = useState(!!match)
+    return (
+        <details className="rule-match" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+            <summary className="muted">{t('matchMore')}</summary>
+            <Field label={t('matchHeaders')} hint={t('matchHint')}>
+                <Conditions
+                    conditions={match?.headers}
+                    separator=": "
+                    placeholder={'X-Env: staging\nAuthorization: Bearer *'}
+                    onChange={(headers) => onChange({ headers })}
+                />
+            </Field>
+            <Field label={t('matchQuery')} hint={t('matchHint')}>
+                <Conditions
+                    conditions={match?.query}
+                    separator="="
+                    placeholder={'debug\nuser=42'}
+                    onChange={(query) => onChange({ query })}
+                />
+            </Field>
+            <Field label={t('matchBody')}>
+                <Text
+                    value={match?.body}
+                    placeholder='"dryRun":true'
+                    onChange={(body) => onChange({ body })}
+                />
+            </Field>
+        </details>
+    )
+}
+
 function RuleForm({ rule, onChange }: { rule: Rule; onChange(next: Rule): void }) {
     const set = (patch: Partial<Rule>) => onChange({ ...rule, ...patch } as Rule)
+    const setMatch = (patch: RuleMatch) => {
+        const match = { ...rule.match, ...patch }
+        for (const key of Object.keys(match) as (keyof RuleMatch)[])
+            if (match[key] === undefined || match[key] === '') delete match[key]
+        set({ match: Object.keys(match).length ? match : undefined })
+    }
     return (
         <div className="rule-form">
             <div className="rule-row">
@@ -286,6 +371,7 @@ function RuleForm({ rule, onChange }: { rule: Rule; onChange(next: Rule): void }
                             id: rule.id,
                             name: rule.name,
                             method: rule.method,
+                            match: rule.match,
                             enabled: rule.enabled
                         } as Rule)
                     }}
@@ -318,6 +404,7 @@ function RuleForm({ rule, onChange }: { rule: Rule; onChange(next: Rule): void }
                     onChange={(v) => set({ method: v || undefined })}
                 />
             </Field>
+            <MatchFields key={rule.id} match={rule.match} onChange={setMatch} />
             {rule.kind === 'breakpoint' && (
                 <div className="rule-row">
                     <label className="checkbox">
@@ -416,6 +503,17 @@ function RuleForm({ rule, onChange }: { rule: Rule; onChange(next: Rule): void }
                         placeholder="403"
                         onChange={(v) => set({ status: int(v) })}
                     />
+                </Field>
+            )}
+            {rule.kind === 'fault' && (
+                <Field label={t('fault')}>
+                    <select
+                        value={rule.fault}
+                        onChange={(e) => set({ fault: e.target.value as typeof rule.fault })}
+                    >
+                        <option value="timeout">{t('fault.timeout')}</option>
+                        <option value="close">{t('fault.close')}</option>
+                    </select>
                 </Field>
             )}
             {rule.kind === 'throttle' && (

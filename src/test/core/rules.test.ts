@@ -6,7 +6,7 @@ import http from 'node:http'
 import zlib from 'node:zlib'
 import { Engine } from '../../core/engine'
 import { applyHeaderEdits, decodeBody, remapUrl, setHeader } from '../../core/rules'
-import { matchWildcard, ruleMatches, type Rule } from '../../shared/model'
+import { matchesRequest, matchWildcard, ruleMatches, type Rule } from '../../shared/model'
 import { CORE, httpServer, settled, startEngine, viaProxy } from '../helpers/helpers'
 
 describe('rule matching', () => {
@@ -30,6 +30,31 @@ describe('rule matching', () => {
         expect(ruleMatches(rule, 'PUT', 'http://x')).toBe(true)
         expect(ruleMatches(rule, 'GET', 'http://x')).toBe(false)
         expect(ruleMatches({ url: '*', method: '' }, 'GET', 'http://x')).toBe(true)
+    })
+    it('matches request headers and query parameters', () => {
+        const url = 'https://api.example.com/v1/items?debug=&tag=a&tag=b&id=10'
+        const headers = { 'X-Env': 'staging', Authorization: 'Bearer abc', accept: ['a/b', 'c/d'] }
+        const ok = (match: Parameters<typeof matchesRequest>[0]) =>
+            matchesRequest(match, url, headers)
+        expect(ok(undefined)).toBe(true)
+        expect(ok({})).toBe(true)
+        // Names are case-insensitive, values exact unless they hold a wildcard.
+        expect(ok({ headers: { 'x-env': 'staging' } })).toBe(true)
+        expect(ok({ headers: { 'x-env': 'stag' } })).toBe(false)
+        expect(ok({ headers: { 'x-env': 'STAGING' } })).toBe(false)
+        expect(ok({ headers: { authorization: 'bearer *' } })).toBe(true)
+        expect(ok({ headers: { accept: 'c/d' } })).toBe(true)
+        // An empty value asks for presence only.
+        expect(ok({ headers: { authorization: '' } })).toBe(true)
+        expect(ok({ headers: { 'x-missing': '' } })).toBe(false)
+        expect(ok({ query: { debug: '' } })).toBe(true)
+        expect(ok({ query: { id: '1' } })).toBe(false)
+        expect(ok({ query: { id: '1*' } })).toBe(true)
+        expect(ok({ query: { tag: 'b' } })).toBe(true)
+        expect(ok({ query: { Tag: 'b' } })).toBe(false)
+        // Every condition has to hold.
+        expect(ok({ headers: { 'x-env': 'staging' }, query: { tag: 'c' } })).toBe(false)
+        expect(matchesRequest({ query: { a: '' } }, 'not a url', {})).toBe(false)
     })
 })
 
@@ -443,6 +468,120 @@ describeCore('interception rules with the bundled core', () => {
         const t = await settled(engine, (t) => t.id === id)
         expect(t.state).toBe('error')
         expect(() => engine.resume(id)).toThrow()
+    })
+
+    it('applies a rule only when headers, query and body match too', async () => {
+        use(
+            rule({
+                id: 'm',
+                kind: 'block',
+                url: '*/orders*',
+                status: 418,
+                match: {
+                    headers: { 'x-env': 'staging' },
+                    query: { dry: '' },
+                    body: '"qty":0'
+                }
+            })
+        )
+        const send = (path: string, headers: Record<string, string>, body: string) =>
+            viaProxy(
+                engine.settings.port,
+                `http://127.0.0.1:${origin.port}${path}`,
+                { method: 'POST', headers },
+                body
+            )
+        const staging = { 'X-Env': 'staging', 'content-type': 'application/json' }
+        expect((await send('/orders?dry', staging, '{"qty":0}')).status).toBe(418)
+        // Any one condition that does not hold lets the request through, body intact.
+        const other = await send('/orders?dry', staging, '{"qty":5}')
+        expect(other.status).toBe(200)
+        expect(JSON.parse(other.body).body).toBe('{"qty":5}')
+        expect((await send('/orders', staging, '{"qty":0}')).status).toBe(200)
+        expect((await send('/orders?dry', { 'x-env': 'prod' }, '{"qty":0}')).status).toBe(200)
+        // The body is matched as the server would read it, not as it travelled.
+        const gzipped = await new Promise<number>((resolve, reject) => {
+            const url = `http://127.0.0.1:${origin.port}/orders?dry=1`
+            http.request(
+                {
+                    host: '127.0.0.1',
+                    port: engine.settings.port,
+                    path: url,
+                    method: 'POST',
+                    headers: { host: new URL(url).host, ...staging, 'content-encoding': 'gzip' }
+                },
+                (response) => response.resume().on('end', () => resolve(response.statusCode!))
+            )
+                .on('error', reject)
+                .end(zlib.gzipSync('{"qty":0}'))
+        })
+        expect(gzipped).toBe(418)
+    })
+
+    it('leaves a request without an answer until the client gives up', async () => {
+        let reached = 0
+        const quiet = await httpServer((_req, res) => {
+            reached++
+            res.end('ok')
+        })
+        try {
+            use(rule({ id: 'f', kind: 'fault', name: 'black hole', url: '*/stall*', fault: 'timeout' }))
+            const url = `http://127.0.0.1:${quiet.port}/stall`
+            const outcome = await new Promise<string>((resolve) => {
+                const request = http.request(
+                    { host: '127.0.0.1', port: engine.settings.port, path: url },
+                    () => resolve('answered')
+                )
+                request.on('error', () => resolve('gave up'))
+                request.end()
+                setTimeout(() => request.destroy(new Error('client timeout')), 500)
+            })
+            expect(outcome).toBe('gave up')
+            const t = await settled(engine, (t) => t.url === url)
+            expect(t.state).toBe('error')
+            expect(t.status).toBeUndefined()
+            expect(t.rules).toEqual(['black hole'])
+            // Clearing the list lets breakpoints go; a stalled request must stay unanswered.
+            const cleared = await new Promise<string>((resolve) => {
+                const request = http.request(
+                    { host: '127.0.0.1', port: engine.settings.port, path: `${url}?again` },
+                    (response) => resolve(`answered ${response.statusCode}`)
+                )
+                request.on('error', () => resolve('gave up'))
+                request.end()
+                setTimeout(() => engine.clear(), 150)
+                setTimeout(() => request.destroy(new Error('client timeout')), 500)
+            })
+            expect(cleared).toBe('gave up')
+            expect(reached).toBe(0)
+        } finally {
+            quiet.server.close()
+        }
+    })
+
+    it('drops the connection without an answer', async () => {
+        let reached = 0
+        const quiet = await httpServer((_req, res) => {
+            reached++
+            res.end('ok')
+        })
+        try {
+            use(rule({ id: 'c', kind: 'fault', name: 'cut', url: '*/cut*', fault: 'close' }))
+            const url = `http://127.0.0.1:${quiet.port}/cut`
+            // Neither a 502 nor any other answer: the client only sees the connection end.
+            await expect(viaProxy(engine.settings.port, url)).rejects.toThrow()
+            const t = await settled(engine, (t) => t.url === url)
+            expect(t.state).toBe('error')
+            expect(t.error).toContain('cut')
+            expect(t.status).toBeUndefined()
+            expect(t.rules).toEqual(['cut'])
+            expect(reached).toBe(0)
+            // Other requests are not affected.
+            const ok = await viaProxy(engine.settings.port, `http://127.0.0.1:${quiet.port}/fine`)
+            expect(ok.body).toBe('ok')
+        } finally {
+            quiet.server.close()
+        }
     })
 
     it('ignores disabled rules', async () => {

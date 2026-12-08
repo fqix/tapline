@@ -354,6 +354,36 @@ describe('MCP server', () => {
         expect(calls.map((c: any) => c.request.returnPaused)).toEqual([true, true])
     })
 
+    it('accepts match conditions and fault rules', async () => {
+        const { agent } = fakeAgent(items)
+        const { tool } = await connect(agent)
+        const narrowed = await tool('create_rule', {
+            rule: {
+                kind: 'block',
+                url: '*/orders*',
+                match: { headers: { 'x-env': 'staging' }, query: { dry: '' }, body: '"qty":0' }
+            }
+        })
+        expect(narrowed.data.match).toEqual({
+            headers: { 'x-env': 'staging' },
+            query: { dry: '' },
+            body: '"qty":0'
+        })
+        const fault = await tool('create_rule', {
+            rule: { kind: 'fault', url: '*/flaky*', fault: 'close' }
+        })
+        expect(fault.data).toMatchObject({ kind: 'fault', fault: 'close', enabled: true })
+        expect(agent.rules()).toHaveLength(2)
+        for (const rule of [
+            { kind: 'fault', url: '*' },
+            { kind: 'fault', url: '*', fault: 'reset' },
+            { kind: 'block', url: '*', match: { cookies: { a: 'b' } } },
+            { kind: 'block', url: '*', match: { headers: { 'x-env': 1 } } }
+        ])
+            expect((await tool('create_rule', { rule })).isError, JSON.stringify(rule)).toBe(true)
+        expect(agent.rules()).toHaveLength(2)
+    })
+
     it('rejects rules the engine would ignore or that read local files', async () => {
         const { agent, calls } = fakeAgent(items)
         const { tool } = await connect(agent)

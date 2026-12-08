@@ -175,14 +175,23 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
                 },
                 kind: {
                     type: 'string',
-                    enum: ['breakpoint', 'rewrite', 'mapLocal', 'mapRemote', 'block', 'throttle'],
+                    enum: [
+                        'breakpoint',
+                        'rewrite',
+                        'mapLocal',
+                        'mapRemote',
+                        'block',
+                        'throttle',
+                        'fault'
+                    ],
                     enumDescriptions: [
                         '%config.rules.kind.breakpoint%',
                         '%config.rules.kind.rewrite%',
                         '%config.rules.kind.mapLocal%',
                         '%config.rules.kind.mapRemote%',
                         '%config.rules.kind.block%',
-                        '%config.rules.kind.throttle%'
+                        '%config.rules.kind.throttle%',
+                        '%config.rules.kind.fault%'
                     ]
                 },
                 url: {
@@ -192,6 +201,33 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
                 method: {
                     type: 'string',
                     description: '%config.rules.method%'
+                },
+                match: {
+                    type: 'object',
+                    description: '%config.rules.match%',
+                    additionalProperties: false,
+                    properties: {
+                        headers: {
+                            type: 'object',
+                            additionalProperties: {
+                                type: 'string'
+                            }
+                        },
+                        query: {
+                            type: 'object',
+                            additionalProperties: {
+                                type: 'string'
+                            }
+                        },
+                        body: {
+                            type: 'string'
+                        }
+                    }
+                },
+                fault: {
+                    type: 'string',
+                    enum: ['timeout', 'close'],
+                    description: '%config.rules.fault%'
                 },
                 request: {
                     type: ['boolean', 'object'],

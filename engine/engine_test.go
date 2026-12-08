@@ -168,6 +168,108 @@ func TestEngineHTTPAndHTTPSOverMemory(t *testing.T) {
 	}
 }
 
+// A refused request normally gets a 502. With disconnect set the client must get nothing:
+// that is what lets a rule imitate a server that drops the connection.
+func TestEngineRefusedRequest(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		serverName string
+		disconnect bool
+	}{
+		{"http-answered", "", false},
+		{"http-disconnected", "", true},
+		{"tls-answered", "example.com", false},
+		{"tls-disconnected", "example.com", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			encrypted := test.serverName != ""
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			in, writer := io.Pipe()
+			reader, out := io.Pipe()
+			engine := NewEngine(ctx, in, out)
+			defer engine.Close()
+			defer writer.Close()
+			defer reader.Close()
+			controller := ipc.NewPeer(writer, cancel)
+			identity := testIdentity(t)
+			if err := controller.Send(ipc.Message{Type: "start", Root: &identity, IngressPort: 6060}); err != nil {
+				t.Fatal(err)
+			}
+			if ready, err := readControl(reader); err != nil || ready["type"] != "ready" {
+				t.Fatalf("ready=%v err=%v", ready, err)
+			}
+			failures := make(chan string, 1)
+			go func() {
+				for {
+					message, err := readControl(reader)
+					if err != nil {
+						return
+					}
+					id, _ := message["id"].(string)
+					switch message["type"] {
+					case "failure":
+						reason, _ := message["error"].(string)
+						failures <- reason
+					case "connect":
+						err = controller.Send(map[string]any{"type": "inspect", "id": id})
+					case "certificate":
+						err = controller.Send(map[string]any{"type": "certificate-result", "id": id})
+					case "request":
+						err = controller.Send(ipc.Message{Type: "request-result", ID: id, Error: "refused by a rule", Disconnect: test.disconnect})
+					}
+					if err != nil {
+						return
+					}
+				}
+			}()
+			conn, err := engine.DialContext(ctx, netip.MustParseAddrPort("127.0.0.1:32124"), "example.com:443", !encrypted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if err = conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if encrypted {
+				roots := x509.NewCertPool()
+				roots.AppendCertsFromPEM([]byte(identity.Certificate))
+				client := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: test.serverName, MinVersion: tls.VersionTLS12})
+				if err = client.HandshakeContext(ctx); err != nil {
+					t.Fatal(err)
+				}
+				conn = client
+			}
+			if _, err = io.WriteString(conn, "GET http://example.com/test HTTP/1.1\r\nHost: example.com\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			if test.disconnect {
+				answer, err := io.ReadAll(conn)
+				// A deadline error here would mean the connection was left open instead.
+				var timeout net.Error
+				if len(answer) != 0 || (errors.As(err, &timeout) && timeout.Timeout()) {
+					t.Fatalf("wanted a dropped connection, got %q err=%v", answer, err)
+				}
+			} else {
+				response, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: "GET"})
+				if err != nil || response.StatusCode != http.StatusBadGateway {
+					t.Fatalf("wanted a 502, got %v err=%v", response, err)
+				}
+				response.Body.Close()
+			}
+			// Dropping the connection ends the session too; the reason must not get lost.
+			select {
+			case reason := <-failures:
+				if reason != "refused by a rule" {
+					t.Fatalf("failure reported as %q", reason)
+				}
+			case <-ctx.Done():
+				t.Fatal("the refusal was never reported as a failure")
+			}
+		})
+	}
+}
+
 func TestEngineCloseUnblocksStartupAndDial(t *testing.T) {
 	in, writer := io.Pipe()
 	reader, out := io.Pipe()
