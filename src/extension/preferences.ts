@@ -51,6 +51,8 @@ export class Preferences {
      * default, which is otherwise indistinguishable from a setting that was never made.
      */
     migrated?: string[]
+    /** Values migration could not get into storage; empty when all of it held. */
+    unsaved: string[] = []
     readonly onDidChange = (listener: (event: Change) => void) => {
         this.listeners.add(listener)
         return {
@@ -60,32 +62,38 @@ export class Preferences {
         }
     }
     async initialize(context: vscode.ExtensionContext) {
-        this.storage = context.globalState
-        if (!this.storage.get('preferences.migrated')) {
+        const storage = (this.storage = context.globalState)
+        // Everything migration has to store is collected first and written as one batch.
+        const writes = new Map<string, unknown>()
+        const read = (key: string) => (writes.has(key) ? writes.get(key) : storage.get(key))
+        if (!storage.get('preferences.migrated')) {
             const legacy = vscode.workspace.getConfiguration('tapline')
             this.migrated = []
             for (const [key, schema] of Object.entries(preferenceSchema)) {
                 const value = legacy.inspect(key)?.globalValue
                 if (
                     value !== undefined &&
-                    this.storage.get(`preferences.${key}`) === undefined &&
+                    storage.get(`preferences.${key}`) === undefined &&
                     validatePreference(value, schema)
                 ) {
-                    await this.storage.update(`preferences.${key}`, value)
+                    writes.set(`preferences.${key}`, value)
                     this.migrated.push(key)
                 }
             }
-            await this.storage.update('preferences.migrated', true)
+            writes.set('preferences.migrated', true)
         }
-        if (!this.storage.get('preferences.noisePatternsMigrated')) {
+        if (!storage.get('preferences.noisePatternsMigrated')) {
             for (const group of NOISE_GROUPS) {
                 const patternsKey = `preferences.${noisePatternsPreferenceKey(group.id)}`
-                if (this.storage.get(patternsKey) !== undefined) continue
-                const enabled = this.get<boolean>(noisePreferenceKey(group.id), true)
-                await this.storage.update(patternsKey, enabled ? [...group.tokens] : [])
+                if (read(patternsKey) !== undefined) continue
+                const toggle = noisePreferenceKey(group.id)
+                const enabled =
+                    read(`preferences.${toggle}`) ?? preferenceSchema[toggle]?.default ?? true
+                writes.set(patternsKey, enabled ? [...group.tokens] : [])
             }
-            await this.storage.update('preferences.noisePatternsMigrated', true)
+            writes.set('preferences.noisePatternsMigrated', true)
         }
+        this.unsaved = await this.store(writes)
         this.snapshot = JSON.stringify(this.values())
         const timer = setInterval(() => this.refresh(), 2000)
         timer.unref()
@@ -96,6 +104,29 @@ export class Preferences {
                 this.storage = undefined
             }
         })
+    }
+    /**
+     * Write several values as one, and return the keys that did not hold afterwards.
+     *
+     * Legacy settings stored one `await` at a time were seen migrated and gone again within
+     * the same millisecond. The likely reason, not observed directly: VS Code replaces its
+     * in-memory copy of an extension's state whenever storage reports a change to it, the
+     * echo of the extension's own writes included, so a late echo of an earlier write undoes
+     * a later one, which is then saved back without it. Updates issued in one tick reach
+     * storage as a single write, which leaves no older state to fall back to.
+     */
+    private async store(values: Map<string, unknown>): Promise<string[]> {
+        const storage = this.storage!
+        let pending = [...values]
+        for (let attempt = 0; pending.length && attempt < 3; attempt++) {
+            await Promise.all(
+                pending.map(([key, value]) => storage.update(key, structuredClone(value)))
+            )
+            pending = pending.filter(
+                ([key, value]) => JSON.stringify(storage.get(key)) !== JSON.stringify(value)
+            )
+        }
+        return pending.map(([key]) => key.replace(/^preferences\./, ''))
     }
     get<T>(key: string, fallback?: T): T {
         return structuredClone(

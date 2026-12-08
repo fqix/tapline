@@ -31,6 +31,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         client.output.info(
             `Migrated legacy settings: ${preferences.migrated.join(', ') || 'none found'}`
         )
+    if (preferences.unsaved.length)
+        client.output.warn(
+            `Settings storage did not keep: ${preferences.unsaved.join(', ')}. They fall back to their defaults.`
+        )
     const certificate = new CertificateTrust(client)
     const view = new TrafficView(client, certificate)
     const documents = new TransactionDocuments(client)

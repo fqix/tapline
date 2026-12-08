@@ -42,6 +42,9 @@ All notable changes to Tapline are documented here. The format follows
 
 - A replayed request held at a breakpoint is no longer ended by the replay timeout while
   it waits to be continued.
+- Settings carried over from the old `tapline.*` user settings on first start could be
+  lost again right away and fall back to their defaults. They are now stored as a single
+  write instead of one at a time, and checked afterwards.
 - When the MCP port is held by another capture agent, typically an older build kept alive
   by a window that has not reloaded yet, the agent now takes the port once it is free
   instead of staying without an MCP endpoint.
