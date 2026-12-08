@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { matchHost, toCurl, toHAR, type Transaction } from '../../shared/model'
+import {
+    applyRuleChange,
+    matchHost,
+    toCurl,
+    toHAR,
+    type Rule,
+    type Transaction
+} from '../../shared/model'
 import { bodyExtension, renderTransaction } from '../../utils/format'
 import { captureEnvironment, defaultDebugRuntimes, PROFILES } from '../../utils/environment'
 
@@ -44,6 +51,36 @@ describe('matchHost', () => {
         expect(matchHost('api-*.example.com', 'api-1.example.com')).toBe(true)
         expect(matchHost('Example.com', 'example.com')).toBe(true)
         expect(matchHost('', 'example.com')).toBe(false)
+    })
+})
+
+describe('applyRuleChange', () => {
+    const rules: Rule[] = [
+        { id: 'a', enabled: true, kind: 'block', url: '*://ads.*' },
+        { id: 'b', enabled: true, kind: 'throttle', latencyMs: 100 }
+    ]
+
+    it('replaces in place, appends, toggles and removes by id', () => {
+        const replacement: Rule = { id: 'a', enabled: false, kind: 'mapLocal', body: '{}' }
+        expect(applyRuleChange(rules, { action: 'put', rule: replacement })).toEqual([
+            replacement,
+            rules[1]
+        ])
+        const added: Rule = { id: 'c', enabled: true, kind: 'breakpoint', request: true }
+        expect(applyRuleChange(rules, { action: 'put', rule: added })).toEqual([...rules, added])
+        expect(
+            applyRuleChange(rules, { action: 'enable', ids: ['b', 'missing'], enabled: false })
+        ).toEqual([rules[0], { ...rules[1], enabled: false }])
+        expect(applyRuleChange(rules, { action: 'remove', ids: ['a', 'missing'] })).toEqual([
+            rules[1]
+        ])
+    })
+
+    it('gives the same list when a change is applied twice', () => {
+        const put = { action: 'put', rule: { id: 'c', enabled: true, kind: 'block' } } as const
+        const once = applyRuleChange(rules, put)
+        expect(applyRuleChange(once, put)).toEqual(once)
+        expect(rules).toHaveLength(2)
     })
 })
 

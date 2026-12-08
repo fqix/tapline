@@ -7,6 +7,14 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
+- MCP rule and breakpoint tools: `list_rules`, `create_rule`, `update_rule` and
+  `delete_rules` manage breakpoints, rewrites, map-local, map-remote, block and throttle
+  rules, and `resume_request` / `abort_request` continue (optionally edited) or fail a
+  request held at a breakpoint. Rules created by an assistant apply at once and appear in
+  the rules editor; they need a `url` and map-local ones take an inline body only.
+  Changing rules is off until **Allow MCP rule changes** (`tapline.mcp.allowRuleChanges`)
+  is turned on. `list_requests` accepts `status: "paused"`, `status` reports paused
+  requests, and `send` / `replay` return a request as soon as a breakpoint holds it.
 - Fuzzer auto-calibration: random baseline requests mark replies with the same status and
   size as noise, so real anomalies stand out.
 - Target signal for chosen domains, subdomains and file extensions in the toolbar: matching
@@ -24,6 +32,14 @@ All notable changes to Tapline are documented here. The format follows
   parameter detection to JSON, multipart and bracket-style names (NoSQLi, SSTI, file upload,
   auth, XXE, GraphQL, JWT, access control and prototype pollution) plus multilingual OWASP
   names in Spanish, French, German, Chinese, Russian and Japanese.
+
+### Fixed
+
+- A replayed request held at a breakpoint is no longer ended by the replay timeout while
+  it waits to be continued.
+- When the MCP port is held by another capture agent, typically an older build kept alive
+  by a window that has not reloaded yet, the agent now takes the port once it is free
+  instead of staying without an MCP endpoint.
 
 ## [0.14.0]
 

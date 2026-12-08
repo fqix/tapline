@@ -217,6 +217,12 @@ export interface BreakpointEdit {
     url?: string
     status?: number
     headers?: Headers
+    /**
+     * Header values to set (`null` removes) on the message as it is on the wire, after
+     * `headers`. Unlike a full `headers` set built from a transaction, this keeps repeated
+     * headers such as `Set-Cookie` apart.
+     */
+    headerEdits?: Record<string, string | null>
     /** Text body; omitted keeps the original bytes (binary bodies cannot be edited). */
     body?: string
 }
@@ -242,6 +248,31 @@ export function ruleMatches(rule: Pick<Rule, 'url' | 'method'>, method: string, 
 
 export const ruleLabel = (rule: Rule) => rule.name?.trim() || rule.kind
 
+/**
+ * A rule edit made outside the rules editor (the MCP tools). The agent applies it to the
+ * live session and the window persists it, so both run the same idempotent step.
+ */
+export type RuleChange =
+    /** Replace the rule with the same id in place, or append it. */
+    | { action: 'put'; rule: Rule }
+    | { action: 'enable'; ids: string[]; enabled: boolean }
+    | { action: 'remove'; ids: string[] }
+
+export function applyRuleChange(rules: Rule[], change: RuleChange): Rule[] {
+    switch (change.action) {
+        case 'put':
+            return rules.some((r) => r.id === change.rule.id)
+                ? rules.map((r) => (r.id === change.rule.id ? change.rule : r))
+                : [...rules, change.rule]
+        case 'enable':
+            return rules.map((r) =>
+                change.ids.includes(r.id) ? { ...r, enabled: change.enabled } : r
+            )
+        case 'remove':
+            return rules.filter((r) => !change.ids.includes(r.id))
+    }
+}
+
 export interface Settings {
     /** Proxy port; 0 asks the core for a free one. Defaults to 3606. */
     port: number
@@ -260,6 +291,8 @@ export interface Settings {
     mcpPort: number
     /** Maximum requests returned by one MCP list_requests call for analysis. */
     mcpAnalysisRequestLimit: number
+    /** Let MCP clients create, change and delete rules. Off unless the user allows it. */
+    mcpRuleChanges: boolean
     /** Absolute paths of .proto files used to decode gRPC messages. */
     protoFiles: string[]
     /** Interception rules, applied in order. */
@@ -275,6 +308,7 @@ export const defaultSettings: Settings = {
     maxBodyBytes: 512 * 1024,
     mcpPort: 3607,
     mcpAnalysisRequestLimit: 15,
+    mcpRuleChanges: false,
     protoFiles: [],
     rules: []
 }
@@ -293,6 +327,11 @@ export interface ComposeRequest {
     /** Binary payloads are transported losslessly through the webview as base64. */
     bodyEncoding?: 'base64'
     replayOf?: string
+    /**
+     * Return the transaction as soon as a breakpoint holds it instead of waiting for it to
+     * finish; the connection stays open so it can still be resumed.
+     */
+    returnPaused?: boolean
 }
 
 // ---- fuzzing -------------------------------------------------------------
@@ -497,6 +536,12 @@ export type Event =
     | { type: 'reset' }
     | { type: 'log'; log: LogEntry }
     | { type: 'state'; state: AgentState }
+    /**
+     * Rules were changed through the agent. A window stores the change in its settings and
+     * answers with `rulesSaved` and the same `ack`. After `deadline` (epoch ms) the agent
+     * has given up and undone the change, so the window must not store it any more.
+     */
+    | { type: 'rules'; change: RuleChange; ack: string; deadline: number }
 
 /** Wildcard host match: `*` any, `*.example.com` subdomains, exact otherwise. */
 export function matchHost(pattern: string, host: string): boolean {

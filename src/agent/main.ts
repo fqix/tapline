@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { SharedCore } from './sharedCore'
 import { Engine } from '../core/engine'
 import { McpEndpoint } from './mcp/endpoint'
-import type { AgentState, Event } from '../shared/model'
+import { applyRuleChange, type AgentState, type Event } from '../shared/model'
 import { pipePath } from './paths'
 import type { Message, Request, Responses } from './protocol'
 
@@ -45,6 +45,8 @@ const mcp = new McpEndpoint(
                 transactions: sessions.get(id)!.engine.transactions,
                 requestLimit: sessions.get(id)!.engine.settings.mcpAnalysisRequestLimit,
                 state: () => state(sessionId),
+                rules: () => sessions.get(sessionId)!.engine.settings.rules,
+                ruleChanges: sessions.get(id)!.engine.settings.mcpRuleChanges,
                 call: <M extends Request['method']>(method: M, args: object) =>
                     dispatch({ method, ...args } as Request, sessionId) as Promise<Responses[M]>
             }
@@ -52,11 +54,37 @@ const mcp = new McpEndpoint(
     },
     (message) => process.stdout.write(message + '\n')
 )
+/** Rule changes waiting for a window to confirm it stored them, by `ack`. */
+const ruleSaves = new Map<string, (error?: string) => void>()
+let ruleSaveSequence = 0
+/** One rule change at a time, so undoing a refused one restores exactly what it changed. */
+let ruleChanges: Promise<unknown> = Promise.resolve()
+const RULE_SAVE_TIMEOUT = 5000
 let operations: Promise<unknown> = Promise.resolve()
 function serial<T>(operation: () => Promise<T>): Promise<T> {
     const result = operations.then(operation)
     operations = result.catch(() => {})
     return result
+}
+let mcpRetry: NodeJS.Timeout | undefined
+/**
+ * Serve MCP on `port` (0 stops it). A port in use is usually the agent of another build,
+ * kept alive by a window that has not reloaded yet, so keep trying until it is free.
+ */
+async function listenMcp(port: number, retrying = false) {
+    clearTimeout(mcpRetry)
+    // The settings may have moved or turned off the endpoint while this was waiting.
+    if (retrying && ![...sessions.values()].some((s) => s.engine.settings.mcpPort === port)) return
+    try {
+        await mcp.listen(port)
+        if (retrying)
+            for (const id of new Set(clients.values()))
+                if (sessions.has(id)) broadcast({ type: 'state', state: state(id) }, id)
+    } catch (error) {
+        if (!retrying) process.stdout.write(`mcp: ${(error as Error).message}\n`)
+        if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE' && !shuttingDown)
+            mcpRetry = setTimeout(() => void serial(() => listenMcp(port, true)), 2000).unref()
+    }
 }
 let exitTimer: NodeJS.Timeout | undefined
 
@@ -138,9 +166,7 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
                 desiredMcp !== mcp.port &&
                 (!mcp.port || !others.some(([, s]) => s.engine.settings.mcpPort))
             ) {
-                await mcp
-                    .listen(desiredMcp)
-                    .catch((error) => process.stdout.write(`mcp: ${error.message}\n`))
+                await listenMcp(desiredMcp)
             }
             broadcast({ type: 'state', state: state(sessionId) }, sessionId)
             return state(sessionId)
@@ -188,6 +214,45 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
         case 'abort':
             engine.abort(request.transaction)
             return state(sessionId)
+        case 'rules': {
+            const { change } = request
+            const result = ruleChanges.then(async () => {
+                // Effective at once, but only kept when a window stores it: rules live in
+                // its settings, and the next settings push would silently drop anything else.
+                const previous = engine.settings.rules
+                const applied = applyRuleChange(previous, change)
+                engine.settings.rules = applied
+                const ack = String(++ruleSaveSequence)
+                try {
+                    await new Promise<void>((resolve, reject) => {
+                        const timer = setTimeout(
+                            () =>
+                                ruleSaves.get(ack)?.(
+                                    'the window did not confirm the change in time. Check list_rules before trying again'
+                                ),
+                            RULE_SAVE_TIMEOUT
+                        )
+                        ruleSaves.set(ack, (error) => {
+                            clearTimeout(timer)
+                            ruleSaves.delete(ack)
+                            if (error) reject(new Error(`Rules were not saved: ${error}`))
+                            else resolve()
+                        })
+                        const deadline = Date.now() + RULE_SAVE_TIMEOUT
+                        broadcast({ type: 'rules', change, ack, deadline }, sessionId)
+                    })
+                } catch (error) {
+                    if (engine.settings.rules === applied) engine.settings.rules = previous
+                    throw error
+                }
+                return engine.settings.rules
+            })
+            ruleChanges = result.catch(() => {})
+            return result
+        }
+        case 'rulesSaved':
+            ruleSaves.get(request.ack)?.(request.error)
+            return state(sessionId)
         case 'logs':
             return engine.logs
         case 'promote':
@@ -221,6 +286,7 @@ let shuttingDown = false
 function shutdown(code: number) {
     if (shuttingDown) return
     shuttingDown = true
+    clearTimeout(mcpRetry)
     for (const session of sessions.values()) clearTimeout(session.timer)
     server.close()
     promotedServer?.close()

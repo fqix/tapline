@@ -8,12 +8,22 @@ import type * as vscode from 'vscode'
 import { pipePath } from '../../agent/paths'
 import { AgentClient, needsAgentUpgrade } from '../../extension/client'
 
-const config = vi.hoisted(() => ({ sessionId: 'window-a' }))
+const config = vi.hoisted(() => ({
+    sessionId: 'window-a',
+    stored: {} as Record<string, unknown>,
+    updates: [] as [string, unknown][],
+    failUpdate: undefined as string | undefined
+}))
 
 vi.mock('../../extension/preferences', () => ({
     preferences: {
         onDidChange: () => ({ dispose() {} }),
-        get: (_name: string, fallback: unknown) => fallback
+        get: (name: string, fallback: unknown) => config.stored[name] ?? fallback,
+        update: async (name: string, value: unknown) => {
+            if (config.failUpdate) throw new Error(config.failUpdate)
+            config.updates.push([name, value])
+            config.stored[name] = value
+        }
     }
 }))
 
@@ -66,6 +76,9 @@ describe('capture agent client lifecycle', () => {
 
     beforeEach(async () => {
         config.sessionId = 'window-a'
+        config.stored = {}
+        config.updates = []
+        config.failUpdate = undefined
         directory = mkdtempSync(join(tmpdir(), 'tapline-client-'))
         requests = []
         respond = (socket, request) =>
@@ -161,6 +174,61 @@ describe('capture agent client lifecycle', () => {
         await Promise.all([connecting, starting])
         expect(requests).toEqual(['hello', 'snapshot', 'start'])
         expect(client.running).toBe(true)
+    })
+
+    it('stores rule changes made through the agent in the settings', async () => {
+        // Stored without ids and with a workspace-relative file, as the editor may leave them.
+        config.stored.rules = [
+            { kind: 'mapLocal', url: '*/users.json', file: 'mocks/users.json' },
+            { id: 'old', kind: 'block', url: '*://ads.*' }
+        ]
+        const answers: { ack: string; error?: string }[] = []
+        const previous = respond
+        respond = (socket, request) => {
+            if (request.method === 'rulesSaved') answers.push(request as never)
+            previous(socket, request)
+        }
+        await client.connect()
+        let sequence = 0
+        const push = (change: unknown, deadline = Date.now() + 5000) => {
+            const event = { type: 'rules', change, ack: `a${++sequence}`, deadline }
+            for (const socket of sockets) socket.write(JSON.stringify({ event }) + '\n')
+        }
+        const added = { id: 'mcp1', enabled: true, kind: 'breakpoint', url: '*', request: true }
+        push({ action: 'put', rule: added })
+        push({ action: 'enable', ids: ['mapLocal-0'], enabled: false })
+        push({ action: 'remove', ids: ['old'] })
+        // The agent waits for these answers before it reports the change as saved.
+        await vi.waitFor(() => expect(answers).toHaveLength(3))
+        expect(answers.map(({ ack, error }) => [ack, error])).toEqual([
+            ['a1', undefined],
+            ['a2', undefined],
+            ['a3', undefined]
+        ])
+        expect(config.updates.every(([name]) => name === 'rules')).toBe(true)
+        expect(config.stored.rules).toEqual([
+            {
+                id: 'mapLocal-0',
+                enabled: false,
+                kind: 'mapLocal',
+                url: '*/users.json',
+                file: 'mocks/users.json'
+            },
+            added
+        ])
+
+        config.failUpdate = 'Invalid setting: rules'
+        push({ action: 'remove', ids: ['mcp1'] })
+        await vi.waitFor(() => expect(answers).toHaveLength(4))
+        expect(answers[3]).toMatchObject({ ack: 'a4', error: 'Error: Invalid setting: rules' })
+        expect(config.stored.rules).toHaveLength(2)
+
+        // The agent gave up on this one and undid it: storing it now would bring it back.
+        config.failUpdate = undefined
+        push({ action: 'remove', ids: ['mcp1'] }, Date.now() - 1)
+        await vi.waitFor(() => expect(answers).toHaveLength(5))
+        expect(answers[4].error).toContain('too late')
+        expect(config.stored.rules).toHaveLength(2)
     })
 
     it('applies removal bursts without fetching another snapshot', async () => {

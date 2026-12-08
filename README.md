@@ -75,7 +75,8 @@ the original, decode grpcbin fields with the workspace `.proto`._
   busy); windows in the same extension storage share one sing-box process and CA, and
   the last window to close shuts them down.
 - **MCP server** — Copilot Chat, Claude Code, Cursor and other assistants can list,
-  search, read, replay and send captured requests ([below](#mcp-server)).
+  search, read, replay and send captured requests, manage rules and continue requests held
+  at a breakpoint ([below](#mcp-server)).
 - Context menus, copy as cURL, export HAR, status-bar controls, English and 简体中文 UI.
 
 ## (Re)Play requests
@@ -162,6 +163,7 @@ own proxy at the live capture port, and take it back off again.
 | `tapline.ssl.noProxy`                       | `[]`             | Hostnames appended to `NO_PROXY` in captured environments                 |
 | `tapline.maxEntries` / `tapline.maxBodyKiB` | `2000` / `512`   | Requests kept and body bytes retained                                     |
 | `tapline.mcp.enabled` / `tapline.mcp.port`  | `true` / `3607`  | MCP endpoint for AI assistants                                            |
+| `tapline.mcp.allowRuleChanges`              | `false`          | Let MCP clients create, change and delete rules                           |
 | `tapline.grpc.protoFiles`                   | `["**/*.proto"]` | Schemas for decoding gRPC messages                                        |
 | `tapline.filter.*`                          | all `true`       | Hide CDN, analytics, font, media, widget, auth/payment and extension rows |
 | `tapline.rules`                             | `[]`             | Interception rules, edited with _Tapline: Rules…_                         |
@@ -258,10 +260,24 @@ The capture agent serves an [MCP](https://modelcontextprotocol.io) endpoint at
 `http://127.0.0.1:3607/mcp` (Streamable HTTP, loopback only, no extra process) while any
 window with Tapline is open. Tools: `list_sessions`, `status`, `list_requests`, `search`,
 `get_request`, `get_body`, `replay`, `send`, `export_har`, `start_capture`,
-`stop_capture`, `set_recording`, `clear`, `delete`; resources
+`stop_capture`, `set_recording`, `clear`, `delete`, `list_rules`, `create_rule`,
+`update_rule`, `delete_rules`, `resume_request`, `abort_request`; resources
 `tapline://sessions/{sessionId}/requests/{id}`. With window isolation each window is a
 session: `list_sessions` shows them, and the other tools take `sessionId` (required
 once more than one window is open).
+
+`create_rule`, `update_rule` and `delete_rules` are off until you turn on **Allow MCP rule
+changes** in **Tapline Settings → MCP**: the endpoint has no authentication, and a rule
+changes live traffic in every window until it is removed. They take the same rule data as
+the [rules](#rules) editor, with two differences: `url` is required (`"*"` for every URL),
+and map-local rules answer with an inline `body` only, never a `file`. A rule an assistant
+creates applies to new requests at once, is saved with your other rules and shows up in
+_Tapline: Rules…_, where you can disable or delete it.
+
+A request held at a breakpoint is listed by `list_requests` with `status: "paused"`, and
+`send` / `replay` return their own request as soon as it is held. `resume_request` lets it
+continue, optionally with a changed method, URL, status, headers or body, and
+`abort_request` fails it; both work without the setting above.
 
 _Tapline: Configure MCP Server…_ gives one-click install in Cursor, the URL, an
 `mcp.json` snippet or a `claude mcp add` command.

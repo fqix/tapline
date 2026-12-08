@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import http from 'node:http'
 import zlib from 'node:zlib'
 import { Engine } from '../../core/engine'
 import { applyHeaderEdits, decodeBody, remapUrl, setHeader } from '../../core/rules'
@@ -341,6 +342,83 @@ describeCore('interception rules with the bundled core', () => {
         expect(t.requestHeaders['x-a']).toBe('2')
         expect(t.paused).toBeUndefined()
         expect(t.rules).toEqual(['breakpoint', 'breakpoint'])
+    })
+
+    /** Id of the next transaction a breakpoint holds on that side. */
+    const pausedAt = (side: 'request' | 'response') =>
+        new Promise<string>((resolve) => {
+            const listener = (event: {
+                type: string
+                transaction?: { id: string; paused?: string }
+            }) => {
+                if (event.type !== 'transaction' || event.transaction?.paused !== side) return
+                engine.off('event', listener)
+                resolve(event.transaction.id)
+            }
+            engine.on('event', listener)
+        })
+
+    it('edits headers of a held response without merging repeated ones', async () => {
+        const cookies = await httpServer((_req, res) => {
+            res.setHeader('Set-Cookie', ['a=1; Path=/', 'b=2; Path=/'])
+            res.setHeader('X-Old', '1')
+            res.end('ok')
+        })
+        try {
+            use(rule({ id: 'bp', kind: 'breakpoint', url: '*/cookies*', response: true }))
+            const url = `http://127.0.0.1:${cookies.port}/cookies`
+            const held = pausedAt('response')
+            const reply = new Promise<http.IncomingMessage>((resolve, reject) => {
+                http.request(
+                    {
+                        host: '127.0.0.1',
+                        port: engine.settings.port,
+                        path: url,
+                        headers: { host: new URL(url).host }
+                    },
+                    (response) => response.resume().on('end', () => resolve(response))
+                )
+                    .on('error', reject)
+                    .end()
+            })
+            const id = await held
+            // The record shows them merged, so a full header set built from it would too.
+            const recorded = Object.entries(engine.transactions.get(id)!.responseHeaders).find(
+                ([name]) => name.toLowerCase() === 'set-cookie'
+            )
+            expect(recorded?.[1]).toBe('a=1; Path=/, b=2; Path=/')
+            engine.resume(id, { headerEdits: { 'X-Debug': '1', 'x-old': null } })
+            const response = await reply
+            expect(response.headers['set-cookie']).toEqual(['a=1; Path=/', 'b=2; Path=/'])
+            expect(response.headers['x-debug']).toBe('1')
+            expect(response.headers['x-old']).toBeUndefined()
+        } finally {
+            cookies.server.close()
+        }
+    })
+
+    it('hands a composed request back while a breakpoint holds it, on request', async () => {
+        use(rule({ id: 'bp', kind: 'breakpoint', url: '*/composed*', request: true }))
+        const request = {
+            url: `http://127.0.0.1:${origin.port}/composed`,
+            method: 'GET',
+            headers: {},
+            body: ''
+        }
+        const held = await engine.compose({ ...request, replayOf: 'earlier', returnPaused: true })
+        expect(held).toMatchObject({ state: 'pending', paused: 'request', replayOf: 'earlier' })
+        // Its connection stays open, so the exchange still completes once resumed.
+        engine.resume(held.id, { headerEdits: { 'x-a': '2' } })
+        const t = await settled(engine, (t) => t.id === held.id)
+        expect(t).toMatchObject({ status: 200, replayOf: 'earlier' })
+        expect(t.error).toBeUndefined()
+        expect(t.requestHeaders['x-a']).toBe('2')
+
+        // Without the option the caller keeps waiting, as the replay panel does.
+        const next = pausedAt('request')
+        const waiting = engine.compose(request)
+        engine.resume(await next)
+        expect(await waiting).toMatchObject({ state: 'completed', status: 200 })
     })
 
     it('fails a request aborted at a breakpoint', async () => {

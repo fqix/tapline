@@ -168,6 +168,137 @@ describeCore('shared agent', () => {
         }
     }, 30000)
 
+    it('sets a breakpoint and edits the held request over MCP', async () => {
+        const again = spawn(process.execPath, [script, directory, CORE], {
+            stdio: ['ignore', 'pipe', 'pipe']
+        })
+        await new Promise<void>((resolve) =>
+            createInterface({ input: again.stdout! }).once('line', () => resolve())
+        )
+        const seen: (string | undefined)[] = []
+        const origin = await httpServer((req, res) => {
+            seen.push(req.headers['x-debug'] as string | undefined)
+            res.end('ok')
+        })
+        const client = new TestClient()
+        // Stand in for the window: confirm (or refuse) each rule change it is told about.
+        let refuse: string | undefined
+        let answered = 0
+        const window = setInterval(() => {
+            const changes = client.events.filter((e) => e.type === 'rules')
+            while (answered < changes.length)
+                void client
+                    .call('rulesSaved', { ack: changes[answered++].ack, error: refuse })
+                    .catch(() => {})
+        }, 10)
+        const mcp = new Client({ name: 'test', version: '0' })
+        const tool = async (name: string, args: Record<string, unknown> = {}) => {
+            const result = (await mcp.callTool({ name, arguments: args })) as {
+                content: { text: string }[]
+                isError?: boolean
+            }
+            const text = result.content[0].text
+            if (result.isError) throw new Error(text)
+            return /^[[{]/.test(text) ? JSON.parse(text) : text
+        }
+        try {
+            await client.connect(pipePath(directory))
+            const settings = { ...defaultSettings, mcpPort: await freePort() }
+            await client.call('hello', { settings })
+            const { port } = await client.call('start')
+            await mcp.connect(
+                new StreamableHTTPClientTransport(
+                    new URL(`http://127.0.0.1:${settings.mcpPort}/mcp`)
+                )
+            )
+            const breakpoint = {
+                kind: 'breakpoint',
+                url: `http://127.0.0.1:${origin.port}/held*`
+            }
+            // Off until the user allows it in the settings.
+            await expect(tool('create_rule', { rule: breakpoint })).rejects.toThrow(
+                'Allow MCP rule changes'
+            )
+            await client.call('settings', { settings: { ...settings, mcpRuleChanges: true } })
+
+            // A change the window cannot store is undone and reported, not left running,
+            // also when a second one is in flight.
+            refuse = 'disk full'
+            const refused = await Promise.allSettled([
+                tool('create_rule', { rule: breakpoint }),
+                tool('create_rule', { rule: breakpoint })
+            ])
+            expect(
+                refused.map((result) => String((result as PromiseRejectedResult).reason))
+            ).toEqual(Array(2).fill('Error: Rules were not saved: disk full'))
+            expect((await tool('list_rules')).rules).toEqual([])
+            refuse = undefined
+
+            const rule = await tool('create_rule', { rule: breakpoint })
+            const change = client.events.filter((e) => e.type === 'rules').at(-1)
+            expect(change).toMatchObject({ change: { action: 'put', rule: { id: rule.id } } })
+            expect((await tool('list_rules')).rules).toEqual([rule])
+
+            // The assistant's own request comes back held instead of blocking the call.
+            const held = await tool('send', { url: `http://127.0.0.1:${origin.port}/held` })
+            expect(held).toMatchObject({ state: 'pending', pausedAt: 'request' })
+            expect((await tool('list_requests', { status: 'paused' })).requests).toMatchObject([
+                { id: held.id }
+            ])
+            expect(seen).toEqual([])
+            const resumed = await tool('resume_request', {
+                id: held.id,
+                headers: { 'X-Debug': '1' }
+            })
+            expect(resumed).toMatchObject({
+                state: 'completed',
+                status: 200,
+                rules: ['breakpoint']
+            })
+            expect(seen).toEqual(['1'])
+
+            // Deleting applies at once too: the next request is not held.
+            await tool('delete_rules', { ids: [rule.id] })
+            await viaProxy(port, `http://127.0.0.1:${origin.port}/held`)
+            expect(seen).toEqual(['1', undefined])
+        } finally {
+            clearInterval(window)
+            await mcp.close().catch(() => {})
+            client.socket.destroy()
+            origin.server.close()
+            again.kill()
+        }
+    }, 30000)
+
+    it('takes the MCP port once the process holding it lets go', async () => {
+        const again = spawn(process.execPath, [script, directory, CORE], {
+            stdio: ['ignore', 'pipe', 'pipe']
+        })
+        await new Promise<void>((resolve) =>
+            createInterface({ input: again.stdout! }).once('line', () => resolve())
+        )
+        // An agent of another build, kept alive by a window that has not reloaded yet.
+        const holder = await httpServer((_req, res) => res.end())
+        const client = new TestClient()
+        try {
+            await client.connect(pipePath(directory))
+            const settings = { ...defaultSettings, mcpPort: holder.port }
+            expect((await client.call('hello', { settings })).mcpPort).toBe(0)
+            await new Promise((resolve) => holder.server.close(resolve))
+            let port = 0
+            for (let i = 0; i < 100 && !port; i++) {
+                await new Promise((r) => setTimeout(r, 100))
+                port = client.events.filter((e) => e.type === 'state').at(-1)?.state.mcpPort ?? 0
+            }
+            expect(port).toBe(holder.port)
+            expect((await client.call('state')).mcpPort).toBe(holder.port)
+        } finally {
+            holder.server.close()
+            client.socket.destroy()
+            again.kill()
+        }
+    }, 30000)
+
     it('prepares a new core before retiring the old agent and promoting its endpoint', async () => {
         const launch = async (path?: string) => {
             const process = spawn(

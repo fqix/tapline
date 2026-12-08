@@ -41,6 +41,11 @@ export const settingsCatalog: Record<
     },
     'mcp.enabled': { category: 'mcp', en: 'Enable MCP server', zh: '启用 MCP 服务' },
     'mcp.port': { category: 'mcp', en: 'MCP port', zh: 'MCP 端口' },
+    'mcp.allowRuleChanges': {
+        category: 'mcp',
+        en: 'Allow MCP rule changes',
+        zh: '允许 MCP 修改规则'
+    },
     'mcp.analysisTrigger': {
         category: 'mcp',
         en: 'MCP analysis mode',

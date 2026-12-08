@@ -169,7 +169,12 @@ suite('Tapline end to end', function () {
         await until(() => api.client.running, 30000, 'capture running')
         proxyPort = api.client.port
         assert.ok(proxyPort > 0, 'proxy port assigned')
-        assert.ok(api.client.mcpUrl?.endsWith(':3627/mcp'), 'MCP endpoint is served')
+        // The agent retries a busy MCP port, so the endpoint can come up after capture has.
+        await until(
+            () => Boolean(api.client.mcpUrl?.endsWith(':3627/mcp')),
+            15000,
+            'MCP endpoint is served'
+        )
     })
 
     test('sets and removes the VS Code user proxy without changing TLS validation', async () => {

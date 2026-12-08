@@ -8,7 +8,9 @@ import {
     toCurl,
     toHAR,
     type AgentState,
+    type BreakpointEdit,
     type Headers,
+    type Rule,
     type Transaction
 } from '../../shared/model'
 import { contentType, renderTransaction } from '../../utils/format'
@@ -19,7 +21,11 @@ type Method = Request['method']
 export interface TrafficSource {
     transactions: Map<string, Transaction>
     requestLimit?: number
+    /** Whether the user lets MCP clients change rules. */
+    ruleChanges?: boolean
     state(): AgentState
+    /** The session's live rules, in the order they are applied. */
+    rules(): Rule[]
     call<M extends Method>(
         method: M,
         args: Omit<Extract<Request, { method: M }>, 'method'>
@@ -42,6 +48,123 @@ const text = (value: unknown) => ({
 const failure = (message: string) => ({ ...text(message), isError: true })
 
 const iso = (ms: number) => new Date(ms).toISOString()
+
+const statusCode = z.number().int().min(100).max(599)
+/** An HTTP token (RFC 9110), so an edit cannot break the request line it ends up in. */
+const httpMethod = z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/, 'Not an HTTP method')
+/** Only what the proxy can send; `z.url()` alone also takes mailto:, file: and the like. */
+const httpUrl = z
+    .string()
+    .refine(
+        (value) => URL.canParse(value) && /^https?:$/.test(new URL(value).protocol),
+        'Must be an http(s) URL'
+    )
+const replacement = z.strictObject({
+    pattern: z.string().describe('JavaScript regular expression'),
+    replacement: z.string()
+})
+const edit = z.strictObject({
+    method: httpMethod.optional().describe('Request only'),
+    url: replacement.optional().describe('Request only: replacement over the whole URL'),
+    status: statusCode.optional().describe('Response only'),
+    headers: z
+        .record(z.string(), z.string().nullable())
+        .optional()
+        .describe('Header values to set; null removes the header'),
+    body: z.string().optional().describe('Replace the whole body'),
+    bodyReplace: replacement.optional().describe('Replacement over a text body')
+})
+const match = {
+    name: z.string().optional(),
+    // Required here although the settings format allows leaving it out: a forgotten
+    // pattern would otherwise block, mock or pause every request of every window.
+    url: z
+        .string()
+        .trim()
+        .min(1)
+        .describe(
+            'Wildcard URL pattern: * matches anything and a pattern without * is a prefix. Pass "*" alone to match every URL'
+        ),
+    method: z
+        .string()
+        .optional()
+        .describe('Comma-separated HTTP methods; empty matches every method'),
+    enabled: z.boolean().optional().describe('Defaults to true for a new rule')
+}
+/**
+ * Rules as the MCP tools accept them: the settings format, minus map-local `file`. The
+ * endpoint is unauthenticated, and a file path would let any local client read that file
+ * back through a mapped URL.
+ */
+const ruleInput = z.discriminatedUnion('kind', [
+    z.strictObject({
+        kind: z.literal('breakpoint'),
+        ...match,
+        request: z.boolean().default(true).describe('Pause before the request is sent'),
+        response: z
+            .boolean()
+            .default(false)
+            .describe('Pause before the response reaches the client')
+    }),
+    z.strictObject({
+        kind: z.literal('rewrite'),
+        ...match,
+        request: edit.optional(),
+        response: edit.optional()
+    }),
+    z.strictObject({
+        kind: z.literal('mapLocal'),
+        ...match,
+        body: z.string().describe('Response body served instead of contacting the server'),
+        status: statusCode.optional(),
+        contentType: z.string().optional().describe('Inferred from the body when omitted')
+    }),
+    z.strictObject({
+        kind: z.literal('mapRemote'),
+        ...match,
+        to: z.string().describe('Origin to send the request to, e.g. http://localhost:8080')
+    }),
+    z.strictObject({ kind: z.literal('block'), ...match, status: statusCode.optional() }),
+    z.strictObject({
+        kind: z.literal('throttle'),
+        ...match,
+        latencyMs: z.number().int().min(0).optional(),
+        kbps: z.number().int().min(1).optional()
+    })
+])
+type RuleInput = z.infer<typeof ruleInput>
+
+/** Reject what the schema cannot express; the engine would otherwise skip it silently. */
+function checkRule(rule: RuleInput) {
+    const compiles = (pattern: string) => {
+        try {
+            new RegExp(pattern)
+        } catch (error) {
+            throw new Error(`Invalid regular expression ${JSON.stringify(pattern)}: ${error}`)
+        }
+    }
+    if (rule.kind === 'breakpoint' && !rule.request && !rule.response)
+        throw new Error('A breakpoint must pause the request, the response or both')
+    if (rule.kind === 'rewrite') {
+        if (!rule.request && !rule.response)
+            throw new Error('A rewrite rule needs request or response edits')
+        for (const side of [rule.request, rule.response]) {
+            if (side?.url) compiles(side.url.pattern)
+            if (side?.bodyReplace) compiles(side.bodyReplace.pattern)
+        }
+    }
+    if (rule.kind === 'mapRemote') {
+        const target = URL.canParse(rule.to) ? new URL(rule.to) : undefined
+        if (!target || !/^https?:$/.test(target.protocol))
+            throw new Error('mapRemote "to" must be an http(s) origin')
+    }
+    if (rule.kind === 'throttle' && rule.latencyMs === undefined && rule.kbps === undefined)
+        throw new Error('A throttle rule needs latencyMs or kbps')
+}
+
+const newRuleId = () => `mcp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Compact row for listings: everything but headers, bodies, frames and events. */
 function summarize(t: Transaction) {
@@ -93,6 +216,7 @@ function matchStatus(t: Transaction, status: string) {
     if (/^\dxx$/i.test(status))
         return code !== undefined && Math.floor(code / 100) === Number(status[0])
     if (status === 'pending') return t.state === 'pending'
+    if (status === 'paused') return Boolean(t.paused)
     if (status === 'error') return t.state === 'error'
     return String(code ?? '') === status
 }
@@ -126,7 +250,12 @@ export function createServer(source: TrafficSource | SessionSource) {
                 'requests, get_request for headers and bodies, and replay or send to issue ' +
                 'requests through the proxy. Bodies are truncated in get_request; use get_body ' +
                 'to page through large ones. Requests must be captured while the capture is ' +
-                'running (see status / start_capture). Use list_sessions and specify sessionId when multiple windows are connected.'
+                'running (see status / start_capture). Rules change traffic as it passes: ' +
+                'list_rules, create_rule, update_rule and delete_rules manage breakpoints, ' +
+                'rewrites, mocks, redirects, blocks and throttling, once the user allows MCP ' +
+                'rule changes in the Tapline settings. A request held at a breakpoint shows ' +
+                'pausedAt (list_requests status=paused, or the result of send / replay) until ' +
+                'resume_request or abort_request. Use list_sessions and specify sessionId when multiple windows are connected.'
         }
     )
 
@@ -187,6 +316,9 @@ export function createServer(source: TrafficSource | SessionSource) {
                 certificatePath: s.certificatePath,
                 requests: items.length,
                 pending: items.filter((t) => t.state === 'pending').length,
+                paused: items.filter((t) => t.paused).length,
+                rules: agent.rules().filter((r) => r.enabled).length,
+                ruleChangesAllowed: Boolean(agent.ruleChanges),
                 hosts: [...new Set(items.map((t) => t.host))].sort(),
                 oldest: items[0] ? iso(items[0].timestamp) : null,
                 newest: items.at(-1) ? iso(items.at(-1)!.timestamp) : null
@@ -199,7 +331,7 @@ export function createServer(source: TrafficSource | SessionSource) {
         {
             title: 'List captured requests',
             description:
-                'Captured requests, newest last, without headers or bodies. Filter by host, method, status (e.g. 404, 5xx, pending, error), a substring of the URL, or a time window. The configured MCP analysis request limit caps results per call (default 15); request a smaller limit if needed.',
+                'Captured requests, newest last, without headers or bodies. Filter by host, method, status (e.g. 404, 5xx, pending, paused, error), a substring of the URL, or a time window. The configured MCP analysis request limit caps results per call (default 15); request a smaller limit if needed.',
             inputSchema: {
                 sessionId: z
                     .string()
@@ -212,7 +344,7 @@ export function createServer(source: TrafficSource | SessionSource) {
                 status: z
                     .string()
                     .optional()
-                    .describe('Status code, class like 4xx, or pending / error'),
+                    .describe('Status code, class like 4xx, or pending / paused / error'),
                 url: z.string().optional().describe('Case-insensitive substring of the URL'),
                 since: z
                     .string()
@@ -407,7 +539,7 @@ export function createServer(source: TrafficSource | SessionSource) {
         {
             title: 'Replay a request',
             description:
-                'Send a captured request again through the proxy and return the new transaction.',
+                'Send a captured request again through the proxy and return the new transaction. A request held at a breakpoint comes back with pausedAt; continue it with resume_request.',
             inputSchema: {
                 sessionId: z
                     .string()
@@ -428,7 +560,8 @@ export function createServer(source: TrafficSource | SessionSource) {
                     method: t.method,
                     headers: t.requestHeaders,
                     body: t.requestBody,
-                    replayOf: t.id
+                    replayOf: t.id,
+                    returnPaused: true
                 }
             })
             return summarize(replayed)
@@ -440,7 +573,7 @@ export function createServer(source: TrafficSource | SessionSource) {
         {
             title: 'Send a request',
             description:
-                'Issue an HTTP request through the Tapline proxy so it is captured like any other; returns the completed transaction.',
+                'Issue an HTTP request through the Tapline proxy so it is captured like any other; returns the completed transaction. A request held at a breakpoint comes back with pausedAt and no response yet; continue it with resume_request.',
             inputSchema: {
                 sessionId: z
                     .string()
@@ -456,7 +589,13 @@ export function createServer(source: TrafficSource | SessionSource) {
         },
         guard(async ({ url, method, headers, body: payload }) => {
             const t = await agent.call('compose', {
-                request: { url, method: method.toUpperCase(), headers, body: payload }
+                request: {
+                    url,
+                    method: method.toUpperCase(),
+                    headers,
+                    body: payload,
+                    returnPaused: true
+                }
             })
             return {
                 ...summarize(t),
@@ -540,6 +679,166 @@ export function createServer(source: TrafficSource | SessionSource) {
         guard(async ({ ids }) => {
             await agent.call('delete', { ids })
             return `Deleted ${ids.length}`
+        })
+    )
+
+    const sessionId = z
+        .string()
+        .optional()
+        .describe('Window session from list_sessions; required when multiple windows are connected')
+    /** Rule changes outlive the conversation and touch every window: the user opts in. */
+    const allowRuleChanges = () => {
+        if (!agent.ruleChanges)
+            throw new Error(
+                'Rule changes over MCP are turned off. The user can turn on "Allow MCP rule changes" in Tapline Settings > MCP.'
+            )
+    }
+    const findRule = (id: string) => {
+        const rule = agent.rules().find((r) => r.id === id)
+        if (!rule) throw new Error(`No rule with id ${id}`)
+        return rule
+    }
+
+    server.registerTool(
+        'list_rules',
+        {
+            title: 'List rules',
+            description:
+                'Interception rules in the order they apply. Each request runs every enabled rule whose url and method match; block and mapLocal answer it and stop.',
+            inputSchema: { sessionId },
+            annotations: { readOnlyHint: true }
+        },
+        guard(() => {
+            const rules = agent.rules()
+            return { total: rules.length, rules }
+        })
+    )
+
+    server.registerTool(
+        'create_rule',
+        {
+            title: 'Create a rule',
+            description:
+                'Add a rule that applies to new requests at once: breakpoint (pause for resume_request / abort_request), rewrite (edit method, URL, status, headers, body), mapLocal (answer with a body), mapRemote (send to another origin), block, or throttle. It is saved to the Tapline settings shared by every window, and stays until deleted. Needs "Allow MCP rule changes" in the Tapline settings.',
+            inputSchema: { sessionId, rule: ruleInput }
+        },
+        guard(async ({ rule }) => {
+            allowRuleChanges()
+            checkRule(rule)
+            const created = { ...rule, id: newRuleId(), enabled: rule.enabled ?? true } as Rule
+            await agent.call('rules', { change: { action: 'put', rule: created } })
+            return created
+        })
+    )
+
+    server.registerTool(
+        'update_rule',
+        {
+            title: 'Update a rule',
+            description:
+                'Enable or disable a rule, or replace its definition with a full new one; the rule keeps its id and position.',
+            inputSchema: {
+                sessionId,
+                id: z.string(),
+                enabled: z.boolean().optional(),
+                rule: ruleInput.optional().describe('Full replacement, as in create_rule')
+            }
+        },
+        guard(async ({ id, enabled, rule }) => {
+            allowRuleChanges()
+            const existing = findRule(id)
+            if (!rule) {
+                if (enabled === undefined) throw new Error('Pass enabled, rule or both')
+                await agent.call('rules', { change: { action: 'enable', ids: [id], enabled } })
+                return { ...existing, enabled }
+            }
+            checkRule(rule)
+            const updated = {
+                ...rule,
+                id,
+                enabled: enabled ?? rule.enabled ?? existing.enabled
+            } as Rule
+            await agent.call('rules', { change: { action: 'put', rule: updated } })
+            return updated
+        })
+    )
+
+    server.registerTool(
+        'delete_rules',
+        {
+            title: 'Delete rules',
+            description: 'Remove the given rules from the Tapline settings.',
+            inputSchema: { sessionId, ids: z.array(z.string()).min(1) },
+            annotations: { destructiveHint: true }
+        },
+        guard(async ({ ids }) => {
+            allowRuleChanges()
+            const unique = [...new Set(ids)]
+            for (const id of unique) findRule(id)
+            await agent.call('rules', { change: { action: 'remove', ids: unique } })
+            return `Deleted ${unique.length}`
+        })
+    )
+
+    server.registerTool(
+        'resume_request',
+        {
+            title: 'Continue a paused request',
+            description:
+                'Let a request held at a breakpoint continue, optionally edited. Paused at the request, method, url, headers and body can change; paused at the response, status, headers and body. Returns the transaction once it completes or pauses again (a response breakpoint), or as it stands after waitMs.',
+            inputSchema: {
+                sessionId,
+                id: z.string(),
+                method: httpMethod.optional(),
+                url: httpUrl.optional(),
+                status: statusCode.optional(),
+                headers: z
+                    .record(z.string(), z.string().nullable())
+                    .optional()
+                    .describe('Header values to set on the paused message; null removes one'),
+                body: z.string().optional().describe('Replacement text body'),
+                waitMs: z.number().int().min(0).max(30_000).default(5000)
+            }
+        },
+        guard(async ({ id, method, url, status, headers, body: payload, waitMs }) => {
+            const t = find(id)
+            const side = t.paused
+            if (!side) throw new Error('This request is not paused at a breakpoint')
+            if (side === 'response' && (method || url))
+                throw new Error('method and url can only change while paused at the request')
+            if (side === 'request' && status)
+                throw new Error('status can only change while paused at the response')
+            if (payload !== undefined && (side === 'request' ? t.requestBinary : t.responseBinary))
+                throw new Error('Binary bodies cannot be edited')
+            const change: BreakpointEdit = {
+                ...(method ? { method } : {}),
+                ...(url ? { url } : {}),
+                ...(status ? { status } : {}),
+                // Sent as edits: the mirror's headers have repeated ones merged into one.
+                ...(headers ? { headerEdits: headers } : {}),
+                ...(payload !== undefined ? { body: payload } : {})
+            }
+            await agent.call('resume', { transaction: id, edit: change })
+            const deadline = Date.now() + waitMs
+            const current = () => agent.transactions.get(id) ?? t
+            while (Date.now() < deadline && current().state === 'pending' && !current().paused)
+                await sleep(25)
+            return summarize(current())
+        })
+    )
+
+    server.registerTool(
+        'abort_request',
+        {
+            title: 'Abort a paused request',
+            description: 'Fail a request held at a breakpoint instead of letting it continue.',
+            inputSchema: { sessionId, id: z.string() },
+            annotations: { destructiveHint: true }
+        },
+        guard(async ({ id }) => {
+            if (!find(id).paused) throw new Error('This request is not paused at a breakpoint')
+            await agent.call('abort', { transaction: id })
+            return 'Aborted'
         })
     )
 

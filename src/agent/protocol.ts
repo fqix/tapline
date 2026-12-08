@@ -5,6 +5,8 @@ import type {
     ComposeRequest,
     Event,
     LogEntry,
+    Rule,
+    RuleChange,
     Settings,
     Transaction
 } from '../shared/model'
@@ -26,6 +28,10 @@ export type Request =
     | { method: 'resume'; transaction: string; edit?: BreakpointEdit }
     /** Fail a transaction held at a breakpoint. */
     | { method: 'abort'; transaction: string }
+    /** Change the session's rules; answers once a window has stored the change. */
+    | { method: 'rules'; change: RuleChange }
+    /** A window stored (or failed to store) the change of a `rules` event. */
+    | { method: 'rulesSaved'; ack: string; error?: string }
     | { method: 'logs' }
     /** Stop capture and exit so a newer build can take over; clients respawn it. */
     | { method: 'shutdown' }
@@ -47,6 +53,8 @@ export interface Responses {
     resendFrame: AgentState
     resume: AgentState
     abort: AgentState
+    rules: Rule[]
+    rulesSaved: AgentState
     logs: LogEntry[]
     shutdown: AgentState
     promote: AgentState
@@ -56,4 +64,4 @@ export type Message =
     { id: number; result: unknown } | { id: number; error: string } | { event: Event }
 
 /** Bumped whenever the wire format changes so stale agents are never reused. */
-export const PROTOCOL = 'tapline-agent-6'
+export const PROTOCOL = 'tapline-agent-7'

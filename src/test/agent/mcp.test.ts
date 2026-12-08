@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer, type TrafficSource } from '../../agent/mcp/server'
-import type { AgentState, Transaction } from '../../shared/model'
+import { applyRuleChange, type AgentState, type Rule, type Transaction } from '../../shared/model'
 
 const make = (sequence: number, url: string, extra: Partial<Transaction> = {}): Transaction => {
     const u = new URL(url)
@@ -35,8 +35,14 @@ const make = (sequence: number, url: string, extra: Partial<Transaction> = {}): 
 }
 
 /** Stand-in for the socket-backed connection: a fixed mirror plus recorded calls. */
-function fakeAgent(items: Transaction[], requestLimit?: number) {
+function fakeAgent(
+    items: Transaction[],
+    requestLimit?: number,
+    initialRules: Rule[] = [],
+    ruleChanges = true
+) {
     const calls: unknown[] = []
+    let rules = initialRules
     const state: AgentState = {
         running: true,
         recording: true,
@@ -49,9 +55,22 @@ function fakeAgent(items: Transaction[], requestLimit?: number) {
     const agent = {
         transactions: new Map(items.map((t) => [t.id, t])),
         ...(requestLimit === undefined ? {} : { requestLimit }),
+        ruleChanges,
         state: () => state,
+        rules: () => rules,
         call: async (method: string, args: Record<string, unknown>) => {
             calls.push({ method, ...args })
+            if (method === 'rules')
+                return (rules = applyRuleChange(
+                    rules,
+                    args.change as Parameters<typeof applyRuleChange>[1]
+                ))
+            if (method === 'resume' || method === 'abort') {
+                // The engine clears the hold and lets the exchange finish.
+                const t = agent.transactions.get(args.transaction as string)!
+                t.paused = undefined
+                t.state = method === 'abort' ? 'error' : 'completed'
+            }
             if (method === 'compose') {
                 const request = args.request as { url: string; method: string; replayOf?: string }
                 return make(99, request.url, {
@@ -113,19 +132,25 @@ describe('MCP server', () => {
         const { client, tool } = await connect(agent)
         const names = (await client.listTools()).tools.map((t) => t.name).sort()
         expect(names).toEqual([
+            'abort_request',
             'clear',
+            'create_rule',
             'delete',
+            'delete_rules',
             'export_har',
             'get_body',
             'get_request',
             'list_requests',
+            'list_rules',
             'replay',
+            'resume_request',
             'search',
             'send',
             'set_recording',
             'start_capture',
             'status',
-            'stop_capture'
+            'stop_capture',
+            'update_rule'
         ])
         const status = await tool('status')
         expect(status.data).toMatchObject({
@@ -243,6 +268,201 @@ describe('MCP server', () => {
             'https://api.example.com/big'
         ])
         expect((await tool('export_har', { host: 'cdn.example.com' })).isError).toBe(true)
+    })
+
+    it('creates, updates and deletes rules through the agent', async () => {
+        const existing: Rule = { id: 'r1', enabled: false, kind: 'block', url: '*://ads.*' }
+        const { agent, calls } = fakeAgent(items, undefined, [existing])
+        const { tool } = await connect(agent)
+
+        const created = await tool('create_rule', {
+            rule: { kind: 'breakpoint', url: 'https://api.example.com/v1/*', method: 'POST' }
+        })
+        expect(created.data).toMatchObject({
+            kind: 'breakpoint',
+            enabled: true,
+            request: true,
+            response: false
+        })
+        const id: string = created.data.id
+        expect(id).toMatch(/^mcp/)
+        expect(calls.at(-1)).toMatchObject({ method: 'rules', change: { action: 'put' } })
+        expect((await tool('list_rules')).data).toMatchObject({
+            total: 2,
+            rules: [{ id: 'r1' }, { id }]
+        })
+        expect((await tool('status')).data.rules).toBe(1)
+
+        // Toggling keeps the definition; a replacement keeps the id, position and state.
+        expect((await tool('update_rule', { id: 'r1', enabled: true })).data).toEqual({
+            ...existing,
+            enabled: true
+        })
+        const replaced = await tool('update_rule', {
+            id: 'r1',
+            rule: { kind: 'mapLocal', url: '*/flags', body: '{"beta":true}', status: 200 }
+        })
+        expect(replaced.data).toEqual({
+            id: 'r1',
+            enabled: true,
+            kind: 'mapLocal',
+            url: '*/flags',
+            body: '{"beta":true}',
+            status: 200
+        })
+        expect(agent.rules().map((r) => r.id)).toEqual(['r1', id])
+
+        expect((await tool('update_rule', { id: 'r1' })).isError).toBe(true)
+        expect((await tool('update_rule', { id: 'missing', enabled: false })).isError).toBe(true)
+        expect((await tool('delete_rules', { ids: [id, 'missing'] })).isError).toBe(true)
+        expect(agent.rules()).toHaveLength(2)
+        expect((await tool('delete_rules', { ids: [id, id] })).data).toBe('Deleted 1')
+        expect(calls.at(-1)).toMatchObject({ change: { action: 'remove', ids: [id] } })
+        expect(agent.rules().map((r) => r.id)).toEqual(['r1'])
+    })
+
+    it('leaves rules alone until the user allows MCP rule changes', async () => {
+        const existing: Rule = { id: 'r1', enabled: true, kind: 'block', url: '*://ads.*' }
+        const { agent, calls } = fakeAgent(items, undefined, [existing], false)
+        const { tool } = await connect(agent)
+        expect((await tool('status')).data.ruleChangesAllowed).toBe(false)
+        expect((await tool('list_rules')).data.rules).toEqual([existing])
+        const refused = [
+            await tool('create_rule', { rule: { kind: 'block', url: '*' } }),
+            await tool('update_rule', { id: 'r1', enabled: false }),
+            await tool('delete_rules', { ids: ['r1'] })
+        ]
+        for (const result of refused) {
+            expect(result.isError).toBe(true)
+            expect(result.data).toContain('Allow MCP rule changes')
+        }
+        expect(calls).toEqual([])
+        expect(agent.rules()).toEqual([existing])
+    })
+
+    it('returns a sent or replayed request that a breakpoint holds', async () => {
+        const { agent, calls } = fakeAgent(items)
+        const compose = agent.call.bind(agent)
+        agent.call = (async (method: string, args: any) => {
+            const t = (await compose(method as never, args)) as Transaction
+            return method === 'compose' ? { ...t, state: 'pending', paused: 'request' } : t
+        }) as typeof agent.call
+        const { tool } = await connect(agent)
+        const sent = await tool('send', { url: 'https://api.example.com/v1/orders' })
+        expect(sent.data).toMatchObject({ state: 'pending', pausedAt: 'request' })
+        expect((await tool('replay', { id: 't1' })).data.pausedAt).toBe('request')
+        expect(calls.map((c: any) => c.request.returnPaused)).toEqual([true, true])
+    })
+
+    it('rejects rules the engine would ignore or that read local files', async () => {
+        const { agent, calls } = fakeAgent(items)
+        const { tool } = await connect(agent)
+        const invalid = [
+            { kind: 'mapLocal', url: '*', file: '/etc/passwd' },
+            { kind: 'mapLocal', url: '*', body: 'x', file: '/etc/passwd' },
+            { kind: 'breakpoint', url: '*', request: false, response: false },
+            { kind: 'rewrite', url: '*' },
+            {
+                kind: 'rewrite',
+                url: '*',
+                request: { bodyReplace: { pattern: '(', replacement: '' } }
+            },
+            { kind: 'mapRemote', url: '*', to: 'localhost:8080' },
+            { kind: 'mapRemote', url: '*', to: 'file:///tmp' },
+            { kind: 'throttle', url: '*' },
+            { kind: 'block', url: '*', status: 42 },
+            { kind: 'rewrite', url: '*', request: { method: 'GET\r\nX-Injected: 1' } },
+            // A forgotten pattern must not turn into a rule for all traffic.
+            { kind: 'block' },
+            { kind: 'breakpoint', url: '  ' }
+        ]
+        for (const rule of invalid)
+            expect((await tool('create_rule', { rule })).isError, JSON.stringify(rule)).toBe(true)
+        expect(calls).toEqual([])
+        expect(agent.rules()).toEqual([])
+    })
+
+    it('resumes and aborts requests held at a breakpoint', async () => {
+        const held = () => [
+            make(1, 'https://api.example.com/v1/orders', {
+                method: 'POST',
+                state: 'pending',
+                status: undefined,
+                paused: 'request',
+                requestHeaders: { Accept: '*/*', authorization: 'Bearer old' },
+                requestBody: '{"qty":1}'
+            }),
+            make(2, 'https://api.example.com/v1/orders/7', {
+                state: 'pending',
+                paused: 'response'
+            }),
+            make(3, 'https://api.example.com/v1/ping')
+        ]
+        const { agent, calls } = fakeAgent(held())
+        const { tool } = await connect(agent)
+        expect((await tool('status')).data.paused).toBe(2)
+        const paused = await tool('list_requests', { status: 'paused' })
+        expect(paused.data.requests.map((r: any) => [r.id, r.pausedAt])).toEqual([
+            ['t1', 'request'],
+            ['t2', 'response']
+        ])
+
+        // Edits that do not belong to the paused side never reach the agent.
+        expect((await tool('resume_request', { id: 't1', status: 500 })).isError).toBe(true)
+        expect((await tool('resume_request', { id: 't2', method: 'PUT' })).isError).toBe(true)
+        expect((await tool('resume_request', { id: 't3' })).isError).toBe(true)
+        expect((await tool('abort_request', { id: 't3' })).isError).toBe(true)
+        // Nor do edits the proxy could not send: the request stays held for another try.
+        for (const edit of [
+            { url: 'mailto:x@example.com' },
+            { url: 'file:///etc/passwd' },
+            { url: '/v2/orders' },
+            { method: 'GET /admin' }
+        ])
+            expect((await tool('resume_request', { id: 't1', ...edit })).isError).toBe(true)
+        expect(calls).toEqual([])
+
+        const resumed = await tool('resume_request', {
+            id: 't1',
+            url: 'https://api.example.com/v2/orders',
+            headers: { Authorization: 'Bearer new', accept: null, 'X-Debug': '1' },
+            body: '{"qty":2}'
+        })
+        expect(resumed.data).toMatchObject({ id: 't1', state: 'completed' })
+        expect(resumed.data.pausedAt).toBeUndefined()
+        expect(calls.at(-1)).toEqual({
+            method: 'resume',
+            transaction: 't1',
+            edit: {
+                url: 'https://api.example.com/v2/orders',
+                headerEdits: { Authorization: 'Bearer new', accept: null, 'X-Debug': '1' },
+                body: '{"qty":2}'
+            }
+        })
+
+        await tool('resume_request', { id: 't2', status: 503 })
+        expect(calls.at(-1)).toEqual({ method: 'resume', transaction: 't2', edit: { status: 503 } })
+
+        const again = fakeAgent(held())
+        const other = await connect(again.agent)
+        expect((await other.tool('abort_request', { id: 't2' })).data).toBe('Aborted')
+        expect(again.calls).toEqual([{ method: 'abort', transaction: 't2' }])
+    })
+
+    it('returns a still-pending request once waitMs runs out', async () => {
+        const { agent } = fakeAgent([
+            make(1, 'https://api.example.com/slow', { state: 'pending', paused: 'request' })
+        ])
+        const call = agent.call.bind(agent)
+        agent.call = (async (method: string, args: any) => {
+            if (method !== 'resume') return call(method as never, args)
+            agent.transactions.get(args.transaction)!.paused = undefined
+        }) as typeof agent.call
+        const { tool } = await connect(agent)
+        const started = Date.now()
+        const result = await tool('resume_request', { id: 't1', waitMs: 100 })
+        expect(result.data).toMatchObject({ id: 't1', state: 'pending' })
+        expect(Date.now() - started).toBeGreaterThanOrEqual(90)
     })
 
     it('serves a request as a text resource', async () => {
