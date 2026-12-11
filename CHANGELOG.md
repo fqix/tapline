@@ -7,6 +7,14 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
+- **Settings → Security tests** tab (below _Filters_): the auth security test catalog grouped
+  by module (1–7) with a master checkbox per module and one checkbox per submodule
+  (1.1, 1.5, 7.1, …). Every test starts enabled; uncheck to disable it, and disabled tests are
+  left out of the applicable-test catalog.
+- Complete auth security test catalog (`authTests.ts`): all 107 probes across the JWT,
+  OAuth2/OIDC, SAML, WS-Federation, CAS, SSO-chain and cross-cutting modules now have a
+  concrete draft mutation (or, for replay/observation probes, an unchanged resend) and a
+  per-test applicability check, and are listed under _Auth Security Tests_ in the README.
 - Highlight captured requests from the context menu (six colours, plus clear) and filter
   them with `color:red` (or `-color:none` for unhighlighted requests) in the filter box.
 - Send a manual selection to the MCP endpoint as one ordered context group. The new

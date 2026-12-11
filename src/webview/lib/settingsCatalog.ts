@@ -6,6 +6,7 @@ export const settingsCategories = [
     { id: 'capture', en: 'Capture & HTTPS', zh: '抓包与 HTTPS' },
     { id: 'environment', en: 'Terminal & Debug', zh: '终端与调试' },
     { id: 'filters', en: 'Filters', zh: '过滤' },
+    { id: 'security', en: 'Security tests', zh: '安全测试' },
     { id: 'mcp', en: 'MCP', zh: 'MCP' },
     { id: 'grpc', en: 'gRPC', zh: 'gRPC' }
 ] as const

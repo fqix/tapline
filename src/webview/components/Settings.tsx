@@ -5,7 +5,14 @@ import {
     type SettingsCategory
 } from '../lib/settingsCatalog'
 import { useEffect, useState } from 'react'
-import { preferenceSchema, preferenceDescriptions } from '../../shared/preferences'
+import {
+    preferenceSchema,
+    preferenceDescriptions,
+    AUTH_TEST_IDS,
+    authTestsEnabledPreferenceKey,
+    isAuthTestsPreferenceKey
+} from '../../shared/preferences'
+import { authTests, type AuthTest } from '../lib/authTests'
 import {
     captureEnvironment,
     PROFILES,
@@ -24,6 +31,24 @@ import type { HostMessage } from '../types/messages'
 
 const isProfile = (name: unknown): name is Profile =>
     typeof name === 'string' && (PROFILES as string[]).includes(name)
+
+const AUTH_MODULE_LABELS: Record<string, string> = {
+    'auth::jwt': 'JWT',
+    'auth::oauth2_oidc': 'OAuth 2.0 / OIDC',
+    'auth::saml': 'SAML 2.0',
+    'auth::wsfed': 'WS-Federation',
+    'auth::cas': 'CAS',
+    'auth::chain': 'SSO chain',
+    'auth::common': 'Cross-cutting'
+}
+/** Auth tests grouped by module, in catalog order. */
+const authModules: [string, AuthTest[]][] = Object.entries(
+    authTests.reduce<Record<string, AuthTest[]>>((acc, t) => {
+        ;(acc[t.module] ??= []).push(t)
+        return acc
+    }, {})
+)
+const submoduleOf = (id: string) => id.split('.').slice(1).join('.')
 
 /** `NAME=value` rows for one set of profiles, resolved against this machine. */
 function VariableTable({ target, profiles }: { target: CaptureTarget; profiles: unknown }) {
@@ -98,7 +123,15 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const locale = zh ? 'zh' : 'en'
     const matches = Object.entries(preferenceSchema).filter(
         ([key]) =>
-            key !== 'rules' && !isNoisePatternsPreferenceKey(key) && matchesSetting(key, query)
+            key !== 'rules' &&
+            !isNoisePatternsPreferenceKey(key) &&
+            !isAuthTestsPreferenceKey(key) &&
+            matchesSetting(key, query)
+    )
+    const enabledAuthTests = new Set(
+        values && Array.isArray(values[authTestsEnabledPreferenceKey])
+            ? (values[authTestsEnabledPreferenceKey] as string[])
+            : AUTH_TEST_IDS
     )
     const visible = matches.filter(
         ([key]) => category === 'all' || settingsCatalog[key]?.category === category
@@ -187,9 +220,11 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             <span className="settings-count">
                                 {item.id === 'all'
                                     ? matches.length
-                                    : matches.filter(
-                                          ([key]) => settingsCatalog[key]?.category === item.id
-                                      ).length}
+                                    : item.id === 'security'
+                                      ? enabledAuthTests.size
+                                      : matches.filter(
+                                            ([key]) => settingsCatalog[key]?.category === item.id
+                                        ).length}
                             </span>
                         </button>
                     ))}
@@ -202,7 +237,13 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     <div className="settings-section-heading">
                         <h3>{categories.find((item) => item.id === category)?.[locale]}</h3>
                         <span className="muted" role="status">
-                            {zh ? `${visible.length} 项设置` : `${visible.length} settings`}
+                            {category === 'security'
+                                ? zh
+                                    ? `${enabledAuthTests.size}/${authTests.length} 项已启用`
+                                    : `${enabledAuthTests.size}/${authTests.length} enabled`
+                                : zh
+                                  ? `${visible.length} 项设置`
+                                  : `${visible.length} settings`}
                         </span>
                     </div>
                     <p className="settings-save-status" role="status" aria-live="polite">
@@ -231,9 +272,94 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             </p>
                         </div>
                     )}
+                    {category === 'security' && values && (
+                        <div>
+                            <p className="settings-description muted">
+                                {zh
+                                    ? '所有测试默认启用；取消勾选子模块即可停用，取消勾选模块标题可一次性停用整个模块。'
+                                    : 'Every test starts enabled. Uncheck a submodule to disable it, or uncheck a module heading to disable the whole module at once.'}
+                            </p>
+                            {authModules.map(([module, tests], i) => {
+                                const enabledCount = tests.filter((t) =>
+                                    enabledAuthTests.has(t.id)
+                                ).length
+                                const toggleModule = (on: boolean) => {
+                                    const next = new Set(enabledAuthTests)
+                                    for (const t of tests) on ? next.add(t.id) : next.delete(t.id)
+                                    save(authTestsEnabledPreferenceKey, [...next])
+                                }
+                                return (
+                                    <div className="settings-field" key={module}>
+                                        <label htmlFor={`auth-module-${module}`}>
+                                            {zh ? '模块' : 'Module'} {i + 1} — {module} (
+                                            {AUTH_MODULE_LABELS[module] ?? module})
+                                        </label>
+                                        <p className="settings-description muted">
+                                            {zh
+                                                ? `${enabledCount}/${tests.length} 项已启用`
+                                                : `${enabledCount}/${tests.length} enabled`}
+                                        </p>
+                                        <input
+                                            id={`auth-module-${module}`}
+                                            type="checkbox"
+                                            aria-label={
+                                                zh
+                                                    ? `启用 ${module} 的全部测试`
+                                                    : `Enable all ${module} tests`
+                                            }
+                                            checked={enabledCount === tests.length}
+                                            ref={(element) => {
+                                                if (element)
+                                                    element.indeterminate =
+                                                        enabledCount > 0 &&
+                                                        enabledCount < tests.length
+                                            }}
+                                            disabled={pending}
+                                            onChange={(e) => toggleModule(e.target.checked)}
+                                        />
+                                        <div className="settings-examples">
+                                            <div className="settings-example-list">
+                                                {tests.map((t) => (
+                                                    <div
+                                                        className="settings-example-item"
+                                                        key={t.id}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={enabledAuthTests.has(t.id)}
+                                                            disabled={pending}
+                                                            aria-label={
+                                                                zh
+                                                                    ? `启用 ${submoduleOf(t.id)} ${t.title}`
+                                                                    : `Enable ${submoduleOf(t.id)} ${t.title}`
+                                                            }
+                                                            onChange={(e) => {
+                                                                const next = new Set(
+                                                                    enabledAuthTests
+                                                                )
+                                                                if (e.target.checked) next.add(t.id)
+                                                                else next.delete(t.id)
+                                                                save(
+                                                                    authTestsEnabledPreferenceKey,
+                                                                    [...next]
+                                                                )
+                                                            }}
+                                                        />
+                                                        <span className="settings-example">
+                                                            {submoduleOf(t.id)} · {t.title}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    )}
                     {!values ? (
                         <p className="muted">{zh ? '正在加载设置…' : 'Loading settings…'}</p>
-                    ) : !visible.length ? (
+                    ) : !visible.length && category !== 'security' ? (
                         <div className="settings-empty">
                             <p>{zh ? '没有匹配的设置' : 'No matching settings'}</p>
                             <p className="muted">

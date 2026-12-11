@@ -1,5 +1,22 @@
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
 
+/** Auth security test modules in catalog order: [module id, submodule count]. */
+export const AUTH_TEST_MODULES = [
+    ['auth::jwt', 17],
+    ['auth::oauth2_oidc', 32],
+    ['auth::saml', 20],
+    ['auth::wsfed', 10],
+    ['auth::cas', 10],
+    ['auth::chain', 10],
+    ['auth::common', 8]
+] as const
+/** Every auth test id (`module.submodule`); kept in step with the webview catalog by test. */
+export const AUTH_TEST_IDS: string[] = AUTH_TEST_MODULES.flatMap(([m, n], i) =>
+    Array.from({ length: n }, (_, j) => `${m}.${i + 1}.${j + 1}`)
+)
+export const authTestsEnabledPreferenceKey = 'authTests.enabled'
+export const isAuthTestsPreferenceKey = (key: string) => key === authTestsEnabledPreferenceKey
+
 export const preferenceSchema: Record<string, PreferenceSchema> = {
     autoStart: {
         type: 'boolean',
@@ -144,6 +161,14 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         },
         default: [],
         description: 'Target hosts and extensions.'
+    },
+    'authTests.enabled': {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [...AUTH_TEST_IDS],
+        description: 'Auth security tests enabled in the Security tests settings tab.'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
@@ -489,6 +514,10 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     targets: {
         en: 'Hosts and extensions marked as targets in the traffic tree.',
         zh: '在流量树中标记为目标的主机和扩展名。'
+    },
+    'authTests.enabled': {
+        en: 'Auth security tests enabled in the Security tests tab. Every test starts enabled; uncheck a submodule there to disable it.',
+        zh: '安全测试页中已启用的身份验证安全测试。所有测试默认启用；在该页取消勾选子模块即可停用。'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
