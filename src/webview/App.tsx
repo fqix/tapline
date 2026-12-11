@@ -241,6 +241,7 @@ export function App() {
                     onDelete={oobDelete}
                     onSetMain={oobSetMain}
                     onPoll={oobPoll}
+                    onClose={closePane}
                 />
                 {draft && (
                     <Matrix

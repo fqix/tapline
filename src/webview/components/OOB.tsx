@@ -30,7 +30,8 @@ export function OOB({
     onCreate,
     onDelete,
     onSetMain,
-    onPoll
+    onPoll,
+    onClose
 }: {
     endpoints: OOBEndpoint[]
     mainId: string | undefined
@@ -40,6 +41,7 @@ export function OOB({
     onDelete(id: string): void
     onSetMain(id: string): void
     onPoll(start: boolean): void
+    onClose(): void
 }) {
     const [server, setServer] = useState(DEFAULT_SERVER)
     const [expandedId, setExpandedId] = useState<string | undefined>(undefined)
@@ -79,11 +81,7 @@ export function OOB({
                         active={polling}
                         onClick={() => onPoll(!polling)}
                     />
-                    <IconButton
-                        icon="close"
-                        title={t('close')}
-                        onClick={() => vscode.postMessage({ type: 'closeOob' })}
-                    />
+                    <IconButton icon="close" title={t('close')} onClick={onClose} />
                 </span>
             </header>
             <div className="inspector-body padded">

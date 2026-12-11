@@ -37,6 +37,15 @@ function newEndpointId(): string {
     return `oob${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
+/** The subset of an interactsh poll result the panel reads. */
+interface OobInteractionPayload {
+    id?: string
+    protocol?: string
+    raw?: string
+    timestamp?: string
+    http?: { method: string; path: string; headers?: Record<string, string>; body?: string }
+}
+
 /** `within` contains `path`, following symlinks so a link cannot lead out of it. */
 async function contains(within: string, path: string): Promise<boolean> {
     const [root, target] = await Promise.all([
@@ -889,7 +898,12 @@ export class TrafficPanel implements vscode.Disposable {
                 body: JSON.stringify({ 'secret-key': '', 'public-key': '' })
             })
             if (!res.ok) throw new Error(`HTTP ${res.status}`)
-            const data = await res.json()
+            const data = (await res.json()) as {
+                url?: string
+                correlation_id?: string
+                id?: string
+                secret?: string
+            }
             const endpoint: OOBEndpoint = {
                 id: newEndpointId(),
                 url: data.url ?? `oob-${Date.now()}.interactsh.com`,
@@ -962,7 +976,10 @@ export class TrafficPanel implements vscode.Disposable {
                 const url = `${endpoint.server}/poll?id=${endpoint.correlationId}&secret=${endpoint.secret}`
                 const res = await fetch(url)
                 if (!res.ok) continue
-                const data = await res.json()
+                const data = (await res.json()) as {
+                    data?: OobInteractionPayload[]
+                    interactions?: OobInteractionPayload[]
+                }
                 const interactions = data.data ?? data.interactions ?? []
                 for (const interaction of interactions) {
                     const exists = this.oobInteractions.some((i) => i.id === interaction.id)

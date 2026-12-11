@@ -69,6 +69,7 @@ interface Capture {
     total: number
     grpcTimer?: NodeJS.Timeout
     grpcDecoded?: number
+    grpcSealed: boolean
 }
 
 /**
