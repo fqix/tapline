@@ -25,6 +25,12 @@ All notable changes to Tapline are documented here. The format follows
   same _Configure MCP Server…_ dialog as the command, instead of leaving the install and
   copy actions only in the palette.
 
+### Security
+
+- Build the core with Go 1.27.5 and `golang.org/x/net` 0.64.0 (plus matching
+  `x/crypto`, `x/sys`, `x/term` and `x/text`), fixing the reachable standard library and
+  HTTP/2 advisories govulncheck reports.
+
 ## [0.15.0]
 
 ### Added
