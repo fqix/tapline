@@ -261,6 +261,19 @@ describeCore('shared agent', () => {
             await tool('delete_rules', { ids: [rule.id] })
             await viaProxy(port, `http://127.0.0.1:${origin.port}/held`)
             expect(seen).toEqual(['1', undefined])
+
+            // A manual selection becomes one group, ordered by capture, that MCP can read.
+            const [first, second] = (await tool('list_requests', { url: '/held' })).requests.map(
+                (r: { id: string }) => r.id
+            )
+            const group = await client.call('context', { ids: [second, first] })
+            expect(group.ids).toEqual([first, second])
+            expect((await tool('get_context')).contexts).toMatchObject([
+                { id: group.id, requests: 2 }
+            ])
+            expect(
+                (await tool('get_context', { id: group.id })).steps.map((s: { id: string }) => s.id)
+            ).toEqual([first, second])
         } finally {
             clearInterval(window)
             await mcp.close().catch(() => {})

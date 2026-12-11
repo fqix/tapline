@@ -24,7 +24,8 @@ the original, decode grpcbin fields with the workspace `.proto`._
 
 - **Traffic panel** — a _Structure_ tree (host → path → request) in the sidebar and one
   panel with a sortable, virtualised _Sequence_ table (status/method chips, host view,
-  multi-select, resizable columns) and an inspector below or beside it.
+  multi-select, context-menu highlight colours, resizable columns) and an inspector below
+  or beside it.
 - **Inspector** — request and response side by side: Overview with timing waterfall,
   Raw, Params (query, cookies, form, multipart), Headers and trailers, Body as JSON tree
   / XML / Text / Hex / image with find-in-body. gzip, deflate, br and zstd bodies are
@@ -38,8 +39,8 @@ the original, decode grpcbin fields with the workspace `.proto`._
   the row.
 - **Filter query** — terms such as `status:5xx`, `method:post`, `host:api.*`,
   `path:/v1`, `type:json`, `type:js`, `proto:h2`, `size>10k`, `dur>500`, `ip:10.0.`,
-  `body:"not found"`, `header:x-id=1`, `rule:any`, `param:ssrf` and negations like
-  `-status:2xx`; plain words match URL, method or status. Quick chips filter by status
+  `body:"not found"`, `header:x-id=1`, `rule:any`, `param:ssrf`, `color:red` and negations
+  like `-status:2xx`; plain words match URL, method or status. Quick chips filter by status
   (2xx/3xx/4xx/5xx/errors), media type (JSON, JS, HTML) and WebSocket. _Statistics_
   summarises the filtered rows per host.
 - **Targets** — the target button in the toolbar marks requests whose domain/subdomain or
@@ -283,7 +284,7 @@ match, even with `ssl.insecureUpstream` enabled.
 The capture agent serves an [MCP](https://modelcontextprotocol.io) endpoint at
 `http://127.0.0.1:3607/mcp` (Streamable HTTP, loopback only, no extra process) while any
 window with Tapline is open. Tools: `list_sessions`, `status`, `list_requests`, `search`,
-`get_request`, `get_body`, `replay`, `send`, `export_har`, `start_capture`,
+`get_request`, `get_body`, `get_context`, `replay`, `send`, `export_har`, `start_capture`,
 `stop_capture`, `set_recording`, `clear`, `delete`, `list_rules`, `create_rule`,
 `update_rule`, `delete_rules`, `resume_request`, `abort_request`; resources
 `tapline://sessions/{sessionId}/requests/{id}`. With window isolation each window is a
@@ -303,8 +304,15 @@ A request held at a breakpoint is listed by `list_requests` with `status: "pause
 continue, optionally with a changed method, URL, status, headers or body, and
 `abort_request` fails it; both work without the setting above.
 
+Selecting requests and choosing **Tapline: Send to MCP** (toolbar, context menu or
+command) stores them as one group in capture order; `get_context` lists the groups and
+returns a group's requests as numbered steps with their notes, highlight colours, headers,
+bodies and cURL, so an assistant can reason about a flow such as login → cart → checkout
+as a whole.
+
 _Tapline: Configure MCP Server…_ gives one-click install in Cursor, the URL, an
-`mcp.json` snippet or a `claude mcp add` command.
+`mcp.json` snippet or a `claude mcp add` command. The same dialog is one click away in
+**Tapline Settings → MCP**, which also shows the endpoint the agent currently serves.
 
 In **Tapline Settings → MCP**, **Requests per MCP analysis** sets the maximum number of
 newest requests returned by each `list_requests` call (default **15**, configurable from
@@ -325,8 +333,8 @@ In **Tapline Settings → MCP**, set **Local LLM API base URL** to
 `http://127.0.0.1:9931/v1`, then choose **MCP analysis mode** and **Analysis content**:
 
 - **Auto** sends each completed request automatically; **Manual** only analyzes a request
-  when you choose **Analyze with MCP** from its context menu. Auto still allows manual
-  analysis, and analysis never runs while **Enable MCP server** is off.
+  when you run **Analyze with MCP** in the Command Palette with the row selected. Auto
+  still allows manual analysis, and analysis never runs while **Enable MCP server** is off.
 - **Off** disables analysis (the default).
 - **Metadata and headers** sends the URL, status and request/response headers.
 - **Full request and response** also sends captured text bodies (up to 12,000 characters

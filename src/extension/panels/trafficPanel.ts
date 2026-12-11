@@ -14,6 +14,7 @@ import type {
     BreakpointEdit,
     ComposeRequest,
     Rule,
+    Session,
     TrafficAnalysis,
     Transaction
 } from '../../shared/model'
@@ -23,9 +24,18 @@ import {
     toRow,
     type ComposeDraft,
     type HostMessage,
+    type MatrixCell,
+    type MatrixSpec,
+    type OOBEndpoint,
+    type OOBInteraction,
     type Pane,
     type PanelMessage
 } from '../../webview/types/messages'
+import { HighlightColor } from '../../shared/model'
+
+function newEndpointId(): string {
+    return `oob${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
 
 /** `within` contains `path`, following symlinks so a link cannot lead out of it. */
 async function contains(within: string, path: string): Promise<boolean> {
@@ -65,6 +75,8 @@ export interface PanelActions {
     copyResponse(id: string): Promise<void>
     compare(ids: string[]): Promise<void>
     copyCurl(ids: string[]): Promise<void>
+    /** Group the selected requests as one ordered flow for MCP clients. */
+    sendContext(ids: string[]): Promise<void>
     replay(id: string): Promise<Transaction>
     compose(request: ComposeRequest): Promise<Transaction>
     /** Fuzzed requests are sent without a progress notification per payload. */
@@ -76,6 +88,8 @@ export interface PanelActions {
     saveRules(rules: Rule[]): Promise<void>
     resume(id: string, edit: BreakpointEdit): Promise<void>
     abort(id: string): Promise<void>
+    saveSessions(sessions: Session[]): Promise<void>
+    composeWithSession(session: Session | undefined, request: ComposeRequest): Promise<Transaction>
 }
 
 /**
@@ -111,6 +125,13 @@ export class TrafficPanel implements vscode.Disposable {
         { analyzing?: boolean; error?: string; result?: TrafficAnalysis }
     >()
     private analyzing = false
+
+    /** OOB endpoints and interactions. */
+    private oobEndpoints: OOBEndpoint[] = []
+    private oobMainId?: string
+    private oobInteractions: OOBInteraction[] = []
+    private oobPolling = false
+    private oobPollTimer?: NodeJS.Timeout
 
     constructor(
         private context: vscode.ExtensionContext,
@@ -151,6 +172,7 @@ export class TrafficPanel implements vscode.Disposable {
                 if (change.affectsConfiguration('tapline.rules')) this.postRules()
                 if (change.affectsConfiguration('tapline.filter')) this.postNoise()
                 if (change.affectsConfiguration('tapline.targets')) this.postTargets()
+                if (change.affectsConfiguration('tapline.sessions')) this.postSessions()
                 if (
                     change.affectsConfiguration('tapline.mcp.enabled') ||
                     change.affectsConfiguration('tapline.mcp.analysisTrigger') ||
@@ -201,6 +223,10 @@ export class TrafficPanel implements vscode.Disposable {
 
     private postTargets() {
         this.post({ type: 'targets', targets: preferences.get<string[]>('targets', []) })
+    }
+
+    private postSessions() {
+        this.post({ type: 'sessions', sessions: this.client.sessions() })
     }
 
     /** Which noise patterns are hidden. */
@@ -281,6 +307,8 @@ export class TrafficPanel implements vscode.Disposable {
             reset: true
         })
         this.postDetail()
+        this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
+        this.post({ type: 'oobPolling', running: this.oobPolling })
     }
 
     private analyzeExisting() {
@@ -304,8 +332,8 @@ export class TrafficPanel implements vscode.Disposable {
         this.enqueueAnalysis(transaction, true)
     }
 
-    retryAnalysis(id: string) {
-        this.analyze(id)
+    retryAnalysis(id = this.selected) {
+        if (id) this.analyze(id)
     }
 
     private analysisConfig() {
@@ -564,6 +592,7 @@ export class TrafficPanel implements vscode.Disposable {
                     this.postRules()
                     this.postNoise()
                     this.postTargets()
+                    this.postSessions()
                     this.postFuzzFiles()
                     const queued = this.queued
                     this.queued = []
@@ -583,6 +612,8 @@ export class TrafficPanel implements vscode.Disposable {
                     return await this.actions.compare(message.ids)
                 case 'copyCurl':
                     return this.actions.copyCurl(message.ids)
+                case 'sendContext':
+                    return this.actions.sendContext(message.ids)
                 case 'replay': {
                     const replayed = await this.actions.replay(message.id)
                     this.focus(replayed.id)
@@ -642,25 +673,21 @@ export class TrafficPanel implements vscode.Disposable {
                 }
                 case 'startFuzz': {
                     if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
-                    const lists = await Promise.all(
-                        message.start.files.map(async (path) => {
-                            let list = this.fuzzLists.get(path)
-                            if (!list) {
-                                list = await loadWordlist(path)
-                                this.fuzzLists.set(path, list)
-                            }
-                            const edited = message.start.words?.[path]
-                            return edited
-                                ? {
-                                      ...list,
-                                      words: edited.slice(0, MAX_LINES),
-                                      lines: Math.min(edited.length, MAX_LINES)
-                                  }
-                                : list
-                        })
-                    )
+                    const path = message.start.file
+                    let list = this.fuzzLists.get(path)
+                    if (!list) {
+                        list = await loadWordlist(path)
+                        this.fuzzLists.set(path, list)
+                    }
+                    const edited = message.start.words?.[path]
+                    if (edited)
+                        list = {
+                            ...list,
+                            words: edited.slice(0, MAX_LINES),
+                            lines: Math.min(edited.length, MAX_LINES)
+                        }
                     const run = startFuzz({
-                        lists,
+                        lists: [list],
                         targets: message.start.targets,
                         request: message.start.request,
                         delayMs: message.start.delayMs,
@@ -699,6 +726,39 @@ export class TrafficPanel implements vscode.Disposable {
                     return preferences.update('targets', message.targets)
                 case 'saveRules':
                     return this.actions.saveRules(message.rules)
+                case 'saveSessions':
+                    return this.actions.saveSessions(message.sessions)
+                case 'matrix': {
+                    const results: MatrixCell[] = []
+                    for (const sessionId of message.spec.sessions) {
+                        const session =
+                            sessionId === undefined
+                                ? undefined
+                                : this.client.sessions().find((s) => s.id === sessionId)
+                        for (const method of message.spec.methods) {
+                            const request = { ...message.spec.request, method }
+                            try {
+                                const sent = await this.actions.composeWithSession(session, request)
+                                results.push({
+                                    session: sessionId,
+                                    method,
+                                    status: sent.status,
+                                    duration: sent.duration,
+                                    bodySize: sent.responseBytes,
+                                    transactionId: sent.id
+                                })
+                            } catch (caught) {
+                                results.push({
+                                    session: sessionId,
+                                    method,
+                                    error: caught instanceof Error ? caught.message : String(caught)
+                                })
+                            }
+                        }
+                    }
+                    this.post({ type: 'matrixResult', results })
+                    return
+                }
                 case 'resume':
                     return this.actions.resume(message.id, message.edit)
                 case 'abort':
@@ -741,6 +801,18 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 case 'delete':
                     return this.actions.delete(message.ids)
+                case 'setColor':
+                    return this.handleSetColor(message.ids, message.color)
+                case 'clearColor':
+                    return this.handleClearColor(message.ids)
+                case 'oobCreate':
+                    return this.handleOobCreate(message.server)
+                case 'oobDelete':
+                    return this.handleOobDelete(message.id)
+                case 'oobSetMain':
+                    return this.handleOobSetMain(message.id)
+                case 'oobPoll':
+                    return this.handleOobPoll(message.start)
             }
         } catch (error) {
             void vscode.window.showErrorMessage(
@@ -781,6 +853,145 @@ export class TrafficPanel implements vscode.Disposable {
         clearTimeout(this.rowsTimer)
         this.panel?.dispose()
         for (const d of this.disposables) d.dispose()
+    }
+
+    /** Set highlight color on multiple transactions. */
+    private handleSetColor(ids: string[], color: HighlightColor): void {
+        for (const id of ids) {
+            const transaction = this.client.transactions.get(id)
+            if (transaction) {
+                transaction.color = color
+                this.dirty.add(id)
+            }
+        }
+        this.scheduleRows()
+    }
+
+    /** Clear highlight color on multiple transactions. */
+    private handleClearColor(ids: string[]): void {
+        for (const id of ids) {
+            const transaction = this.client.transactions.get(id)
+            if (transaction && transaction.color) {
+                transaction.color = undefined
+                this.dirty.add(id)
+            }
+        }
+        this.scheduleRows()
+    }
+
+    /** Create a new OOB endpoint via interactsh. */
+    private async handleOobCreate(server?: string): Promise<void> {
+        const baseUrl = (server ?? 'https://interactsh.com').replace(/\/$/, '')
+        try {
+            const res = await fetch(`${baseUrl}/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 'secret-key': '', 'public-key': '' })
+            })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            const data = await res.json()
+            const endpoint: OOBEndpoint = {
+                id: newEndpointId(),
+                url: data.url ?? `oob-${Date.now()}.interactsh.com`,
+                correlationId: data.correlation_id ?? data.id ?? '',
+                secret: data.secret ?? '',
+                server: baseUrl,
+                main: this.oobEndpoints.length === 0,
+                createdAt: Date.now()
+            }
+            this.oobEndpoints.push(endpoint)
+            if (endpoint.main) this.oobMainId = endpoint.id
+            this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
+            if (!this.oobPolling) this.startOobPolling()
+        } catch (error) {
+            void vscode.window.showErrorMessage(
+                vscode.l10n.t(
+                    'Failed to create OOB endpoint: {0}',
+                    error instanceof Error ? error.message : String(error)
+                )
+            )
+        }
+    }
+
+    /** Delete an OOB endpoint. */
+    private handleOobDelete(id: string): void {
+        this.oobEndpoints = this.oobEndpoints.filter((e) => e.id !== id)
+        this.oobInteractions = this.oobInteractions.filter((i) => i.endpointId !== id)
+        if (this.oobMainId === id) {
+            this.oobMainId = this.oobEndpoints[0]?.id
+        }
+        this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
+        if (this.oobEndpoints.length === 0 && this.oobPolling) this.stopOobPolling()
+    }
+
+    /** Set an OOB endpoint as the main one. */
+    private handleOobSetMain(id: string): void {
+        this.oobEndpoints = this.oobEndpoints.map((e) => ({ ...e, main: e.id === id }))
+        this.oobMainId = id
+        this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
+    }
+
+    /** Start or stop polling for OOB interactions. */
+    private handleOobPoll(start: boolean): void {
+        if (start) this.startOobPolling()
+        else this.stopOobPolling()
+    }
+
+    /** Start polling all endpoints for interactions. */
+    private startOobPolling(): void {
+        if (this.oobPolling) return
+        this.oobPolling = true
+        this.post({ type: 'oobPolling', running: true })
+        this.pollOobEndpoints()
+        this.oobPollTimer = setInterval(() => this.pollOobEndpoints(), 5000)
+    }
+
+    /** Stop polling for OOB interactions. */
+    private stopOobPolling(): void {
+        if (!this.oobPolling) return
+        this.oobPolling = false
+        if (this.oobPollTimer) clearInterval(this.oobPollTimer)
+        this.oobPollTimer = undefined
+        this.post({ type: 'oobPolling', running: false })
+    }
+
+    /** Poll all endpoints for new interactions. */
+    private async pollOobEndpoints(): Promise<void> {
+        for (const endpoint of this.oobEndpoints) {
+            try {
+                const url = `${endpoint.server}/poll?id=${endpoint.correlationId}&secret=${endpoint.secret}`
+                const res = await fetch(url)
+                if (!res.ok) continue
+                const data = await res.json()
+                const interactions = data.data ?? data.interactions ?? []
+                for (const interaction of interactions) {
+                    const exists = this.oobInteractions.some((i) => i.id === interaction.id)
+                    if (!exists) {
+                        const oobInteraction: OOBInteraction = {
+                            id: interaction.id ?? `int-${Date.now()}`,
+                            endpointId: endpoint.id,
+                            protocol: interaction.protocol ?? 'unknown',
+                            raw: interaction.raw ?? JSON.stringify(interaction),
+                            http: interaction.http
+                                ? {
+                                      method: interaction.http.method,
+                                      path: interaction.http.path,
+                                      headers: interaction.http.headers ?? {},
+                                      body: interaction.http.body ?? ''
+                                  }
+                                : undefined,
+                            timestamp: interaction.timestamp
+                                ? new Date(interaction.timestamp).getTime()
+                                : Date.now()
+                        }
+                        this.oobInteractions.push(oobInteraction)
+                        this.post({ type: 'oobInteraction', interaction: oobInteraction })
+                    }
+                }
+            } catch {
+                // Ignore polling errors
+            }
+        }
     }
 }
 
@@ -1022,8 +1233,8 @@ function panelStrings(): Record<string, string> {
         fuzz: vscode.l10n.t('Fuzz'),
         fuzzWordlists: vscode.l10n.t('Wordlists'),
         fuzzAddFiles: vscode.l10n.t('Add files…'),
-        fuzzCheckAll: vscode.l10n.t('Check all'),
-        fuzzUncheckAll: vscode.l10n.t('Uncheck all'),
+        fuzzSuggest: vscode.l10n.t('Suggested insertions'),
+        fuzzNoSuggestions: vscode.l10n.t('No unmarked values left for this wordlist'),
         fuzzNoFiles: vscode.l10n.t('No wordlists added yet'),
         fuzzLines: vscode.l10n.t('payloads'),
         fuzzPickList: vscode.l10n.t('Select a wordlist to view or edit its payloads'),
@@ -1042,7 +1253,7 @@ function panelStrings(): Record<string, string> {
         fuzzResults: vscode.l10n.t('Results'),
         fuzzNoResults: vscode.l10n.t('No payloads sent yet'),
         fuzzInvalidUrl: vscode.l10n.t('Enter an http:// or https:// URL'),
-        fuzzMissing: vscode.l10n.t('Select at least one fuzz target and add a wordlist'),
+        fuzzMissing: vscode.l10n.t('Select a fuzz target and a wordlist'),
         fuzzDelay: vscode.l10n.t('Delay'),
         fuzzCalibrate: vscode.l10n.t('Auto-calibrate'),
         fuzzCalibrateHint: vscode.l10n.t(
@@ -1151,7 +1362,31 @@ function panelStrings(): Record<string, string> {
         selectedCount: vscode.l10n.t('{0} selected'),
         clearSelection: vscode.l10n.t('Clear selection'),
         exportHar: vscode.l10n.t('Export HAR'),
+        sendContext: vscode.l10n.t('Send to MCP'),
         pausedCount: vscode.l10n.t('{0} paused'),
-        showPaused: vscode.l10n.t('Show paused requests')
+        showPaused: vscode.l10n.t('Show paused requests'),
+        sessions: vscode.l10n.t('Sessions'),
+        sessionsHint: vscode.l10n.t(
+            'Named header sets (tokens, cookies) applied to matching requests'
+        ),
+        addSession: vscode.l10n.t('Add session'),
+        noSessions: vscode.l10n.t('No sessions yet'),
+        sessionName: vscode.l10n.t('Name'),
+        sessionNamePlaceholder: vscode.l10n.t('e.g. user 1'),
+        sessionHostPatterns: vscode.l10n.t('Host patterns'),
+        sessionHostPatternsPlaceholder: vscode.l10n.t('api.example.com *.example.com !internal.*'),
+        sessionHeaders: vscode.l10n.t('Headers'),
+        noHeaders: vscode.l10n.t('none'),
+        allHosts: vscode.l10n.t('all hosts'),
+        save: vscode.l10n.t('Save'),
+        matrix: vscode.l10n.t('Matrix'),
+        matrixHint: vscode.l10n.t(
+            'Replay one request across sessions and methods to compare responses'
+        ),
+        noSession: vscode.l10n.t('No session (unauthenticated)'),
+        runMatrix: vscode.l10n.t('Run matrix'),
+        running: vscode.l10n.t('Running…'),
+        matrixRunning: vscode.l10n.t('Matrix running, results appear below'),
+        requestUrl: vscode.l10n.t('Request URL')
     }
 }

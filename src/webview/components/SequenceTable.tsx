@@ -114,7 +114,7 @@ const RowView = memo(function RowView({
         .join('\n\n')}`
     return (
         <div
-            className={`grid-row ${selected ? 'selected' : ''} ${primary ? 'primary' : ''} ${row.state} ${row.paused ? 'paused' : ''} ${row.paramHits?.length ? 'param-hit' : ''} ${target ? 'target-hit' : ''} ${findings.length ? `ai-finding ai-${topFinding?.severity}` : ''}`}
+            className={`grid-row ${selected ? 'selected' : ''} ${primary ? 'primary' : ''} ${row.state} ${row.paused ? 'paused' : ''} ${row.paramHits?.length ? 'param-hit' : ''} ${target ? 'target-hit' : ''} ${row.color ? `hl hl-${row.color}` : ''} ${findings.length ? `ai-finding ai-${topFinding?.severity}` : ''}`}
             role="row"
             aria-selected={selected}
             data-vscode-context={JSON.stringify({

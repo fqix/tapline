@@ -34,6 +34,11 @@ export const settingsCatalog: Record<
     },
     maxEntries: { category: 'capture', en: 'Request limit', zh: '请求数量上限' },
     maxBodyKiB: { category: 'capture', en: 'Body size limit (KiB)', zh: '正文大小上限（KiB）' },
+    maxDecodedBodyKiB: {
+        category: 'capture',
+        en: 'Decoded body size limit (KiB)',
+        zh: '解码正文大小上限（KiB）'
+    },
     'terminal.profiles': {
         category: 'environment',
         en: 'Environment variables for new terminals',
@@ -78,6 +83,7 @@ export const settingsCatalog: Record<
     },
     'grpc.protoFiles': { category: 'grpc', en: 'Protobuf schemas', zh: 'Protobuf 文件' },
     targets: { category: 'filters', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
+    sessions: { category: 'capture', en: 'Sessions', zh: '会话' },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),

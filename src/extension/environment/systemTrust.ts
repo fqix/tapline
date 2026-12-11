@@ -209,7 +209,7 @@ function linux(
             // The anchor file alone proves nothing: until the distribution's bundle has
             // been regenerated, clients still reject certificates issued by the CA.
             const generated = anchor.bundles.filter(exists)
-            if (!generated.length) return 'trusted'
+            if (!generated.length) return 'installed'
             return generated.some((path) => {
                 try {
                     return pemBody(read(path)).includes(body)

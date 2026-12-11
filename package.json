@@ -314,6 +314,47 @@
                 "icon": "$(star-full)"
             },
             {
+                "command": "tapline.highlight.red",
+                "title": "%command.highlightRed%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.orange",
+                "title": "%command.highlightOrange%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.yellow",
+                "title": "%command.highlightYellow%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.green",
+                "title": "%command.highlightGreen%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.blue",
+                "title": "%command.highlightBlue%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.purple",
+                "title": "%command.highlightPurple%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearHighlight",
+                "title": "%command.clearHighlight%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.sendContext",
+                "title": "%command.sendContext%",
+                "category": "Tapline",
+                "icon": "$(plug)"
+            },
+            {
                 "command": "tapline.copyResponse",
                 "title": "%command.copyResponse%",
                 "category": "Tapline",
@@ -331,6 +372,12 @@
                 "title": "%command.settings%",
                 "icon": "$(settings-gear)",
                 "category": "Tapline"
+            }
+        ],
+        "submenus": [
+            {
+                "id": "tapline.highlight",
+                "label": "%command.highlight%"
             }
         ],
         "menus": {
@@ -623,6 +670,38 @@
                 {
                     "command": "tapline.sendToFuzzer",
                     "when": "false"
+                },
+                {
+                    "command": "tapline.sendContext",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearHighlight",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.red",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.orange",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.yellow",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.green",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.blue",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.purple",
+                    "when": "false"
                 }
             ],
             "webview/context": [
@@ -642,16 +721,6 @@
                     "group": "2_act@1"
                 },
                 {
-                    "command": "tapline.retryAnalysis",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
-                    "group": "2_act@2"
-                },
-                {
-                    "command": "tapline.compose",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
-                    "group": "2_act@3"
-                },
-                {
                     "command": "tapline.sendToFuzzer",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
                     "group": "2_act@5"
@@ -660,6 +729,11 @@
                     "command": "tapline.bypass403",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
                     "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.sendContext",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@7"
                 },
                 {
                     "command": "tapline.openText",
@@ -697,9 +771,44 @@
                     "group": "4_mark@3"
                 },
                 {
+                    "submenu": "tapline.highlight",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "4_mark@4"
+                },
+                {
                     "command": "tapline.delete",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "5_delete@1"
+                }
+            ],
+            "tapline.highlight": [
+                {
+                    "command": "tapline.highlight.red",
+                    "group": "1_color@1"
+                },
+                {
+                    "command": "tapline.highlight.orange",
+                    "group": "1_color@2"
+                },
+                {
+                    "command": "tapline.highlight.yellow",
+                    "group": "1_color@3"
+                },
+                {
+                    "command": "tapline.highlight.green",
+                    "group": "1_color@4"
+                },
+                {
+                    "command": "tapline.highlight.blue",
+                    "group": "1_color@5"
+                },
+                {
+                    "command": "tapline.highlight.purple",
+                    "group": "1_color@6"
+                },
+                {
+                    "command": "tapline.clearHighlight",
+                    "group": "2_clear@1"
                 }
             ]
         }

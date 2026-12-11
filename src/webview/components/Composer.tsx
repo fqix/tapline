@@ -159,6 +159,7 @@ export function Composer({
                             request={draft}
                             draft={fuzzDraft}
                             onChange={onFuzzDraft}
+                            onRequest={onChange}
                             files={fuzzFiles}
                             texts={fuzzTexts}
                             onText={onFuzzText}

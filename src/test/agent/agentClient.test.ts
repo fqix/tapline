@@ -101,6 +101,7 @@ describe('capture agent client lifecycle', () => {
             extension: { packageJSON: { version: '0.10.0' } },
             extensionPath: directory,
             globalStorageUri: { fsPath: directory },
+            globalState: { get: () => undefined, update: async () => {} },
             subscriptions: []
         } as unknown as vscode.ExtensionContext)
     })
@@ -128,6 +129,7 @@ describe('capture agent client lifecycle', () => {
             extension: { packageJSON: { version: '0.10.0' } },
             extensionPath: directory,
             globalStorageUri: { fsPath: directory },
+            globalState: { get: () => undefined, update: async () => {} },
             subscriptions: []
         } as unknown as vscode.ExtensionContext
         client = new AgentClient(context)

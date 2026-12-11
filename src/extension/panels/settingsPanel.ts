@@ -122,6 +122,7 @@ export class SettingsPanel implements vscode.Disposable {
         const message: HostMessage = {
             type: 'settings',
             values: preferences.values(),
+            mcp: { url: this.client.mcpUrl },
             vscodeProxy: {
                 configured:
                     vscode.workspace.getConfiguration('http').inspect('proxy')?.globalValue !==
@@ -183,6 +184,10 @@ export class SettingsPanel implements vscode.Disposable {
                 return
             case 'openRules':
                 await vscode.commands.executeCommand('tapline.rules')
+                return
+            // Same quick pick as the palette command, so the two entry points cannot drift.
+            case 'openMcp':
+                await vscode.commands.executeCommand('tapline.configureMcp')
         }
     }
 

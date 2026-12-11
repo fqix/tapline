@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fuzzTargetKey, fuzzTargets, type FuzzTarget } from '../../shared/model'
 import { fuzzMarkerLocations } from '../lib/fuzzMarkers'
+import { fuzzSuggestions } from '../lib/fuzzSuggest'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import type { ComposeDraft, FuzzDraft, FuzzFile, FuzzResult } from '../types/messages'
@@ -8,7 +9,6 @@ import { composeRequest, validComposeUrl } from './Composer'
 import { StatusBadge } from './StatusBadge'
 
 export const emptyFuzzDraft = (): FuzzDraft => ({
-    files: [],
     delayMs: 0
 })
 
@@ -32,12 +32,15 @@ export function FuzzConfig({
     files,
     texts,
     onText,
+    onRequest,
     status,
     onPickFiles
 }: {
     request: ComposeDraft
     draft: FuzzDraft
     onChange(next: FuzzDraft): void
+    /** Replace the (Re)Play draft, e.g. when a suggestion inserts $FUZZ$. */
+    onRequest(next: ComposeDraft): void
     files: FuzzFile[]
     /** Payload text per wordlist; edits stay local to this panel. */
     texts: Record<string, string>
@@ -46,10 +49,16 @@ export function FuzzConfig({
     onPickFiles(): void
 }) {
     const [error, setError] = useState<string>()
+    /** The list whose payloads are open in the editor, independent of the chosen one. */
     const [selected, setSelected] = useState<string>()
-    const openList = (path: string) => {
+    const suggestion = draft.file ? fuzzSuggestions(draft.file, request) : { suggestions: [] }
+    /** Select the one wordlist and mark its most likely location in the request. */
+    const selectList = (path: string) => {
         setSelected(path)
+        onChange({ ...draft, file: path })
         if (texts[path] === undefined) vscode.postMessage({ type: 'readFuzzList', path })
+        const best = fuzzSuggestions(path, request).best
+        if (best) onRequest(best.apply(request))
     }
     // Open the first list and fetch its payloads once; the host sends them on demand.
     useEffect(() => {
@@ -81,16 +90,6 @@ export function FuzzConfig({
             : [...selectedTargetKeys, key]
         onChange({ ...draft, targetKeys: targets })
     }
-    const toggleFile = (path: string) =>
-        onChange({
-            ...draft,
-            files: draft.files.includes(path)
-                ? draft.files.filter((f) => f !== path)
-                : [...draft.files, path]
-        })
-    const allSelected = files.length > 0 && files.every((file) => draft.files.includes(file.path))
-    const toggleAll = () =>
-        onChange({ ...draft, files: allSelected ? [] : files.map((file) => file.path) })
     const start = () => {
         setError(undefined)
         if (!validComposeUrl(request.url)) return setError(t('fuzzInvalidUrl'))
@@ -98,17 +97,15 @@ export function FuzzConfig({
         const targets = availableTargets.filter((target) =>
             selectedTargetKeys.includes(fuzzTargetKey(target))
         )
-        if (!draft.files.length || !targets.length) return setError(t('fuzzMissing'))
+        if (!draft.file || !targets.length) return setError(t('fuzzMissing'))
         const words: Record<string, string[]> = {}
-        for (const path of draft.files) {
-            const text = texts[path]
-            if (text !== undefined) words[path] = payloadLines(text)
-        }
+        const text = texts[draft.file]
+        if (text !== undefined) words[draft.file] = payloadLines(text)
         vscode.postMessage({
             type: 'startFuzz',
             start: {
                 request: composeRequest(request),
-                files: draft.files,
+                file: draft.file,
                 words,
                 targets,
                 delayMs: Math.max(0, Math.floor(draft.delayMs ?? 0)),
@@ -194,14 +191,6 @@ export function FuzzConfig({
             <section>
                 <h4 className="fuzz-head">
                     {t('fuzzWordlists')}
-                    <button
-                        type="button"
-                        className="button secondary"
-                        onClick={toggleAll}
-                        disabled={!files.length}
-                    >
-                        {allSelected ? t('fuzzUncheckAll') : t('fuzzCheckAll')}
-                    </button>
                     <button type="button" className="button secondary" onClick={onPickFiles}>
                         {t('fuzzAddFiles')}
                     </button>
@@ -215,12 +204,13 @@ export function FuzzConfig({
                                     className={
                                         file.path === selected ? 'fuzz-item selected' : 'fuzz-item'
                                     }
-                                    onClick={() => openList(file.path)}
+                                    onClick={() => selectList(file.path)}
                                 >
                                     <input
-                                        type="checkbox"
-                                        checked={draft.files.includes(file.path)}
-                                        onChange={() => toggleFile(file.path)}
+                                        type="radio"
+                                        name="fuzz-wordlist"
+                                        checked={draft.file === file.path}
+                                        onChange={() => selectList(file.path)}
                                         onClick={(e) => e.stopPropagation()}
                                         aria-label={nameOf(file.path)}
                                     />
@@ -260,6 +250,27 @@ export function FuzzConfig({
                     <p className="muted fuzz-note">{t('fuzzNoFiles')}</p>
                 )}
             </section>
+            {draft.file && (
+                <section>
+                    <h4 className="fuzz-head">{t('fuzzSuggest')}</h4>
+                    {suggestion.suggestions.length ? (
+                        <div className="fuzz-suggestions">
+                            {suggestion.suggestions.map((item) => (
+                                <button
+                                    key={item.label}
+                                    type="button"
+                                    className="button secondary"
+                                    onClick={() => onRequest(item.apply(request))}
+                                >
+                                    {item.label}
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="muted fuzz-note">{t('fuzzNoSuggestions')}</p>
+                    )}
+                </section>
+            )}
             <section>
                 <h4 className="fuzz-head">
                     {t('fuzzResults')}

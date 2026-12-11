@@ -56,6 +56,13 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: 512,
         description: '%config.maxBodyKiB%'
     },
+    maxDecodedBodyKiB: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 65536,
+        default: 65536,
+        description: '%config.maxDecodedBodyKiB%'
+    },
     'terminal.profiles': {
         type: 'array',
         items: {
@@ -355,6 +362,32 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
                 }
             }
         }
+    },
+    sessions: {
+        type: 'array',
+        default: [],
+        markdownDescription: '%config.sessions%',
+        items: {
+            type: 'object',
+            required: ['name'],
+            properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                enabled: { type: 'boolean', default: true },
+                hostPatterns: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    default: [],
+                    description: '%config.sessions.hostPatterns%'
+                },
+                headers: {
+                    type: 'object',
+                    additionalProperties: { type: 'string' },
+                    default: {},
+                    description: '%config.sessions.headers%'
+                }
+            }
+        }
     }
 }
 
@@ -405,6 +438,10 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         en: 'Maximum request/response body bytes retained per direction, in KiB. Traffic is forwarded in full; larger bodies are marked truncated.',
         zh: '每个方向保留的请求/响应体上限（KiB）。流量本身完整转发，超出部分标记为已截断。'
     },
+    maxDecodedBodyKiB: {
+        en: 'Maximum decoded body size for compressed (gzip/deflate/br/zstd) responses, in KiB. Larger decoded bodies are left encoded.',
+        zh: '压缩响应体解码后的最大大小（KiB）。超出部分保持编码状态。'
+    },
     'terminal.profiles': {
         en: 'Which sets of environment variables every new terminal gets besides the proxy variables (HTTP_PROXY, HTTPS_PROXY, NO_PROXY). Each name stands for the variables a runtime reads to trust the Tapline CA; the resolved variables are listed below. Keep this generic and use "New Captured Terminal" for a runtime-specific terminal.',
         zh: '除代理变量（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）外，每个新终端还要注入哪几组环境变量。每个名称代表某类运行时用来信任 Tapline CA 的一组变量，实际注入的变量见下方列表。建议保持通用，需要特定运行时时用"新建抓包终端"。'
@@ -430,8 +467,8 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         zh: '自动流量分析期间等待本地 LLM API 每次请求的最长时间（秒）。'
     },
     'mcp.analysisTrigger': {
-        en: 'Auto sends each completed captured request to MCP analysis. Manual sends a request only when you choose "Analyze with MCP" from its context menu. Auto still allows manual analysis.',
-        zh: '自动会在请求完成后发送到 MCP 分析；手动仅在请求右键菜单中选择“使用 MCP 分析”时发送。自动模式下也可以手动分析。'
+        en: 'Auto sends each completed captured request to MCP analysis. Manual sends a request only when you run "Analyze with MCP" in the Command Palette on the selected row. Auto still allows manual analysis.',
+        zh: '自动会在请求完成后发送到 MCP 分析；手动仅在命令面板对选中行执行“使用 MCP 分析”时发送。自动模式下也可以手动分析。'
     },
     'mcp.analysisMode': {
         en: 'How much of each completed captured request MCP analysis receives. Off disables analysis; metadata includes URLs, status and headers; full also includes captured text bodies. Traffic is sent to the configured endpoint.',
@@ -462,5 +499,17 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     rules: {
         en: 'rules',
         zh: 'rules'
+    },
+    sessions: {
+        en: 'Sessions',
+        zh: '会话'
+    },
+    'sessions.hostPatterns': {
+        en: 'Host patterns the session applies to (wildcard `*`, `!` to exclude). Empty matches every host.',
+        zh: '会话适用的主机模式（通配符 `*`，`!` 排除）。留空匹配全部主机。'
+    },
+    'sessions.headers': {
+        en: 'Headers merged into every captured and replayed request of the session, e.g. Authorization.',
+        zh: '合并到该会话每个已捕获和重放请求的头部，例如 Authorization。'
     }
 }

@@ -3,7 +3,15 @@ import { preferences } from './preferences'
 import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { toCurl, toHAR, type ComposeRequest, type Transaction } from '../shared/model'
+import {
+    highlightColors,
+    toCurl,
+    toHAR,
+    type ComposeRequest,
+    type HighlightColor,
+    type Session,
+    type Transaction
+} from '../shared/model'
 import { AgentClient } from './client'
 import { ComparisonDocuments } from './providers/comparisonDocuments'
 import { TransactionDocuments } from './providers/transactionDocuments'
@@ -161,6 +169,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     const toggleMark = async (id: string) => {
         await client!.call('annotate', { transaction: id, marked: !byId(id).marked })
     }
+    /** Apply one highlight colour to every selected request; null clears it. */
+    const highlight = async (ids: string[], color: HighlightColor | null) => {
+        await Promise.all(ids.map((id) => client!.call('annotate', { transaction: id, color })))
+    }
+    /**
+     * Hand the selection to the MCP endpoint as one ordered flow. MCP is pull-only, so
+     * the group is stored for `get_context`; the notification offers the prompt to paste.
+     */
+    const sendContext = async (ids: string[]) => {
+        const context = await client!.call('context', { ids })
+        const copy = vscode.l10n.t('Copy request for the AI client')
+        const choice = await vscode.window.showInformationMessage(
+            vscode.l10n.t('{0} requests grouped as {1} for MCP.', context.ids.length, context.name),
+            copy
+        )
+        if (choice === copy)
+            await vscode.env.clipboard.writeText(
+                `Use the Tapline MCP tool get_context with id "${context.id}". ` +
+                    `Those ${context.ids.length} captured requests are one ordered flow; analyse them as a sequence.`
+            )
+    }
     const copyResponse = async (id: string) => {
         const t = byId(id)
         await vscode.env.clipboard.writeText(t.responseBody)
@@ -185,6 +214,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             await vscode.env.clipboard.writeText(ids.map((id) => toCurl(byId(id))).join('\n\n'))
             void vscode.window.showInformationMessage(vscode.l10n.t('cURL command copied'))
         },
+        sendContext,
         replay: (id) => replay(byId(id)),
         compose,
         fuzz: (request) => client!.compose(request),
@@ -215,8 +245,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         },
         exportHar: (ids) => exportHar(ids.map(byId)),
         saveRules: (rules) => client!.saveRules(rules),
+        saveSessions: (sessions) => client!.setSessions(sessions),
         resume: (id, edit) => client!.resume(id, edit),
-        abort: (id) => client!.abort(id)
+        abort: (id) => client!.abort(id),
+        composeWithSession: (session, request) => client!.composeWithSession(session, request)
     }
     const panel = new TrafficPanel(context, client, actions)
     context.subscriptions.push(
@@ -436,6 +468,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             const id = context?.id ?? one()?.id
             if (id) await action(id)
         })
+    // One command per colour, from the highlight submenu of the request context menu.
+    for (const color of highlightColors)
+        command(`tapline.highlight.${color}`, (context?: { ids?: string[] }) =>
+            highlight(context?.ids ?? [], color)
+        )
+    command('tapline.clearHighlight', (context?: { ids?: string[] }) =>
+        highlight(context?.ids ?? [], null)
+    )
+    command('tapline.sendContext', async (context?: { ids?: string[] }) => {
+        if (context?.ids?.length) await sendContext(context.ids)
+    })
     command('tapline.compare', async (context?: { ids?: string[] }) => {
         if (Array.isArray(context?.ids)) return compare(context.ids)
         const picks = [...client!.transactions.values()]
@@ -480,9 +523,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         const t = one(node)
         if (t) panel.focus((await replay(t)).id)
     })
-    command('tapline.retryAnalysis', (context?: { id?: string }) => {
-        if (context?.id) panel.retryAnalysis(context.id)
-    })
+    // No context menu entry: re-analysis runs from the Command Palette on the current row.
+    command('tapline.retryAnalysis', (context?: { id?: string }) =>
+        panel.retryAnalysis(context?.id)
+    )
     command('tapline.openSequence', () => panel.show())
     command('tapline.delete', async (node?: TrafficNode | { id?: string; ids?: string[] }) => {
         const ids =

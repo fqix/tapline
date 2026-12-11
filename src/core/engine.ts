@@ -38,6 +38,7 @@ import {
 } from './rules'
 import {
     defaultSettings,
+    highlightColors,
     isHostIntercepted,
     matchHost,
     matchesRequest,
@@ -48,6 +49,7 @@ import {
     type Event,
     type Frame,
     type Headers,
+    type HighlightColor,
     type LogEntry,
     type Rule,
     type Settings,
@@ -171,7 +173,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.emit('event', { type: 'reset' })
     }
 
-    annotate(id: string, patch: { note?: string; marked?: boolean }) {
+    annotate(id: string, patch: { note?: string; marked?: boolean; color?: HighlightColor | null }) {
         const t = this.transactions.get(id)
         if (!t) throw new Error('This request is no longer available.')
         if (
@@ -181,8 +183,15 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             throw new Error('Notes must be at most 2000 characters.')
         if (patch.marked !== undefined && typeof patch.marked !== 'boolean')
             throw new Error('Invalid request marker.')
+        if (
+            patch.color !== undefined &&
+            patch.color !== null &&
+            !highlightColors.includes(patch.color)
+        )
+            throw new Error('Unknown highlight colour.')
         if (patch.note !== undefined) t.note = patch.note || undefined
         if (patch.marked !== undefined) t.marked = patch.marked
+        if (patch.color !== undefined) t.color = patch.color ?? undefined
         this.publish(t)
     }
 
@@ -328,8 +337,8 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         let captures = this.captures.get(id)
         if (!captures) {
             captures = {
-                request: { chunks: [], retained: 0, total: 0 },
-                response: { chunks: [], retained: 0, total: 0 }
+                request: { chunks: [], retained: 0, total: 0, grpcSealed: false },
+                response: { chunks: [], retained: 0, total: 0, grpcSealed: false }
             }
             this.captures.set(id, captures)
         }
@@ -350,13 +359,14 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             grpcContentType(headers) &&
             (!encoding || encoding === 'identity') &&
             !c.grpcTimer &&
-            c.grpcDecoded !== c.retained
+            c.grpcDecoded !== c.retained &&
+            !c.grpcSealed
         ) {
             // Coalesce chunks and decode only complete frames within the retained limit.
             // Long-lived gRPC streams must not wait for EOF to become inspectable.
             c.grpcTimer = setTimeout(() => {
                 c.grpcTimer = undefined
-                if (this.captures.get(id)?.[side] !== c || t.state !== 'pending') return
+                if (this.captures.get(id)?.[side] !== c || t.state !== 'pending' || c.grpcSealed) return
                 c.grpcDecoded = c.retained
                 const body = Buffer.concat(c.chunks)
                 this.retain(t, side, body)
@@ -373,6 +383,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         if (!t || !c) return undefined
         clearTimeout(c.grpcTimer)
         c.grpcTimer = undefined
+        c.grpcSealed = true
         const body = Buffer.concat(c.chunks)
         this.retain(t, side, body)
         c.chunks = []
@@ -382,7 +393,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
     /** Store a body on the record, decoding Content-Encoding so the panel shows text. */
     private retain(t: Transaction, side: 'request' | 'response', raw: Buffer) {
         const headers = side === 'request' ? t.requestHeaders : t.responseHeaders
-        const { bytes, encoding } = decodeBody(raw, getHeader(headers, 'content-encoding'))
+        const { bytes, encoding } = decodeBody(raw, getHeader(headers, 'content-encoding'), this.settings.maxDecodedBodyBytes)
         const text = isUtf8(bytes)
         if (side === 'request') {
             t.requestBody = bytes.toString(text ? 'utf8' : 'base64')
@@ -447,7 +458,8 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         if (rules.some((r) => r.match?.body)) {
             const text = decodeBody(
                 await info.body(),
-                getHeader(info.headers, 'content-encoding')
+                getHeader(info.headers, 'content-encoding'),
+                this.settings.maxDecodedBodyBytes
             ).bytes.toString('utf8')
             rules = rules.filter((r) => !r.match?.body || text.includes(r.match.body))
         }
@@ -462,7 +474,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         let hold = false
         let stall = false
         const decoded = async () =>
-            decodeBody(body ?? (await info.body()), getHeader(headers, 'content-encoding')).bytes
+            decodeBody(body ?? (await info.body()), getHeader(headers, 'content-encoding'), this.settings.maxDecodedBodyBytes).bytes
         rules: for (const rule of rules) {
             switch (rule.kind) {
                 case 'block':
@@ -685,7 +697,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             'text/event-stream'
         const applied: string[] = []
         const decoded = async () =>
-            decodeBody(body ?? (await info.body()), getHeader(headers, 'content-encoding')).bytes
+            decodeBody(body ?? (await info.body()), getHeader(headers, 'content-encoding'), this.settings.maxDecodedBodyBytes).bytes
         let hold = false
         for (const rule of rules) {
             if (rule.kind === 'rewrite' && rule.response) {
@@ -897,7 +909,16 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         const target = new URL(input.url)
         if (!/^https?:$/.test(target.protocol))
             throw new Error('Only HTTP and HTTPS URLs can be replayed')
+
+        // Hard deadline for the entire compose operation (CONNECT + TLS + request + response).
+        const COMPOSE_TIMEOUT = 120000
+        const deadline = Date.now() + COMPOSE_TIMEOUT
+        const timeoutCheck = () => {
+            if (Date.now() > deadline) throw new Error('Compose timed out')
+        }
+
         const proxy = await new Promise<net.Socket>((resolve, reject) => {
+            timeoutCheck()
             const socket = net.connect(this.settings.port, '127.0.0.1')
             socket.once('connect', () => resolve(socket))
             socket.once('error', reject)
@@ -913,10 +934,16 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             let timer: NodeJS.Timeout | undefined
             let waiting = false
             const arm = () => {
+                const remaining = deadline - Date.now()
+                if (remaining <= 0) {
+                    this.off('event', listener)
+                    reject(new Error('Compose timed out'))
+                    return
+                }
                 timer = setTimeout(() => {
                     this.off('event', listener)
                     reject(new Error('Replay timed out'))
-                }, 60000).unref()
+                }, remaining).unref()
             }
             const listener = (event: Event) => {
                 if (event.type !== 'transaction') return
@@ -933,7 +960,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                         held(t)
                     } else if (!t.paused && waiting) {
                         waiting = false
-                        request?.setTimeout(30000)
+                        request?.setTimeout(Math.max(1000, deadline - Date.now()))
                         arm()
                     }
                     return
@@ -963,6 +990,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         }
         void finished.then(close, close)
         try {
+            timeoutCheck()
             const headers: Headers = {}
             for (const [name, value] of Object.entries(input.headers))
                 if (
@@ -983,9 +1011,11 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             // URL.host omits default ports, matching what browsers and curl send.
             headers['host'] = target.host
             if (target.protocol === 'https:') {
+                timeoutCheck()
                 const host = `${target.hostname}:${target.port || 443}`
                 proxy.write(`CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\n`)
                 await new Promise<void>((resolve, reject) => {
+                    timeoutCheck()
                     let buffer = ''
                     const onData = (chunk: Buffer) => {
                         buffer += chunk.toString('latin1')
@@ -1001,12 +1031,17 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                     proxy.on('data', onData)
                     proxy.once('error', reject)
                 })
-                socket = tls.connect({
+                const tlsOptions: tls.ConnectionOptions = {
                     socket: proxy,
                     servername: target.hostname,
                     ca: [this.root.certificate]
-                })
+                }
+                if (this.settings.insecureUpstream) {
+                    tlsOptions.checkServerIdentity = () => undefined
+                }
+                socket = tls.connect(tlsOptions)
             }
+            const remainingForRequest = deadline - Date.now()
             const sent = http.request({
                 createConnection: () => socket as net.Socket,
                 method: input.method,
@@ -1015,7 +1050,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
                 path: target.protocol === 'https:' ? target.pathname + target.search : input.url,
                 headers,
                 setHost: false,
-                timeout: 30000
+                timeout: Math.max(1000, remainingForRequest)
             })
             request = sent
             sent.on('response', (response) => response.resume())

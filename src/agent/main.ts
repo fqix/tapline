@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { SharedCore } from './sharedCore'
 import { Engine } from '../core/engine'
 import { McpEndpoint } from './mcp/endpoint'
-import { applyRuleChange, type AgentState, type Event } from '../shared/model'
+import { applyRuleChange, type AgentState, type Event, type RequestContext } from '../shared/model'
 import { pipePath } from './paths'
 import type { Message, Request, Responses } from './protocol'
 
@@ -19,10 +19,15 @@ mkdirSync(directory, { recursive: true, mode: 0o700 })
 /** Identifies the running build for client diagnostics. */
 const build = statSync(process.argv[1]).mtimeMs
 const clients = new Map<net.Socket, string>()
-const sessions = new Map<
-    string,
-    { engine: Engine; name: string; preferredPort: number; timer?: NodeJS.Timeout }
->()
+interface Session {
+    engine: Engine
+    name: string
+    preferredPort: number
+    timer?: NodeJS.Timeout
+    /** Ordered request groups sent from the table for MCP clients, newest last. */
+    contexts: RequestContext[]
+}
+const sessions = new Map<string, Session>()
 const core = new SharedCore(directory, corePath)
 const mcp = new McpEndpoint(
     {
@@ -43,6 +48,7 @@ const mcp = new McpEndpoint(
             const sessionId = id
             return {
                 transactions: sessions.get(id)!.engine.transactions,
+                contexts: sessions.get(sessionId)!.contexts,
                 requestLimit: sessions.get(id)!.engine.settings.mcpAnalysisRequestLimit,
                 state: () => state(sessionId),
                 rules: () => sessions.get(sessionId)!.engine.settings.rules,
@@ -63,7 +69,10 @@ const RULE_SAVE_TIMEOUT = 5000
 let operations: Promise<unknown> = Promise.resolve()
 function serial<T>(operation: () => Promise<T>): Promise<T> {
     const result = operations.then(operation)
-    operations = result.catch(() => {})
+    operations = result.then(
+        () => {},
+        () => {}
+    )
     return result
 }
 let mcpRetry: NodeJS.Timeout | undefined
@@ -121,7 +130,7 @@ function ensureSession(id: string, name = '') {
         return existing
     }
     const engine = new Engine(directory, corePath, core)
-    const session = { engine, name, preferredPort: engine.settings.port }
+    const session: Session = { engine, name, preferredPort: engine.settings.port, contexts: [] }
     engine.settings.port = 0
     core.register(engine, 'tapline-' + createHash('sha256').update(id).digest('hex').slice(0, 32))
     sessions.set(id, session)
@@ -203,6 +212,25 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
         case 'annotate':
             engine.annotate(request.transaction, request)
             return state(sessionId)
+        case 'context': {
+            const ids = [...new Set(request.ids)].filter((id) => engine.transactions.has(id))
+            if (!ids.length) throw new Error('None of the selected requests is still captured')
+            // Capture order is the flow order, whatever order the rows were clicked in.
+            ids.sort(
+                (a, b) =>
+                    engine.transactions.get(a)!.sequence - engine.transactions.get(b)!.sequence
+            )
+            const context: RequestContext = {
+                id: `ctx${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+                name: request.name?.trim() || `Context ${session.contexts.length + 1}`,
+                createdAt: Date.now(),
+                ids
+            }
+            session.contexts.push(context)
+            // shortcut: keep the last 20 groups per session; older ones are mostly replayed
+            session.contexts.splice(0, Math.max(0, session.contexts.length - 20))
+            return context
+        }
         case 'compose':
             return engine.compose(request.request)
         case 'resendFrame':
@@ -242,7 +270,7 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
                         broadcast({ type: 'rules', change, ack, deadline }, sessionId)
                     })
                 } catch (error) {
-                    if (engine.settings.rules === applied) engine.settings.rules = previous
+                    engine.settings.rules = previous
                     throw error
                 }
                 return engine.settings.rules
@@ -319,7 +347,11 @@ const acceptClient = (socket: net.Socket) => {
     const lines = createInterface({ input: socket })
     lines.on('error', () => socket.destroy())
     lines.on('line', (line) => {
-        if (line.length > 8 * 1024 * 1024) return socket.destroy()
+        if (line.length > 8 * 1024 * 1024) {
+            const sessionId = clients.get(socket)
+            if (sessionId) cleanupSession(sessionId)
+            return socket.destroy()
+        }
         queue = queue.then(async () => {
             let id = 0
             try {
@@ -348,9 +380,7 @@ const acceptClient = (socket: net.Socket) => {
         })
     })
     socket.on('error', () => {})
-    socket.on('close', () => {
-        const sessionId = clients.get(socket)!
-        clients.delete(socket)
+    const cleanupSession = (sessionId: string) => {
         const session = sessions.get(sessionId)
         if (session && ![...clients.values()].includes(sessionId)) {
             session.timer = setTimeout(
@@ -368,6 +398,11 @@ const acceptClient = (socket: net.Socket) => {
             )
         }
         if (session) broadcast({ type: 'state', state: state(sessionId) }, sessionId)
+    }
+    socket.on('close', () => {
+        const sessionId = clients.get(socket)!
+        clients.delete(socket)
+        cleanupSession(sessionId)
         if (!clients.size) scheduleExit()
     })
 }

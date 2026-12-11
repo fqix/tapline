@@ -21,8 +21,8 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
 ## 功能
 
 - **流量面板** — 侧边栏是 _结构_ 树（主机 → 路径 → 请求），编辑区只有一个面板：可排序、
-  虚拟滚动的 _序列_ 表格（状态码/方法快捷筛选、按主机查看、多选、可调列宽），详情放在
-  下方或右侧。
+  虚拟滚动的 _序列_ 表格（状态码/方法快捷筛选、按主机查看、多选、右键高亮颜色、可调列宽），
+  详情放在下方或右侧。
 - **详情** — 请求与响应并排：带时序瀑布图的概览、Raw、参数（Query、Cookie、表单、
   multipart）、Headers 与 Trailers，正文支持 JSON 树 / XML / 文本 / 十六进制 / 图片并可
   在正文中查找。gzip、deflate、br、zstd 正文自动解码。请求头中的 JWT 会解码出注册声明，
@@ -33,7 +33,7 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
   `.proto` 解出字段名，没有 schema 时按字段编号解码；`grpc-status` 决定行的颜色。
 - **过滤语法** — 支持 `status:5xx`、`method:post`、`host:api.*`、`path:/v1`、
   `type:json`、`type:js`、`proto:h2`、`size>10k`、`dur>500`、`ip:10.0.`、`body:"not found"`、
-  `header:x-id=1`、`rule:any`、`param:ssrf` 以及 `-status:2xx` 这样的取反；普通词匹配 URL、方法或
+  `header:x-id=1`、`rule:any`、`param:ssrf`、`color:red` 以及 `-status:2xx` 这样的取反；普通词匹配 URL、方法或
   状态码。快捷标签支持一键过滤状态码（2xx/3xx/4xx/5xx/errors）、媒体类型（JSON、JS、HTML）及 WebSocket。_统计_ 按主机汇总当前过滤出的请求。
 - **目标** — 工具栏的目标按钮会为匹配所选域名/子域名或文件扩展名的请求显示目标标记，其他请求仍然可见。
 - **规则** — 断点、改写、映射到本地、映射到远程、拦截、限速和故障注入，可按 URL、方法、
@@ -210,7 +210,7 @@ Tapline 使用 Go TLS，无法保证与 Charles 对异常证书的接受范围�
 只要有窗口加载了 Tapline，抓包代理就在 `http://127.0.0.1:3607/mcp` 提供
 [MCP](https://modelcontextprotocol.io) 端点（Streamable HTTP，仅监听本地回环，无额外
 进程）。工具：`list_sessions`、`status`、`list_requests`、`search`、`get_request`、
-`get_body`、`replay`、`send`、`export_har`、`start_capture`、`stop_capture`、
+`get_body`、`get_context`、`replay`、`send`、`export_har`、`start_capture`、`stop_capture`、
 `set_recording`、`clear`、`delete`、`list_rules`、`create_rule`、`update_rule`、
 `delete_rules`、`resume_request`、`abort_request`；资源
 `tapline://sessions/{sessionId}/requests/{id}`。
@@ -227,8 +227,12 @@ Tapline 使用 Go TLS，无法保证与 Charles 对异常证书的接受范围�
 请求一旦被断点拦住也会立即返回。`resume_request` 让它继续，并可修改方法、URL、状态码、
 请求头或正文，`abort_request` 则使它失败；这两个工具不受上述设置限制。
 
+在表格中多选请求后使用 **Tapline: 发送到 MCP**（工具栏、右键菜单或命令）会把它们按抓取
+顺序保存为一组；`get_context` 列出所有分组，并按编号返回某组请求的备注、高亮颜色、请求头、
+正文和 cURL，助手因此能把 登录 → 购物车 → 结算 这样的流程当作整体分析。
+
 _Tapline: 配置 MCP 服务器…_ 提供一键安装到 Cursor、复制 URL、`mcp.json` 片段或
-`claude mcp add` 命令。
+`claude mcp add` 命令。**Tapline 设置 → MCP** 中也有同一对话框的入口，并显示当前生效的端点。
 
 在 **Tapline 设置 → MCP** 中，**每次 MCP 分析的请求数**用于设置每次 `list_requests`
 调用最多返回的最新请求数（默认 **15**，可设为 1 到 500），同时限制自动分析并发数。
@@ -247,7 +251,7 @@ llama serve -hf King3Djbl/nexus-security-GGUF:Q4_K_M
 在 **Tapline 设置 → MCP** 中，将 **本地 LLM API 地址**设为
 `http://127.0.0.1:9931/v1`，然后选择 **MCP 分析模式**和**分析内容**：
 
-- **自动**会在每个请求完成后自动发送；**手动**仅在请求右键菜单中选择**使用 MCP 分析**时发送。自动模式下也可以手动分析；**启用 MCP 服务**关闭时不会进行分析。
+- **自动**会在每个请求完成后自动发送；**手动**仅在命令面板对选中行执行**使用 MCP 分析**时发送。自动模式下也可以手动分析；**启用 MCP 服务**关闭时不会进行分析。
 - **关闭**：禁用分析（默认）。
 - **元数据和请求头**：发送 URL、状态和请求/响应头。
 - **完整请求和响应**：还会发送已捕获的文本正文（每个正文最多 12,000 个字符）；不会发送二进制正文。

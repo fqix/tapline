@@ -69,7 +69,8 @@ describe('TrafficView structure mode', () => {
         expect(hosts).toEqual([
             { kind: 'mainScreen' },
             { kind: 'targetGroup' },
-            { kind: 'hostDivider' }
+            { kind: 'hostDivider' },
+            { kind: 'sessionsDivider' }
         ])
         const capturedHosts = view.getChildren(hosts[2])
         expect(capturedHosts).toEqual([
@@ -133,7 +134,7 @@ describe('TrafficView structure mode', () => {
         ])
         expect(view.getTreeItem(root[1]).label).toBe('Targets')
         const capturedHosts = view.getTreeItem(root[2])
-        expect(capturedHosts.label).toBe('Captured hosts')
+        expect(capturedHosts.label).toBe('Hosts')
         expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
         expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
         expect(view.getChildren(root[1])).toEqual([
@@ -166,12 +167,13 @@ describe('TrafficView structure mode', () => {
         expect(root).toEqual([
             { kind: 'mainScreen' },
             { kind: 'targetGroup' },
-            { kind: 'hostDivider' }
+            { kind: 'hostDivider' },
+            { kind: 'sessionsDivider' }
         ])
         expect(view.getTreeItem(root[1]).label).toBe('Targets')
         expect(view.getChildren(root[1])).toEqual([])
         const capturedHosts = view.getTreeItem(root[2])
-        expect(capturedHosts.label).toBe('Captured hosts')
+        expect(capturedHosts.label).toBe('Hosts')
         expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
         expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
         expect(view.getChildren(root[2])).toEqual([])

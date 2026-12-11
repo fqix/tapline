@@ -1,5 +1,5 @@
 import * as vscode from 'vscode'
-import { grpcStatusName, type Transaction } from '../../shared/model'
+import { grpcStatusName, sessionForHost, type Transaction } from '../../shared/model'
 import { isTargetHost } from '../../shared/targets'
 import type { AgentClient } from '../client'
 import type { CertificateTrust } from '../environment/certificateTrust'
@@ -13,7 +13,9 @@ export type TrafficNode =
     | { kind: 'targetGroup' }
     | { kind: 'targetToken'; token: string }
     | { kind: 'hostDivider' }
+    | { kind: 'sessionsDivider' }
     | { kind: 'host'; host: string }
+    | { kind: 'session'; id: string }
     | { kind: 'folder'; host: string; prefix: string }
     | { kind: 'transaction'; id: string }
 
@@ -77,7 +79,12 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
 
     getChildren(node?: TrafficNode): TrafficNode[] {
         if (!node) {
-            return [{ kind: 'mainScreen' }, { kind: 'targetGroup' }, { kind: 'hostDivider' }]
+            return [
+                { kind: 'mainScreen' },
+                { kind: 'targetGroup' },
+                { kind: 'hostDivider' },
+                { kind: 'sessionsDivider' }
+            ]
         }
         if (node.kind === 'mainScreen') {
             const actions: TrafficNode[] = [
@@ -137,6 +144,18 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             return [...new Set(this.ordered().map((t) => t.host))]
                 .sort()
                 .map((host) => ({ kind: 'host' as const, host }))
+        if (node.kind === 'sessionsDivider')
+            return (this.client.sessions?.() ?? [])
+                .filter((s) => s.enabled)
+                .map((s) => ({ kind: 'session' as const, id: s.id }))
+        if (node.kind === 'session') {
+            const session = (this.client.sessions?.() ?? []).find((s) => s.id === node.id)
+            if (!session) return []
+            const hosts = [...new Set(this.ordered().map((t) => t.host))].filter(
+                (host) => sessionForHost([session], host) !== undefined
+            )
+            return hosts.sort().map((host) => ({ kind: 'host' as const, host }))
+        }
         if (
             node.kind === 'mainAction' ||
             node.kind === 'targetToken' ||
@@ -202,12 +221,34 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         }
         if (node.kind === 'hostDivider') {
             const item = new vscode.TreeItem(
-                vscode.l10n.t('Captured hosts'),
+                vscode.l10n.t('Hosts'),
                 vscode.TreeItemCollapsibleState.Expanded
             )
             item.id = 'captured-hosts-divider'
             item.iconPath = new vscode.ThemeIcon('globe')
             item.contextValue = 'host-divider'
+            return item
+        }
+        if (node.kind === 'sessionsDivider') {
+            const item = new vscode.TreeItem(
+                vscode.l10n.t('Sessions'),
+                vscode.TreeItemCollapsibleState.Expanded
+            )
+            item.id = 'sessions-divider'
+            item.iconPath = new vscode.ThemeIcon('organization')
+            item.contextValue = 'sessions-divider'
+            return item
+        }
+        if (node.kind === 'session') {
+            const session = (this.client.sessions?.() ?? []).find((s) => s.id === node.id)
+            const item = new vscode.TreeItem(
+                session?.name ?? node.id,
+                vscode.TreeItemCollapsibleState.Collapsed
+            )
+            item.id = `session:${node.id}`
+            item.iconPath = new vscode.ThemeIcon('account')
+            item.contextValue = 'session'
+            item.tooltip = vscode.l10n.t("Hosts matching this session's patterns")
             return item
         }
         if (node.kind === 'host') {
@@ -270,6 +311,8 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         if (node.kind === 'targetToken') return { kind: 'targetGroup' }
         if (node.kind === 'hostDivider') return undefined
         if (node.kind === 'host') return { kind: 'hostDivider' }
+        if (node.kind === 'sessionsDivider') return undefined
+        if (node.kind === 'session') return { kind: 'sessionsDivider' }
         if (node.kind === 'folder') {
             const parts = node.prefix.split('/')
             return parts.length > 1

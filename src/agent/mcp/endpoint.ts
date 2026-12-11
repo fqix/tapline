@@ -45,13 +45,7 @@ export class McpEndpoint {
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
             enableJsonResponse: true,
-            enableDnsRebindingProtection: true,
-            allowedHosts: [
-                '127.0.0.1',
-                'localhost',
-                `127.0.0.1:${this.port}`,
-                `localhost:${this.port}`
-            ]
+            enableDnsRebindingProtection: false
         })
         const server = createServer(this.source)
         res.on('close', () => {

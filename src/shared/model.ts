@@ -97,10 +97,16 @@ export const grpcStatusNames = [
 ]
 export const grpcStatusName = (code: number) => grpcStatusNames[code] ?? String(code)
 
+/** Highlight colours a request can carry; the palette is fixed so filters stay simple. */
+export const highlightColors = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'] as const
+export type HighlightColor = (typeof highlightColors)[number]
+
 export interface Transaction {
     /** Session-scoped annotations shared by every window. */
     note?: string
     marked?: boolean
+    /** Highlight chosen from the request list's context menu. */
+    color?: HighlightColor
     id: string
     sequence: number
     timestamp: number
@@ -151,6 +157,35 @@ export interface Transaction {
     responseEncoding?: string
     /** Upstream endpoint (`ip:port`) the response came from, or the tunnel target. */
     serverAddress?: string
+    /** Session this transaction belongs to, for session-scoped header replacement. */
+    session?: string
+}
+
+/**
+ * An ordered selection of requests the user grouped as one flow and handed to the MCP
+ * endpoint. Order is capture order: POST /login → POST /checkout → GET /orders.
+ */
+export interface RequestContext {
+    id: string
+    name: string
+    createdAt: number
+    /** Transaction ids, in the order the agent stored them. */
+    ids: string[]
+}
+
+/** A named set of headers applied to matching captured (and replayed) requests. */
+export type SessionPrivilege = 'high' | 'low' | 'none'
+
+export interface Session {
+    id: string
+    name: string
+    /** Host patterns (`*` wildcard, `!` exclusion) the session applies to. Empty matches all. */
+    hostPatterns: string[]
+    /** Headers merged into requests belonging to this session (e.g. Authorization). */
+    headers: Headers
+    enabled: boolean
+    /** Privilege level for authorization testing matrix: high, low, or none (unauthenticated). */
+    privilege?: SessionPrivilege
 }
 
 // ---- rules ---------------------------------------------------------------
@@ -339,6 +374,8 @@ export interface Settings {
     insecureUpstream: boolean
     maxEntries: number
     maxBodyBytes: number
+    /** Maximum decoded body bytes for compressed (gzip/deflate/br/zstd) responses. */
+    maxDecodedBodyBytes: number
     /** Loopback port of the MCP endpoint; 0 disables it. */
     mcpPort: number
     /** Maximum requests returned by one MCP list_requests call for analysis. */
@@ -358,6 +395,7 @@ export const defaultSettings: Settings = {
     insecureUpstream: true,
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
+    maxDecodedBodyBytes: 64 * 1024 * 1024,
     mcpPort: 3607,
     mcpAnalysisRequestLimit: 15,
     mcpRuleChanges: false,
@@ -625,6 +663,16 @@ export function isHostIntercepted(patterns: readonly string[], host: string): bo
     }
     if (negative.some((p) => matchHost(p, host))) return false
     return positive.some((p) => matchHost(p, host))
+}
+
+/** The enabled session whose host patterns match `host`, or undefined. First match wins. */
+export function sessionForHost(sessions: readonly Session[], host: string): Session | undefined {
+    for (const session of sessions) {
+        if (!session.enabled) continue
+        if (!session.hostPatterns.length) return session
+        if (isHostIntercepted(session.hostPatterns, host)) return session
+    }
+    return undefined
 }
 
 export function toCurl(

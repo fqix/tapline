@@ -5,6 +5,18 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Highlight captured requests from the context menu (six colours, plus clear) and filter
+  them with `color:red` (or `-color:none` for unhighlighted requests) in the filter box.
+- Send a manual selection to the MCP endpoint as one ordered context group. The new
+  `get_context` tool lists the groups and returns a group's requests in capture order with
+  their notes, highlights, headers, bodies and cURL, so an assistant can reason about the
+  flow as a whole.
+- **Tapline Settings → MCP** shows the endpoint the agent currently serves and opens the
+  same _Configure MCP Server…_ dialog as the command, instead of leaving the install and
+  copy actions only in the palette.
+
 ## [0.15.0]
 
 ### Added

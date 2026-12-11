@@ -88,6 +88,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [values, setValues] = useState<Record<string, unknown>>()
     const [target, setTarget] = useState<CaptureTarget>()
     const [proxy, setProxy] = useState<Extract<HostMessage, { type: 'settings' }>['vscodeProxy']>()
+    const [mcp, setMcp] = useState<Extract<HostMessage, { type: 'settings' }>['mcp']>()
     const [drafts, setDrafts] = useState<Record<string, string>>({})
     const [status, setStatus] = useState('')
     const [pending, setPending] = useState(false)
@@ -118,6 +119,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             setValues(message.values)
             if (message.target) setTarget(message.target)
             if (message.vscodeProxy) setProxy(message.vscodeProxy)
+            if (message.mcp) setMcp(message.mcp)
             if (message.saved || message.error) {
                 setPending(false)
                 setStatus(message.error || (zh ? '已保存' : 'Saved'))
@@ -206,6 +208,29 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     <p className="settings-save-status" role="status" aria-live="polite">
                         {status}
                     </p>
+                    {category === 'mcp' && (
+                        <div className="settings-mcp">
+                            <p className="settings-description">
+                                {mcp?.url
+                                    ? `${zh ? 'MCP 端点' : 'MCP endpoint'}: ${mcp.url}`
+                                    : zh
+                                      ? 'MCP 服务未运行。启用后启动抓包即可。'
+                                      : 'The MCP server is not running. Enable it and start capture.'}
+                            </p>
+                            <button
+                                type="button"
+                                className="button secondary"
+                                onClick={() => vscode.postMessage({ type: 'openMcp' })}
+                            >
+                                {zh ? '配置 MCP 服务器…' : 'Configure MCP server…'}
+                            </button>
+                            <p className="settings-description muted">
+                                {zh
+                                    ? '打开发送端点的同一对话框：Cursor 一键安装、URL、mcp.json 片段和 Claude Code 命令。'
+                                    : 'Opens the same dialog as Tapline: Configure MCP Server…, with the endpoint URL, one-click install for Cursor, an mcp.json snippet and the Claude Code command.'}
+                            </p>
+                        </div>
+                    )}
                     {!values ? (
                         <p className="muted">{zh ? '正在加载设置…' : 'Loading settings…'}</p>
                     ) : !visible.length ? (

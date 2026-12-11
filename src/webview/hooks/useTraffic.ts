@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
-import type { Rule, Transaction } from '../../shared/model'
+import type { Rule, Session, Transaction } from '../../shared/model'
 import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
 import { saveState, state, vscode } from '../lib/vscode'
 import { composeDraft } from '../types/messages'
@@ -10,6 +10,10 @@ import type {
     FuzzFile,
     FuzzResult,
     HostMessage,
+    MatrixCell,
+    MatrixSpec,
+    OOBEndpoint,
+    OOBInteraction,
     Pane,
     Row
 } from '../types/messages'
@@ -71,9 +75,23 @@ export function useTraffic() {
         results: FuzzResult[]
         error?: string
     }>({ running: false, done: 0, total: 0, results: [] })
+    /** Sessions from `tapline.sessions` preference. */
+    const [sessions, setSessionsState] = useState<Session[]>(() => state().sessions ?? [])
+    /** Matrix comparison results, keyed by run. */
+    const [matrixResults, setMatrixResults] = useState<MatrixCell[]>([])
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
+    /** OOB endpoints from interactsh. */
+    const [oobEndpoints, setOobEndpoints] = useState<OOBEndpoint[]>(
+        () => state().oobEndpoints ?? []
+    )
+    /** Main OOB endpoint id for $FUZZ$ replacement. */
+    const [oobMainId, setOobMainId] = useState<string | undefined>(() => state().oobMainId)
+    /** OOB interactions received. */
+    const [oobInteractions, setOobInteractions] = useState<OOBInteraction[]>([])
+    /** Whether OOB polling is running. */
+    const [oobPolling, setOobPolling] = useState(false)
     const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
     const setFilters = useCallback((next: Filters | ((f: Filters) => Filters)) => {
@@ -113,6 +131,34 @@ export function useTraffic() {
     const setFuzzDraft = useCallback((next: FuzzDraft) => {
         setFuzzDraftState(next)
         saveState({ fuzzDraft: next })
+    }, [])
+
+    const setSessions = useCallback((next: Session[]) => {
+        setSessionsState(next)
+        saveState({ sessions: next })
+        vscode.postMessage({ type: 'saveSessions', sessions: next })
+    }, [])
+
+    const runMatrix = useCallback((spec: MatrixSpec) => {
+        vscode.postMessage({ type: 'matrix', spec })
+    }, [])
+
+    const oobCreate = useCallback((server?: string) => {
+        vscode.postMessage({ type: 'oobCreate', server })
+    }, [])
+
+    const oobDelete = useCallback((id: string) => {
+        vscode.postMessage({ type: 'oobDelete', id })
+    }, [])
+
+    const oobSetMain = useCallback((id: string) => {
+        vscode.postMessage({ type: 'oobSetMain', id })
+        setOobMainId(id)
+        saveState({ oobMainId: id })
+    }, [])
+
+    const oobPoll = useCallback((start: boolean) => {
+        vscode.postMessage({ type: 'oobPoll', start })
     }, [])
 
     /** Local edit first, then one save to the host once typing pauses. */
@@ -234,6 +280,23 @@ export function useTraffic() {
                         error: message.error
                     }))
                     return
+                case 'sessions':
+                    setSessionsState(message.sessions)
+                    saveState({ sessions: message.sessions })
+                    return
+                case 'matrixResult':
+                    setMatrixResults(message.results)
+                    return
+                case 'oobEndpoints':
+                    setOobEndpoints(message.endpoints)
+                    saveState({ oobEndpoints: message.endpoints })
+                    return
+                case 'oobInteraction':
+                    setOobInteractions((prev) => [...prev, message.interaction].slice(-500))
+                    return
+                case 'oobPolling':
+                    setOobPolling(message.running)
+                    return
             }
         }
         window.addEventListener('message', listener)
@@ -304,8 +367,20 @@ export function useTraffic() {
         fuzzTexts,
         editFuzzList,
         fuzzStatus,
+        sessions,
+        setSessions,
+        matrixResults,
+        runMatrix,
         noise,
         curlImport,
-        setCurlImport
+        setCurlImport,
+        oobEndpoints,
+        oobMainId,
+        oobInteractions,
+        oobPolling,
+        oobCreate,
+        oobDelete,
+        oobSetMain,
+        oobPoll
     }
 }

@@ -1277,8 +1277,17 @@ table.stats td.seq {
 .fuzz-item + .fuzz-item {
     border-top: 1px solid var(--border-faint);
 }
-.fuzz-item input[type='checkbox'] {
+.fuzz-item input[type='checkbox'],
+.fuzz-item input[type='radio'] {
     flex: none;
+}
+.fuzz-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.fuzz-suggestions .button {
+    height: 22px;
 }
 .fuzz-item .status {
     flex: none;

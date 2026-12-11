@@ -3,8 +3,11 @@ import { Composer, emptyDraft } from './components/Composer'
 import { emptyFuzzDraft } from './components/Fuzzer'
 import { HostOverview } from './components/Overview'
 import { Inspector } from './components/Inspector'
+import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
 import { SequenceTable, type SelectOptions } from './components/SequenceTable'
+import { Sessions } from './components/Sessions'
+import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
@@ -22,6 +25,7 @@ import {
 } from './lib/filter'
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
+import { composeRequest } from './components/Composer'
 import type { ComposeDraft, Layout } from './types/messages'
 
 export function App() {
@@ -46,9 +50,21 @@ export function App() {
         fuzzTexts,
         editFuzzList,
         fuzzStatus,
+        sessions,
+        setSessions,
+        matrixResults,
+        runMatrix,
         noise,
         curlImport,
-        setCurlImport
+        setCurlImport,
+        oobEndpoints,
+        oobMainId,
+        oobInteractions,
+        oobPolling,
+        oobCreate,
+        oobDelete,
+        oobSetMain,
+        oobPoll
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -213,6 +229,29 @@ export function App() {
             />
         ) : pane === 'stats' ? (
             <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
+        ) : pane === 'sessions' ? (
+            <div className="pane-sessions">
+                <Sessions sessions={sessions} onChange={setSessions} onClose={closePane} />
+                <OOB
+                    endpoints={oobEndpoints}
+                    mainId={oobMainId}
+                    interactions={oobInteractions}
+                    polling={oobPolling}
+                    onCreate={oobCreate}
+                    onDelete={oobDelete}
+                    onSetMain={oobSetMain}
+                    onPoll={oobPoll}
+                />
+                {draft && (
+                    <Matrix
+                        request={composeRequest(draft)}
+                        sessions={sessions}
+                        matrixResults={matrixResults}
+                        runMatrix={runMatrix}
+                        onClose={closePane}
+                    />
+                )}
+            </div>
         ) : detail ? (
             <Inspector x={detail} onFocus={focusRow} onCompose={openRequest} onFuzz={openRequest} />
         ) : selected && rows.has(selected) ? (

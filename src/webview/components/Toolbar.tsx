@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isFiltered, quickFilters, type Filters, type Quick } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
+import { highlightColors } from '../../shared/model'
 import type { Layout, Pane } from '../types/messages'
 import { IconButton } from './IconButton'
 
@@ -19,6 +20,7 @@ const syntax = [
     'header:x-id=1',
     'rule:any',
     'param:ssrf',
+    'color:red',
     '-status:2xx'
 ]
 
@@ -237,6 +239,33 @@ export function Toolbar({
                         onClick={() => vscode.postMessage({ type: 'exportHar', ids: selection })}
                     />
                     <IconButton
+                        icon="plug"
+                        title={t('sendContext')}
+                        onClick={() => vscode.postMessage({ type: 'sendContext', ids: selection })}
+                    />
+                    <span className="selection-divider" />
+                    <span className="selection-label">{t('highlight')}</span>
+                    {highlightColors.map((color) => (
+                        <button
+                            key={color}
+                            type="button"
+                            className="color-chip"
+                            style={{ backgroundColor: `var(--vscode-${color})` }}
+                            title={t(`highlight${color.charAt(0).toUpperCase() + color.slice(1)}`)}
+                            onClick={() =>
+                                vscode.postMessage({ type: 'setColor', ids: selection, color })
+                            }
+                        />
+                    ))}
+                    <button
+                        type="button"
+                        className="color-chip color-clear"
+                        title={t('clearHighlight')}
+                        onClick={() => vscode.postMessage({ type: 'clearColor', ids: selection })}
+                    >
+                        <span className="codicon codicon-clear-all" />
+                    </button>
+                    <IconButton
                         icon="trash"
                         title={t('delete')}
                         onClick={() => vscode.postMessage({ type: 'delete', ids: selection })}
@@ -272,6 +301,12 @@ export function Toolbar({
                 label={rules ? String(rules) : undefined}
                 active={pane === 'rules'}
                 onClick={() => onPane('rules')}
+            />
+            <IconButton
+                icon="account"
+                title={t('sessions')}
+                active={pane === 'sessions'}
+                onClick={() => onPane('sessions')}
             />
             <IconButton
                 icon="graph"
