@@ -14,7 +14,7 @@ describe('copy proxy environment', () => {
         const result = shellEnvironment(proxyVariables(3638), shell)
         expect(result).toContain(expected)
         expect(result.split(/\r?\n/)).toHaveLength(1)
-        expect(result).toContain('localhost,127.0.0.1,::1')
+        expect(result).not.toContain('localhost,127.0.0.1,::1')
     })
 
     it.skipIf(process.platform === 'win32')(
