@@ -13,7 +13,16 @@ function parseCookies(header: string): Record<string, string> {
     return cookies
 }
 
-/** Session derived from a captured request: auth headers, cookies and token query params. */
+export function hasSessionCredentials(session: Pick<Session, 'headers' | 'credentials'>): boolean {
+    return (
+        Object.keys(session.headers).length > 0 ||
+        Object.keys(session.credentials?.headers ?? {}).length > 0 ||
+        Object.keys(session.credentials?.cookies ?? {}).length > 0 ||
+        Object.keys(session.credentials?.queryParams ?? {}).length > 0
+    )
+}
+
+/** Session derived from a captured request: host-based auth headers, cookies and token query params. */
 export function sessionFromTransaction(t: Transaction): Session {
     const headers: Headers = {}
     const cookies: Record<string, string> = {}
@@ -22,14 +31,12 @@ export function sessionFromTransaction(t: Transaction): Session {
         else if (AUTH_NAME.test(name)) headers[name] = value
     }
     const queryParams: Record<string, string> = {}
-    let pathname = t.path.split('?')[0]
     try {
         const url = new URL(t.url)
-        pathname = url.pathname
         for (const [name, value] of url.searchParams)
             if (AUTH_NAME.test(name)) queryParams[name] = value
     } catch {
-        // Non-URL request (e.g. CONNECT): the path fallback above still names the session.
+        // Non-URL request (e.g. CONNECT): still produces a host-based session.
     }
     const applied: Headers = { ...headers }
     const cookieHeader = Object.entries(cookies)
@@ -37,8 +44,8 @@ export function sessionFromTransaction(t: Transaction): Session {
         .join('; ')
     if (cookieHeader) applied.Cookie = cookieHeader
     return {
-        id: `derived-${t.id}`,
-        name: `${t.host}${pathname}`,
+        id: `derived-${t.host.toLowerCase()}`,
+        name: t.host,
         hostPatterns: [t.host],
         headers: applied,
         enabled: true,

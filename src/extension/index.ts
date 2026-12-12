@@ -1,6 +1,7 @@
 import { SettingsPanel, synchronizeVSCodeProxy, updateVSCodeProxy } from './panels/settingsPanel'
 import { preferences } from './preferences'
 import { oob } from './oob'
+import { applyOobToken } from './fuzzing'
 import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -85,7 +86,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
                 location: vscode.ProgressLocation.Notification,
                 title: vscode.l10n.t('Sending {0} {1}', request.method, request.url)
             },
-            () => client!.compose(client!.mergeSessionHeaders(request))
+            () => client!.compose(applyOobToken(client!.mergeSessionHeaders(request), oob.url))
         )
     /** Hosts whose every captured request is in `ids`; they vanish when those are deleted. */
     const clearedHosts = (ids: string[]) => {
@@ -255,6 +256,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     context.subscriptions.push(
         view.view.onDidChangeSelection((event) => {
             if (!event.selection.length) panel.clearHost()
+        }),
+        preferences.onDidChange((change) => {
+            if (
+                change.affectsConfiguration('tapline.oob.enabled') &&
+                !preferences.get<boolean>('oob.enabled', false)
+            )
+                oob.stop()
         })
     )
     const settingsPanel = new SettingsPanel(context, client)
@@ -594,11 +602,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         await actions.delete(view.forHost(node.host).map((t) => t.id))
     })
     command('tapline.clearCapturedSessions', async () => {
-        await actions.delete(view.forSessions().map((t) => t.id))
+        await client!.setSessions([])
     })
     command('tapline.clearCapturedSession', async (node?: TrafficNode) => {
         if (node?.kind !== 'session') return
-        await actions.delete(view.forSession(node.id).map((t) => t.id))
+        await client!.setSessions(client!.sessions().filter((s) => s.id !== node.id))
     })
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
@@ -695,6 +703,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
 }
 
 export async function deactivate() {
+    oob.stop()
     if (client)
         await synchronizeVSCodeProxy(client, true).catch((error) =>
             client?.output.warn(String(error))

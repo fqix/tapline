@@ -437,6 +437,9 @@ input[type='checkbox'] {
 .chip.selection .icon-button .codicon {
     font-size: 12px;
 }
+.chip.oob {
+    max-width: 220px;
+}
 
 /* ---- filter syntax popover ---- */
 .filter {
@@ -562,6 +565,26 @@ input[type='checkbox'] {
     padding-bottom: 16px;
     border-bottom: 1px solid var(--border);
 }
+.oob-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.oob-url-copy {
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--vscode-textCodeBlock-background, transparent);
+    color: var(--vscode-textLink-foreground);
+    user-select: text;
+    word-break: break-all;
+}
+.oob-url-copy:hover {
+    background: var(--vscode-list-hoverBackground);
+    color: var(--vscode-textLink-activeForeground);
+    text-decoration: underline;
+}
 .settings-pane button:focus-visible,
 .settings-pane input:focus-visible,
 .settings-pane textarea:focus-visible {
@@ -634,9 +657,12 @@ input[type='checkbox'] {
     resize: vertical;
     font-family: var(--vscode-editor-font-family);
 }
-.settings-field input[type='number'],
-.settings-field input[type='url'] {
+.settings-field input[type='number'] {
     width: 140px;
+}
+.settings-field input[type='text'],
+.settings-field input[type='url'] {
+    width: min(360px, 100%);
 }
 .settings-field input[type='checkbox'] {
     accent-color: var(--vscode-focusBorder);

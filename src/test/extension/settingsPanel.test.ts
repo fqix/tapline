@@ -12,7 +12,20 @@ const ui = vi.hoisted(() => ({
     workspaceValue: undefined as string | undefined,
     post: vi.fn(),
     update: vi.fn(),
-    dispose: vi.fn()
+    dispose: vi.fn(),
+    clipboard: vi.fn(),
+    statusBar: vi.fn(),
+    oobStart: vi.fn(),
+    oobStop: vi.fn()
+}))
+vi.mock('../../extension/oob', () => ({
+    oob: {
+        onDidChange: () => ({ dispose() {} }),
+        state: { running: false, interactions: [] },
+        url: undefined as string | undefined,
+        start: ui.oobStart,
+        stop: ui.oobStop
+    }
 }))
 vi.mock('../../extension/preferences', () => ({
     preferences: {
@@ -26,7 +39,7 @@ vi.mock('vscode', () => ({
     ViewColumn: { Active: 1 },
     ThemeIcon: class {},
     Uri: { joinPath: () => 'asset' },
-    env: { language: 'en' },
+    env: { language: 'en', clipboard: { writeText: ui.clipboard } },
     l10n: { t: (text: string) => text },
     workspace: {
         getConfiguration: (section: string) => {
@@ -54,7 +67,8 @@ vi.mock('vscode', () => ({
             },
             onDidDispose() {},
             dispose: ui.dispose
-        })
+        }),
+        setStatusBarMessage: ui.statusBar
     }
 }))
 
@@ -179,6 +193,22 @@ describe('VS Code proxy buttons', () => {
         ui.receive!({ type: 'setVSCodeProxy' })
         await vi.waitFor(() => expect(latest().error).toContain('read-only'))
         expect(latest().saved).toBeUndefined()
+        panel.dispose()
+    })
+
+    it('starts/kills OOB and copies the OOB URL', async () => {
+        const { panel } = setup()
+        ui.oobStart.mockResolvedValueOnce(undefined)
+        ui.receive!({ type: 'oobStart' })
+        await vi.waitFor(() => expect(latest().saved).toBe('oob'))
+        expect(ui.oobStart).toHaveBeenCalledTimes(1)
+
+        ui.receive!({ type: 'oobStop' })
+        await vi.waitFor(() => expect(ui.oobStop).toHaveBeenCalledTimes(1))
+
+        ui.receive!({ type: 'copy', text: 'abc.oast.pro' })
+        await vi.waitFor(() => expect(ui.clipboard).toHaveBeenCalledWith('abc.oast.pro'))
+        expect(ui.statusBar).toHaveBeenCalledWith('Copied', 2000)
         panel.dispose()
     })
 })

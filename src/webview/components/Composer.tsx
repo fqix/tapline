@@ -36,6 +36,7 @@ export function Composer({
     onFuzzText,
     fuzzStatus,
     onPickFiles,
+    oobUrl,
     below
 }: {
     draft: ComposeDraft
@@ -52,6 +53,7 @@ export function Composer({
     onFuzzText(path: string, text: string): void
     fuzzStatus: FuzzStatus
     onPickFiles(): void
+    oobUrl?: string
     /** Extra sections (matrix, OOB) rendered under the editor. */
     below?: ReactNode
 }) {
@@ -168,6 +170,7 @@ export function Composer({
                             onText={onFuzzText}
                             status={fuzzStatus}
                             onPickFiles={onPickFiles}
+                            oobUrl={oobUrl}
                         />
                     }
                     action={

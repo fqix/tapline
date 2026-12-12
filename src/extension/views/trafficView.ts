@@ -14,10 +14,10 @@ export type TrafficNode =
     | { kind: 'targetToken'; token: string }
     | { kind: 'hostDivider' }
     | { kind: 'sessionsDivider' }
-    | { kind: 'host'; host: string }
+    | { kind: 'host'; host: string; session?: string }
     | { kind: 'session'; id: string }
-    | { kind: 'folder'; host: string; prefix: string }
-    | { kind: 'transaction'; id: string }
+    | { kind: 'folder'; host: string; prefix: string; session?: string }
+    | { kind: 'transaction'; id: string; session?: string }
 
 const segments = (t: Transaction) => {
     const path = t.scheme === 'connect' ? '' : t.path.split('?')[0]
@@ -46,8 +46,13 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             client.onEvent(() => this.refresh()),
             ...(certificate ? [certificate.onDidChange(() => this.refresh())] : []),
             preferences.onDidChange((change) => {
-                if (!change.affectsConfiguration('tapline.targets')) return
-                this.targets = preferences.get<string[]>('targets', [])
+                if (
+                    !change.affectsConfiguration('tapline.targets') &&
+                    !change.affectsConfiguration('tapline.sessions')
+                )
+                    return
+                if (change.affectsConfiguration('tapline.targets'))
+                    this.targets = preferences.get<string[]>('targets', [])
                 this.refresh()
             })
         )
@@ -165,7 +170,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                 .map((s) => ({ kind: 'session' as const, id: s.id }))
         if (node.kind === 'session') {
             const hosts = [...new Set(this.forSession(node.id).map((t) => t.host))]
-            return hosts.sort().map((host) => ({ kind: 'host' as const, host }))
+            return hosts.sort().map((host) => ({ kind: 'host' as const, host, session: node.id }))
         }
         if (
             node.kind === 'mainAction' ||
@@ -176,17 +181,20 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         const prefix = node.kind === 'host' ? [] : node.prefix.split('/').filter(Boolean)
         const folders = new Set<string>()
         const leaves: TrafficNode[] = []
+        const session = node.session ? { session: node.session } : {}
         for (const t of this.forHost(node.host).sort((a, b) => a.sequence - b.sequence)) {
             const parts = segments(t)
             if (parts.length < prefix.length || prefix.some((p, i) => parts[i] !== p)) continue
-            if (parts.length === prefix.length) leaves.push({ kind: 'transaction', id: t.id })
+            if (parts.length === prefix.length)
+                leaves.push({ kind: 'transaction', id: t.id, ...session })
             else folders.add(parts[prefix.length])
         }
         return [
             ...[...folders].sort().map((name) => ({
                 kind: 'folder' as const,
                 host: node.host,
-                prefix: [...prefix, name].join('/')
+                prefix: [...prefix, name].join('/'),
+                ...session
             })),
             ...leaves
         ]
@@ -292,7 +300,9 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         if (node.kind === 'host') {
             const items = this.forHost(node.host)
             const item = new vscode.TreeItem(node.host, vscode.TreeItemCollapsibleState.Collapsed)
-            item.id = `host:${node.host}`
+            item.id = node.session
+                ? `session:${node.session}:host:${node.host}`
+                : `host:${node.host}`
             item.description = String(items.length)
             const target = isTargetHost(node.host, this.targets)
             item.iconPath = target
@@ -314,7 +324,9 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                 node.prefix.split('/').pop()!,
                 vscode.TreeItemCollapsibleState.Collapsed
             )
-            item.id = `folder:${node.host}/${node.prefix}`
+            item.id = node.session
+                ? `session:${node.session}:folder:${node.host}/${node.prefix}`
+                : `folder:${node.host}/${node.prefix}`
             item.iconPath = vscode.ThemeIcon.Folder
             item.contextValue = 'folder'
             return item
@@ -324,7 +336,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         const query = t.path.includes('?') ? '?' + t.path.split('?')[1] : ''
         const leaf = t.scheme === 'connect' ? t.path : (segments(t).pop() ?? '/')
         const item = new vscode.TreeItem(`${leaf}${query}`)
-        item.id = t.id
+        item.id = node.session ? `session:${node.session}:${t.id}` : t.id
         const grpc =
             t.grpc?.status !== undefined
                 ? ` · gRPC ${t.grpc.status} ${grpcStatusName(t.grpc.status)}`
@@ -348,21 +360,29 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         if (node.kind === 'mainAction') return { kind: 'mainScreen' }
         if (node.kind === 'targetToken') return { kind: 'targetGroup' }
         if (node.kind === 'hostDivider') return undefined
-        if (node.kind === 'host') return { kind: 'hostDivider' }
+        if (node.kind === 'host')
+            return node.session ? { kind: 'session', id: node.session } : { kind: 'hostDivider' }
         if (node.kind === 'sessionsDivider') return undefined
         if (node.kind === 'session') return { kind: 'sessionsDivider' }
         if (node.kind === 'folder') {
             const parts = node.prefix.split('/')
+            const session = node.session ? { session: node.session } : {}
             return parts.length > 1
-                ? { kind: 'folder', host: node.host, prefix: parts.slice(0, -1).join('/') }
-                : { kind: 'host', host: node.host }
+                ? {
+                      kind: 'folder',
+                      host: node.host,
+                      prefix: parts.slice(0, -1).join('/'),
+                      ...session
+                  }
+                : { kind: 'host', host: node.host, ...session }
         }
         const t = this.client.transactions.get(node.id)
         if (!t) return undefined
         const parts = segments(t)
+        const session = node.session ? { session: node.session } : {}
         return parts.length
-            ? { kind: 'folder', host: t.host, prefix: parts.join('/') }
-            : { kind: 'host', host: t.host }
+            ? { kind: 'folder', host: t.host, prefix: parts.join('/'), ...session }
+            : { kind: 'host', host: t.host, ...session }
     }
 
     /** Transactions covered by a context-menu invocation: the clicked node plus the selection. */

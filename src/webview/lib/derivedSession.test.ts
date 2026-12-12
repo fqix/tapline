@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Transaction } from '../../shared/model'
-import { sessionFromTransaction } from './derivedSession'
+import { hasSessionCredentials, sessionFromTransaction } from './derivedSession'
 
 const request = (extra: Partial<Transaction> = {}): Transaction =>
     ({
@@ -21,9 +21,10 @@ const request = (extra: Partial<Transaction> = {}): Transaction =>
     }) as Transaction
 
 describe('sessionFromTransaction', () => {
-    it('extracts auth headers, cookies and token query params only', () => {
+    it('extracts auth headers, cookies and token query params for the host', () => {
         const session = sessionFromTransaction(request())
-        expect(session.name).toBe('api.example.com/login')
+        expect(session.id).toBe('derived-api.example.com')
+        expect(session.name).toBe('api.example.com')
         expect(session.requestOriginalId).toBe('t1')
         expect(session.timestamp).toBe(42)
         expect(session.method).toBe('POST')
@@ -34,6 +35,7 @@ describe('sessionFromTransaction', () => {
             cookies: { sid: '1', theme: 'dark' },
             queryParams: { access_token: 'query-token' }
         })
+        expect(hasSessionCredentials(session)).toBe(true)
         // Applied headers carry the Cookie too, so existing session merging reuses it.
         expect(session.headers).toEqual({
             Authorization: 'Bearer abc',
@@ -42,7 +44,7 @@ describe('sessionFromTransaction', () => {
         })
     })
 
-    it('still derives a named session when the request has no credentials', () => {
+    it('still derives a host-named session when the request has no credentials', () => {
         const session = sessionFromTransaction(
             request({
                 url: 'https://example.com/health',
@@ -51,8 +53,10 @@ describe('sessionFromTransaction', () => {
                 requestHeaders: {}
             })
         )
-        expect(session.name).toBe('example.com/health')
+        expect(session.id).toBe('derived-example.com')
+        expect(session.name).toBe('example.com')
         expect(session.credentials).toEqual({ headers: {}, cookies: {}, queryParams: {} })
         expect(session.headers).toEqual({})
+        expect(hasSessionCredentials(session)).toBe(false)
     })
 })

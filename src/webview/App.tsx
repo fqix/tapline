@@ -25,7 +25,7 @@ import {
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
 import { composeRequest } from './components/Composer'
-import { sessionFromTransaction } from './lib/derivedSession'
+import { hasSessionCredentials, sessionFromTransaction } from './lib/derivedSession'
 import type { Transaction } from '../shared/model'
 import type { ComposeDraft, Layout } from './types/messages'
 
@@ -143,15 +143,25 @@ export function App() {
             return kept.length === s.length ? s : kept
         })
     }, [rows, selected])
-    // A plain click on a table row derives a session from that request (upsert by origin).
+    // A plain click on a table row derives a host-based session from that request (upsert by host).
     const pendingDerive = useRef<string | undefined>(undefined)
     const sessionsRef = useRef(sessions)
     sessionsRef.current = sessions
     const deriveSession = useCallback(
         (t: Transaction) => {
+            const derived = sessionFromTransaction(t)
+            const host = t.host.toLowerCase()
+            const existing = sessionsRef.current.find(
+                (s) => s.id === derived.id || s.host?.toLowerCase() === host
+            )
+            // Keep previously captured credentials for this host when clicking an unauthenticated request.
+            if (existing && !hasSessionCredentials(derived) && hasSessionCredentials(existing))
+                return
             setSessions([
-                ...sessionsRef.current.filter((s) => s.requestOriginalId !== t.id),
-                sessionFromTransaction(t)
+                ...sessionsRef.current.filter(
+                    (s) => s.id !== derived.id && s.host?.toLowerCase() !== host
+                ),
+                derived
             ])
         },
         [setSessions]
@@ -245,6 +255,7 @@ export function App() {
                 onFuzzText={editFuzzList}
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
+                oobUrl={oob.url}
                 below={
                     <>
                         {draft && (
@@ -293,6 +304,7 @@ export function App() {
                 paused={paused}
                 selection={selection}
                 onClearSelection={() => onSelect(undefined)}
+                oob={oob}
             />
             <SplitPane
                 layout={layout}

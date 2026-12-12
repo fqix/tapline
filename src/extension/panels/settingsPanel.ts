@@ -190,7 +190,7 @@ export class SettingsPanel implements vscode.Disposable {
             case 'oobStart':
                 try {
                     await oob.start()
-                    this.post({}, panel)
+                    this.post({ saved: 'oob' }, panel)
                 } catch (error) {
                     this.post(
                         { error: error instanceof Error ? error.message : String(error) },
@@ -200,10 +200,11 @@ export class SettingsPanel implements vscode.Disposable {
                 return
             case 'oobStop':
                 oob.stop()
-                this.post({}, panel)
+                this.post({ saved: 'oob' }, panel)
                 return
             case 'copy':
                 await vscode.env.clipboard.writeText(message.text)
+                void vscode.window.setStatusBarMessage(vscode.l10n.t('Copied'), 2000)
                 return
             case 'closeSettings':
                 panel.dispose()

@@ -157,7 +157,20 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             if (message.oob) setOob(message.oob)
             if (message.saved || message.error) {
                 setPending(false)
-                setStatus(message.error || (zh ? '已保存' : 'Saved'))
+                setStatus(
+                    message.error ||
+                        (message.saved === 'oob'
+                            ? message.oob?.running
+                                ? zh
+                                    ? 'OOB 已启动'
+                                    : 'OOB running'
+                                : zh
+                                  ? 'OOB 已停止'
+                                  : 'OOB killed'
+                            : zh
+                              ? '已保存'
+                              : 'Saved')
+                )
                 if (message.saved)
                     setDrafts((old) => {
                         const next = { ...old }
@@ -253,40 +266,72 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     </p>
                     {category === 'oob' && (
                         <div className="settings-mcp">
-                            <p className="settings-description">
-                                {oob?.running && oob.url
-                                    ? `${zh ? 'OOB 端点' : 'OOB endpoint'}: ${oob.url}`
-                                    : zh
-                                      ? 'OOB 未运行。启用后点启动。'
-                                      : 'OOB is not running. Enable it, then start.'}
-                            </p>
-                            <button
-                                type="button"
-                                className="button secondary"
-                                disabled={pending}
-                                onClick={() =>
-                                    vscode.postMessage({
-                                        type: oob?.running ? 'oobStop' : 'oobStart'
-                                    })
-                                }
-                            >
-                                {oob?.running ? (zh ? '停止' : 'Stop') : zh ? '启动' : 'Start'}
-                            </button>
-                            {oob?.running && oob.url && (
+                            {oob?.running && oob.url ? (
+                                <div className="oob-status-row">
+                                    <span className="settings-description">
+                                        {zh ? 'OOB 客户端 URL' : 'OOB client URL'}:
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="oob-url-copy mono"
+                                        title={zh ? '点击复制 OOB URL' : 'Click to copy OOB URL'}
+                                        onClick={() => {
+                                            vscode.postMessage({ type: 'copy', text: oob.url! })
+                                            setStatus(zh ? '已复制 OOB URL' : 'Copied OOB URL')
+                                        }}
+                                    >
+                                        {oob.url}
+                                    </button>
+                                </div>
+                            ) : (
+                                <p className="settings-description">
+                                    {zh
+                                        ? 'OOB 未运行。启用后点启动以运行 interactsh-client。'
+                                        : 'OOB is not running. Enable it, then click Start to run interactsh-client.'}
+                                </p>
+                            )}
+                            <div className="settings-proxy-buttons">
                                 <button
                                     type="button"
                                     className="button secondary"
-                                    onClick={() =>
-                                        vscode.postMessage({ type: 'copy', text: oob.url! })
+                                    disabled={
+                                        pending || (!oob?.running && !values?.['oob.enabled'])
                                     }
+                                    onClick={() => {
+                                        setPending(true)
+                                        setStatus(
+                                            oob?.running
+                                                ? zh
+                                                    ? '正在停止 OOB…'
+                                                    : 'Killing OOB…'
+                                                : zh
+                                                  ? '正在启动 interactsh-client…'
+                                                  : 'Starting interactsh-client…'
+                                        )
+                                        vscode.postMessage({
+                                            type: oob?.running ? 'oobStop' : 'oobStart'
+                                        })
+                                    }}
                                 >
-                                    {zh ? '复制 URL' : 'Copy URL'}
+                                    {oob?.running ? (zh ? '停止' : 'Kill') : zh ? '启动' : 'Start'}
                                 </button>
-                            )}
+                                {oob?.running && oob.url && (
+                                    <button
+                                        type="button"
+                                        className="button secondary"
+                                        onClick={() => {
+                                            vscode.postMessage({ type: 'copy', text: oob.url! })
+                                            setStatus(zh ? '已复制 OOB URL' : 'Copied OOB URL')
+                                        }}
+                                    >
+                                        {zh ? '复制 URL' : 'Copy URL'}
+                                    </button>
+                                )}
+                            </div>
                             <p className="settings-description muted">
                                 {zh
-                                    ? '模糊测试词表中的 {{OUT-OF-BAND}} 会替换为该端点。'
-                                    : 'In fuzz wordlists, {{OUT-OF-BAND}} is replaced with this endpoint.'}
+                                    ? '模糊测试词表中的 {{OUT-OF-BAND}} 会替换为该 URL。'
+                                    : 'In fuzz wordlists, {{OUT-OF-BAND}} is replaced with this URL.'}
                             </p>
                         </div>
                     )}
@@ -552,7 +597,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                                 <input
                                                     id={`setting-${key}`}
                                                     aria-describedby={`description-${key}`}
-                                                    type="url"
+                                                    type="text"
                                                     value={text}
                                                     disabled={pending}
                                                     onChange={(e) =>
@@ -602,12 +647,14 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                                                 ? text.trim()
                                                                     ? Number(text)
                                                                     : NaN
-                                                                : schema.type === 'array'
-                                                                  ? text
-                                                                        .split('\n')
-                                                                        .map((s) => s.trim())
-                                                                        .filter(Boolean)
-                                                                  : JSON.parse(text)
+                                                                : schema.type === 'string'
+                                                                  ? text.trim()
+                                                                  : schema.type === 'array'
+                                                                    ? text
+                                                                          .split('\n')
+                                                                          .map((s) => s.trim())
+                                                                          .filter(Boolean)
+                                                                    : JSON.parse(text)
                                                         save(key, parsed)
                                                     } catch {
                                                         setStatus(

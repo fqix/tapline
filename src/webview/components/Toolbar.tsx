@@ -3,7 +3,7 @@ import { isFiltered, quickFilters, type Filters, type Quick } from '../lib/filte
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
-import type { Layout, Pane } from '../types/messages'
+import type { Layout, OobState, Pane } from '../types/messages'
 import { IconButton } from './IconButton'
 
 const syntax = [
@@ -66,7 +66,8 @@ export function Toolbar({
     rules,
     paused,
     selection,
-    onClearSelection
+    onClearSelection,
+    oob
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -82,6 +83,7 @@ export function Toolbar({
     paused: number
     selection: string[]
     onClearSelection(): void
+    oob?: OobState
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
@@ -286,6 +288,17 @@ export function Toolbar({
                 >
                     <span className="codicon codicon-debug-pause" aria-hidden="true" />
                     {t('pausedCount', paused)}
+                </button>
+            )}
+            {oob?.running && oob.url && (
+                <button
+                    type="button"
+                    className="chip oob active mono"
+                    title={`${t('oobEndpoint')}: ${oob.url} (${t('copy')})`}
+                    onClick={() => vscode.postMessage({ type: 'copy', text: oob.url! })}
+                >
+                    <span className="codicon codicon-radio-tower" aria-hidden="true" />
+                    <span className="ellipsis">{oob.url}</span>
                 </button>
             )}
             <span className="spacer" />

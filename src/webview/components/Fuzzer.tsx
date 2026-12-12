@@ -34,7 +34,8 @@ export function FuzzConfig({
     onText,
     onRequest,
     status,
-    onPickFiles
+    onPickFiles,
+    oobUrl
 }: {
     request: ComposeDraft
     draft: FuzzDraft
@@ -47,6 +48,7 @@ export function FuzzConfig({
     onText(path: string, text: string): void
     status: FuzzStatus
     onPickFiles(): void
+    oobUrl?: string
 }) {
     const [error, setError] = useState<string>()
     /** The list whose payloads are open in the editor, independent of the chosen one. */
@@ -195,6 +197,20 @@ export function FuzzConfig({
                         {t('fuzzAddFiles')}
                     </button>
                 </h4>
+                {oobUrl && (
+                    <p className="fuzz-oob-banner muted">
+                        <span>{t('oobEndpoint')}:</span>
+                        <button
+                            type="button"
+                            className="mono oob-url-copy"
+                            title={`${oobUrl} (${t('copy')})`}
+                            onClick={() => vscode.postMessage({ type: 'copy', text: oobUrl })}
+                        >
+                            {oobUrl}
+                        </button>
+                        <span>({t('oobPlaceholderHint')})</span>
+                    </p>
+                )}
                 {files.length ? (
                     <div className="fuzz-columns">
                         <div className="fuzz-list fuzz-files">

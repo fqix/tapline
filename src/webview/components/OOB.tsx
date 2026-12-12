@@ -51,9 +51,14 @@ export function OOB({
                     <h4 className="oob-head">{t('oobEndpoint')}</h4>
                     {url ? (
                         <div className="oob-create-row">
-                            <span className="mono oob-url" title={url}>
+                            <button
+                                type="button"
+                                className="mono oob-url-copy"
+                                title={`${url} (${t('copy')})`}
+                                onClick={() => vscode.postMessage({ type: 'copy', text: url })}
+                            >
                                 {url}
-                            </span>
+                            </button>
                             <button
                                 type="button"
                                 className="button secondary"

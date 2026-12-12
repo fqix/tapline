@@ -1,31 +1,98 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { createInterface } from 'node:readline'
 import type { OOBInteraction, OobState } from '../webview/types/messages'
 import { preferences } from './preferences'
 
-/** The subset of an interactsh poll result this client reads. */
-interface InteractionPayload {
+/** JSON line emitted by `interactsh-client -json`. */
+interface InteractshJsonEvent {
     id?: string
     protocol?: string
+    'unique-id'?: string
+    'full-id'?: string
+    'raw-request'?: string
     raw?: string
     timestamp?: string
-    http?: { method: string; path: string; headers?: Record<string, string>; body?: string }
+    'remote-address'?: string
+    'q-type'?: string
 }
 
-const POLL_MS = 5000
 /** Callbacks kept for display; older ones are dropped first. */
 const MAX_INTERACTIONS = 500
+const STARTUP_TIMEOUT_MS = 20000
+const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g
+
+export type OobSpawn = (
+    command: string,
+    args: string[],
+    options: { stdio: ['ignore', 'pipe', 'pipe']; windowsHide: boolean }
+) => ChildProcess
+
+/** Locate `interactsh-client` in PATH or standard Go / pdtm bin directories. */
+export function findInteractshClient(
+    platform: NodeJS.Platform = process.platform,
+    env: NodeJS.ProcessEnv = process.env,
+    home: string = homedir(),
+    exists: (path: string) => boolean = existsSync
+): string {
+    const binary = platform === 'win32' ? 'interactsh-client.exe' : 'interactsh-client'
+    const dirs = [
+        ...(env.PATH ?? '').split(delimiter).filter(Boolean),
+        join(home, '.pdtm', 'go', 'bin'),
+        join(home, 'go', 'bin'),
+        ...(platform === 'win32'
+            ? []
+            : ['/usr/local/go/bin', '/usr/local/bin', '/opt/homebrew/bin'])
+    ]
+    for (const dir of dirs) {
+        const candidate = join(dir, binary)
+        if (exists(candidate)) return candidate
+    }
+    return binary
+}
+
+/** Extract the generated OOB hostname from an `interactsh-client` output line. */
+export function parseInteractshUrl(line: string, afterListingBanner = false): string | undefined {
+    const clean = line.replace(ANSI_ESCAPE, '').trim()
+    if (!clean || clean.startsWith('{')) return undefined
+    const body = clean.replace(/^\[[A-Z]+\]\s*/i, '').trim()
+    const candidate = body
+        .split(/\s+/)[0]
+        ?.replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+        .toLowerCase()
+    if (!candidate) return undefined
+    if (
+        candidate === 'projectdiscovery.io' ||
+        candidate.endsWith('.projectdiscovery.io') ||
+        candidate === 'github.com' ||
+        candidate.endsWith('.github.com') ||
+        candidate === 'interactsh.com'
+    )
+        return undefined
+    if (/^[a-z0-9]{16,}\.[a-z0-9.-]+\.[a-z]{2,}$/.test(candidate)) return candidate
+    if (afterListingBanner && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(candidate)) return candidate
+    return undefined
+}
 
 /**
- * One interactsh endpoint for this window, started from Settings and filled in by
- * `{{OUT-OF-BAND}}` in fuzz payloads. A window keeps its own so stopping it never cuts
- * another window's tests.
+ * One `interactsh-client` process for this window, started/killed from Settings or on
+ * startup, whose generated URL replaces `{{OUT-OF-BAND}}` in fuzz payloads.
  */
 export class Oob {
     interactions: OOBInteraction[] = []
-    private endpoint?: { url: string; correlationId: string; secret: string; server: string }
-    private timer?: ReturnType<typeof setInterval>
+    private endpoint?: { url: string; correlationId: string }
+    private process?: ChildProcess
     private starting?: Promise<void>
     private listeners = new Set<() => void>()
+
+    constructor(
+        private readonly spawnClient: OobSpawn = spawn,
+        private readonly resolveBinary: () => string = findInteractshClient
+    ) {}
 
     readonly onDidChange = (listener: () => void) => {
         this.listeners.add(listener)
@@ -39,102 +106,161 @@ export class Oob {
             interactions: this.interactions
         }
     }
+
     /** Hostname to put in place of `{{OUT-OF-BAND}}`, or undefined while stopped. */
     get url() {
         return this.endpoint?.url
     }
 
     start() {
-        return (this.starting ??= this.register().finally(() => (this.starting = undefined)))
+        return (this.starting ??= this.launch().finally(() => (this.starting = undefined)))
     }
 
-    private async register() {
-        if (this.endpoint) return
+    private launch(): Promise<void> {
+        if (this.endpoint) return Promise.resolve()
         if (!preferences.get<boolean>('oob.enabled', false))
-            throw new Error('Enable OOB in Settings first')
-        const server = (preferences.get<string>('oob.server') || 'https://interactsh.com').replace(
-            /\/$/,
-            ''
-        )
-        const res = await fetch(`${server}/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 'secret-key': '', 'public-key': '' })
+            return Promise.reject(new Error('Enable OOB in Settings first'))
+
+        const binary = this.resolveBinary()
+        const args = ['-json']
+        const server = preferences.get<string>('oob.server', '').trim()
+        if (server) args.push('-server', server)
+
+        return new Promise<void>((resolve, reject) => {
+            let settled = false
+            let sawListingBanner = false
+            const recentErrors: string[] = []
+            const child = this.spawnClient(binary, args, {
+                stdio: ['ignore', 'pipe', 'pipe'],
+                windowsHide: true
+            })
+            this.process = child
+
+            const fail = (error: Error) => {
+                if (settled) return
+                settled = true
+                clearTimeout(timer)
+                if (this.process === child) this.process = undefined
+                this.endpoint = undefined
+                try {
+                    child.kill()
+                } catch {
+                    // Ignore kill errors after failure.
+                }
+                this.changed()
+                reject(error)
+            }
+
+            const timer = setTimeout(
+                () => fail(new Error('Timed out waiting for interactsh-client OOB URL')),
+                STARTUP_TIMEOUT_MS
+            )
+            timer.unref?.()
+
+            const onLine = (rawLine: string) => {
+                if (this.process !== child) return
+                const clean = rawLine.replace(ANSI_ESCAPE, '').trim()
+                if (!clean) return
+
+                if (clean.startsWith('{')) {
+                    try {
+                        const event = JSON.parse(clean) as InteractshJsonEvent
+                        if (
+                            event.protocol ||
+                            event['raw-request'] ||
+                            event['unique-id'] ||
+                            event['full-id']
+                        ) {
+                            this.recordInteraction(event)
+                            return
+                        }
+                    } catch {
+                        // Fall through to non-JSON parsing.
+                    }
+                }
+
+                if (/Listing\s+\d+\s+payload/i.test(clean)) {
+                    sawListingBanner = true
+                    return
+                }
+
+                if (!this.endpoint) {
+                    const url = parseInteractshUrl(clean, sawListingBanner)
+                    if (url) {
+                        this.endpoint = { url, correlationId: url.split('.')[0] }
+                        if (!settled) {
+                            settled = true
+                            clearTimeout(timer)
+                            this.changed()
+                            resolve()
+                        }
+                        return
+                    }
+                }
+
+                if (/^\[(?:ERR|FTL)\]/i.test(clean) || /error|failed/i.test(clean)) {
+                    recentErrors.push(clean)
+                    if (recentErrors.length > 5) recentErrors.shift()
+                }
+            }
+
+            if (child.stdout) createInterface({ input: child.stdout }).on('line', onLine)
+            if (child.stderr) createInterface({ input: child.stderr }).on('line', onLine)
+
+            child.on('error', (error: NodeJS.ErrnoException) => {
+                const message =
+                    error.code === 'ENOENT'
+                        ? 'interactsh-client not found in PATH. Install interactsh-client to use OOB.'
+                        : error.message
+                fail(new Error(message))
+            })
+
+            child.on('exit', (code, signal) => {
+                if (!settled) {
+                    const detail = recentErrors.join(' | ')
+                    fail(
+                        new Error(
+                            detail ||
+                                `interactsh-client exited before returning an OOB URL (${signal ?? code ?? 'unknown'})`
+                        )
+                    )
+                    return
+                }
+                if (this.process === child) {
+                    this.process = undefined
+                    this.endpoint = undefined
+                    this.changed()
+                }
+            })
         })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = (await res.json()) as {
-            url?: string
-            correlation_id?: string
-            'correlation-id'?: string
-            id?: string
-            secret?: string
+    }
+
+    private recordInteraction(item: InteractshJsonEvent) {
+        const interaction: OOBInteraction = {
+            id: item.id ?? randomUUID(),
+            endpointId: item['full-id'] ?? item['unique-id'] ?? this.endpoint?.correlationId ?? '',
+            protocol: item.protocol ?? 'unknown',
+            raw: item['raw-request'] ?? item.raw ?? JSON.stringify(item),
+            timestamp: item.timestamp ? new Date(item.timestamp).getTime() : Date.now()
         }
-        if (!data.url) throw new Error('The OOB server returned no URL')
-        this.endpoint = {
-            url: data.url,
-            correlationId: data['correlation-id'] ?? data.correlation_id ?? data.id ?? '',
-            secret: data.secret ?? '',
-            server
-        }
+        this.interactions.push(interaction)
+        if (this.interactions.length > MAX_INTERACTIONS)
+            this.interactions.splice(0, this.interactions.length - MAX_INTERACTIONS)
         this.changed()
-        this.timer = setInterval(() => void this.poll(), POLL_MS)
-        this.timer.unref()
-        void this.poll()
     }
 
     stop() {
-        if (this.timer) clearInterval(this.timer)
-        this.timer = undefined
+        const child = this.process
+        this.process = undefined
         this.endpoint = undefined
+        if (child) {
+            try {
+                child.kill('SIGTERM')
+            } catch {
+                // Ignore if already exited.
+            }
+        }
         this.changed()
-    }
-
-    private async poll() {
-        const endpoint = this.endpoint
-        if (!endpoint) return
-        try {
-            const url = `${endpoint.server}/poll?id=${encodeURIComponent(endpoint.correlationId)}&secret=${encodeURIComponent(endpoint.secret)}`
-            const res = await fetch(url)
-            if (!res.ok) return
-            const data = (await res.json()) as {
-                data?: InteractionPayload[]
-                interactions?: InteractionPayload[]
-            }
-            let added = false
-            for (const item of data.data ?? data.interactions ?? []) {
-                const id = item.id ?? randomUUID()
-                if (this.interactions.some((i) => i.id === id)) continue
-                this.interactions.push(this.toInteraction(endpoint, id, item))
-                added = true
-            }
-            if (this.interactions.length > MAX_INTERACTIONS)
-                this.interactions.splice(0, this.interactions.length - MAX_INTERACTIONS)
-            if (added) this.changed()
-        } catch {
-            // Ignore polling errors; the next tick retries.
-        }
-    }
-
-    private toInteraction(
-        endpoint: NonNullable<Oob['endpoint']>,
-        id: string,
-        item: InteractionPayload
-    ): OOBInteraction {
-        return {
-            id,
-            endpointId: endpoint.correlationId,
-            protocol: item.protocol ?? 'unknown',
-            raw: item.raw ?? JSON.stringify(item),
-            http: item.http
-                ? {
-                      method: item.http.method,
-                      path: item.http.path,
-                      headers: item.http.headers ?? {},
-                      body: item.http.body ?? ''
-                  }
-                : undefined,
-            timestamp: item.timestamp ? new Date(item.timestamp).getTime() : Date.now()
-        }
     }
 
     private changed() {

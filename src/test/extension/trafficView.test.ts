@@ -2,12 +2,24 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../../shared/model'
 import type { TrustStatus } from '../../extension/environment/systemTrust'
 
-const preferenceState = vi.hoisted(() => ({ targets: [] as string[] }))
+const preferenceState = vi.hoisted(() => ({
+    targets: [] as string[],
+    listeners: new Set<(change: { affectsConfiguration(section: string): boolean }) => void>()
+}))
 vi.mock('../../extension/preferences', () => ({
     preferences: {
         get: (key: string, fallback: unknown) =>
             key === 'targets' ? preferenceState.targets : fallback,
-        onDidChange: () => ({ dispose() {} })
+        onDidChange: (
+            listener: (change: { affectsConfiguration(section: string): boolean }) => void
+        ) => {
+            preferenceState.listeners.add(listener)
+            return {
+                dispose() {
+                    preferenceState.listeners.delete(listener)
+                }
+            }
+        }
     }
 }))
 vi.mock('vscode', () => import('../helpers/vscodeMock'))
@@ -111,10 +123,10 @@ describe('TrafficView structure mode', () => {
         ).toBe('users')
     })
 
-    it('shows derived sessions collapsed, with their hosts as children', () => {
+    it('shows derived sessions collapsed, with their hosts as children and unique tree IDs', () => {
         const derived = {
-            id: 'derived-t1',
-            name: 'api.example.com/v1/users',
+            id: 'derived-api.example.com',
+            name: 'api.example.com',
             hostPatterns: ['api.example.com'],
             headers: { Authorization: 'Bearer secret', Cookie: 'sid=1' },
             enabled: true,
@@ -131,24 +143,48 @@ describe('TrafficView structure mode', () => {
         const view = new TrafficView({ ...client(items), sessions: () => [derived] } as any)
         expect(view.getTreeItem({ kind: 'sessionsDivider' }).collapsibleState).toBe(1)
         expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([
-            { kind: 'session', id: 'derived-t1' }
+            { kind: 'session', id: 'derived-api.example.com' }
         ])
-        const item = view.getTreeItem({ kind: 'session', id: 'derived-t1' })
-        expect(item.label).toBe('api.example.com/v1/users')
+        const item = view.getTreeItem({ kind: 'session', id: 'derived-api.example.com' })
+        expect(item.label).toBe('api.example.com')
         expect(item.description).toContain('GET')
         expect((item.tooltip as any).value).toContain('Authorization')
         expect((item.tooltip as any).value).not.toContain('secret')
         // Host-based, not URL-based: the host, not the originating request t1 alone.
-        expect(view.getChildren({ kind: 'session', id: 'derived-t1' })).toEqual([
-            { kind: 'host', host: 'api.example.com' }
+        const sessionHosts = view.getChildren({
+            kind: 'session',
+            id: 'derived-api.example.com'
+        })
+        expect(sessionHosts).toEqual([
+            { kind: 'host', host: 'api.example.com', session: 'derived-api.example.com' }
         ])
+        expect(view.getTreeItem(sessionHosts[0]).id).not.toBe(
+            view.getTreeItem({ kind: 'host', host: 'api.example.com' }).id
+        )
+        expect(view.getParent(sessionHosts[0])).toEqual({
+            kind: 'session',
+            id: 'derived-api.example.com'
+        })
         expect(
             view
-                .forSession('derived-t1')
+                .forSession('derived-api.example.com')
                 .map((t) => t.id)
                 .sort()
         ).toEqual(['t1', 't2', 't3', 't5'])
         view.dispose()
+    })
+
+    it('refreshes the tree when tapline.sessions changes', async () => {
+        vi.useFakeTimers()
+        const view = new TrafficView(client(items))
+        const onChange = vi.fn()
+        view.onDidChangeTreeData(onChange)
+        for (const listener of preferenceState.listeners)
+            listener({ affectsConfiguration: (section) => section === 'tapline.sessions' })
+        vi.advanceTimersByTime(150)
+        expect(onChange).toHaveBeenCalledTimes(1)
+        view.dispose()
+        vi.useRealTimers()
     })
 
     it('resolves sessions by host patterns for clearing, not by originating request', () => {
@@ -178,7 +214,7 @@ describe('TrafficView structure mode', () => {
                 .sort()
         ).toEqual(cleared)
         expect(view.getChildren({ kind: 'session', id: 'wild' })).toEqual([
-            { kind: 'host', host: 'api.example.com' }
+            { kind: 'host', host: 'api.example.com', session: 'wild' }
         ])
         // Clear all: every enabled session (the disabled one adds nothing, static is excluded).
         expect(
