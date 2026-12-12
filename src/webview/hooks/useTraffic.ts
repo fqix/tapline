@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
-import type { Rule, Transaction } from '../../shared/model'
+import type { Rule, Session, Transaction } from '../../shared/model'
 import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
 import { saveState, state, vscode } from '../lib/vscode'
 import { composeDraft } from '../types/messages'
@@ -10,6 +10,9 @@ import type {
     FuzzFile,
     FuzzResult,
     HostMessage,
+    MatrixCell,
+    MatrixSpec,
+    OobState,
     Pane,
     Row
 } from '../types/messages'
@@ -71,9 +74,15 @@ export function useTraffic() {
         results: FuzzResult[]
         error?: string
     }>({ running: false, done: 0, total: 0, results: [] })
+    /** Sessions from `tapline.sessions` preference. */
+    const [sessions, setSessionsState] = useState<Session[]>(() => state().sessions ?? [])
+    /** Matrix comparison results, keyed by run. */
+    const [matrixResults, setMatrixResults] = useState<MatrixCell[]>([])
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
+    /** OOB endpoint and callbacks, driven from Settings. */
+    const [oob, setOob] = useState<OobState>({ running: false, interactions: [] })
     const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
     const setFilters = useCallback((next: Filters | ((f: Filters) => Filters)) => {
@@ -113,6 +122,24 @@ export function useTraffic() {
     const setFuzzDraft = useCallback((next: FuzzDraft) => {
         setFuzzDraftState(next)
         saveState({ fuzzDraft: next })
+    }, [])
+
+    const setSessions = useCallback((next: Session[]) => {
+        setSessionsState(next)
+        saveState({ sessions: next })
+        vscode.postMessage({ type: 'saveSessions', sessions: next })
+    }, [])
+
+    const runMatrix = useCallback((spec: MatrixSpec) => {
+        vscode.postMessage({ type: 'matrix', spec })
+    }, [])
+
+    const oobStart = useCallback(() => {
+        vscode.postMessage({ type: 'oobStart' })
+    }, [])
+
+    const oobStop = useCallback(() => {
+        vscode.postMessage({ type: 'oobStop' })
     }, [])
 
     /** Local edit first, then one save to the host once typing pauses. */
@@ -234,6 +261,16 @@ export function useTraffic() {
                         error: message.error
                     }))
                     return
+                case 'sessions':
+                    setSessionsState(message.sessions)
+                    saveState({ sessions: message.sessions })
+                    return
+                case 'matrixResult':
+                    setMatrixResults(message.results)
+                    return
+                case 'oobState':
+                    setOob(message.oob)
+                    return
             }
         }
         window.addEventListener('message', listener)
@@ -304,8 +341,15 @@ export function useTraffic() {
         fuzzTexts,
         editFuzzList,
         fuzzStatus,
+        sessions,
+        setSessions,
+        matrixResults,
+        runMatrix,
         noise,
         curlImport,
-        setCurlImport
+        setCurlImport,
+        oob,
+        oobStart,
+        oobStop
     }
 }

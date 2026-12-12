@@ -3,8 +3,10 @@ import { Composer, emptyDraft } from './components/Composer'
 import { emptyFuzzDraft } from './components/Fuzzer'
 import { HostOverview } from './components/Overview'
 import { Inspector } from './components/Inspector'
+import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
 import { SequenceTable, type SelectOptions } from './components/SequenceTable'
+import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
@@ -22,6 +24,9 @@ import {
 } from './lib/filter'
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
+import { composeRequest } from './components/Composer'
+import { hasSessionCredentials, sessionFromTransaction } from './lib/derivedSession'
+import type { Transaction } from '../shared/model'
 import type { ComposeDraft, Layout } from './types/messages'
 
 export function App() {
@@ -46,9 +51,16 @@ export function App() {
         fuzzTexts,
         editFuzzList,
         fuzzStatus,
+        sessions,
+        setSessions,
+        matrixResults,
+        runMatrix,
         noise,
         curlImport,
-        setCurlImport
+        setCurlImport,
+        oob,
+        oobStart,
+        oobStop
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -131,12 +143,45 @@ export function App() {
             return kept.length === s.length ? s : kept
         })
     }, [rows, selected])
+    // A plain click on a table row derives a host-based session from that request (upsert by host).
+    const pendingDerive = useRef<string | undefined>(undefined)
+    const sessionsRef = useRef(sessions)
+    sessionsRef.current = sessions
+    const deriveSession = useCallback(
+        (t: Transaction) => {
+            const derived = sessionFromTransaction(t)
+            const host = t.host.toLowerCase()
+            const existing = sessionsRef.current.find(
+                (s) => s.id === derived.id || s.host?.toLowerCase() === host
+            )
+            // Keep previously captured credentials for this host when clicking an unauthenticated request.
+            if (existing && !hasSessionCredentials(derived) && hasSessionCredentials(existing))
+                return
+            setSessions([
+                ...sessionsRef.current.filter(
+                    (s) => s.id !== derived.id && s.host?.toLowerCase() !== host
+                ),
+                derived
+            ])
+        },
+        [setSessions]
+    )
+    useEffect(() => {
+        if (detail && pendingDerive.current === detail.id) {
+            pendingDerive.current = undefined
+            deriveSession(detail)
+        }
+    }, [detail, deriveSession])
     const onSelect = useCallback(
         (id: string | undefined, options?: SelectOptions) => {
             if (!id) {
                 setSelection([])
                 select(undefined)
                 return
+            }
+            if (options?.derive) {
+                if (detail?.id === id) deriveSession(detail)
+                else pendingDerive.current = id
             }
             // Statistics give way to the inspector on a click; the editors stay put.
             if (pane === 'stats') setPane('inspector')
@@ -163,7 +208,7 @@ export function App() {
             setSelection([id])
             select(id)
         },
-        [select, visible, pane, setPane]
+        [select, visible, pane, setPane, detail, deriveSession]
     )
     const focusRow = useCallback(
         (id: string) => {
@@ -210,6 +255,28 @@ export function App() {
                 onFuzzText={editFuzzList}
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
+                oobUrl={oob.url}
+                below={
+                    <>
+                        {draft && (
+                            <Matrix
+                                request={composeRequest(draft)}
+                                sessions={sessions}
+                                matrixResults={matrixResults}
+                                runMatrix={runMatrix}
+                                onClose={closePane}
+                            />
+                        )}
+                        <OOB
+                            running={oob.running}
+                            url={oob.url}
+                            interactions={oob.interactions}
+                            onStart={oobStart}
+                            onStop={oobStop}
+                            onClose={closePane}
+                        />
+                    </>
+                }
             />
         ) : pane === 'stats' ? (
             <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
@@ -237,6 +304,7 @@ export function App() {
                 paused={paused}
                 selection={selection}
                 onClearSelection={() => onSelect(undefined)}
+                oob={oob}
             />
             <SplitPane
                 layout={layout}

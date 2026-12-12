@@ -2,7 +2,15 @@ import { expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadWordlist, startFuzz, type FuzzReport, type Wordlist } from '../../extension/fuzzing'
+import {
+    applyOobToken,
+    loadWordlist,
+    OOB_TOKEN,
+    startFuzz,
+    type FuzzReport,
+    type Wordlist
+} from '../../extension/fuzzing'
+import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import { bypassVariants } from '../../shared/bypass'
 import type { ComposeRequest, Transaction } from '../../shared/model'
 import type { FuzzResult } from '../../webview/types/messages'
@@ -31,6 +39,41 @@ it('reads one payload per non-empty line', async () => {
         })
     } finally {
         rmSync(dir, { recursive: true, force: true })
+    }
+})
+
+it('replaces the OOB token in wordlist payloads and request fields', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [{ path: 'oob.txt', lines: 1, words: ['http://{{OUT-OF-BAND}}/probe'] }],
+        targets: [{ kind: 'body' }],
+        request: {
+            ...request,
+            headers: { 'X-Callback': 'https://{{OUT-OF-BAND}}/h' }
+        },
+        oobUrl: 'abc.example',
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent[0].body).toBe('http://abc.example/probe')
+    expect(sent[0].headers['X-Callback']).toBe('https://abc.example/h')
+    expect(applyOobToken(request, undefined)).toBe(request)
+})
+
+it('uses {{OUT-OF-BAND}} in built-in wordlists with external callback endpoints', () => {
+    for (const path of [
+        'builtin/xss',
+        'builtin/sqli',
+        'builtin/cmdi',
+        'builtin/ssrf',
+        'builtin/xxe',
+        'builtin/jwt',
+        'builtin/llm',
+        'builtin/host-header'
+    ]) {
+        const list = DEFAULT_WORDLISTS.find((item) => item.path === path)
+        expect(list?.words.some((word) => word.includes(OOB_TOKEN))).toBe(true)
     }
 })
 

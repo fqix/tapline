@@ -12,6 +12,23 @@ import type { FuzzFile, FuzzResult } from '../webview/types/messages'
 
 const MAX_BYTES = 5 * 1024 * 1024
 export const MAX_LINES = 20000
+/** Wordlist payloads that contain this are sent with the current OOB hostname. */
+export const OOB_TOKEN = '{{OUT-OF-BAND}}'
+
+/** Replace `{{OUT-OF-BAND}}` in URL, headers and text body when an OOB client URL is active. */
+export function applyOobToken(request: ComposeRequest, oobUrl: string | undefined): ComposeRequest {
+    if (!oobUrl) return request
+    const replace = (value: string) => value.replaceAll(OOB_TOKEN, oobUrl)
+    const headers = Object.fromEntries(
+        Object.entries(request.headers).map(([name, value]) => [replace(name), replace(value)])
+    )
+    return {
+        ...request,
+        url: replace(request.url),
+        headers,
+        body: request.bodyEncoding ? request.body : replace(request.body)
+    }
+}
 /** Baseline requests sent per target when auto-calibration is on. */
 const CALIBRATION_REQUESTS = 2
 
@@ -67,7 +84,8 @@ export function startFuzz({
     send,
     report,
     delayMs = 0,
-    calibrate = false
+    calibrate = false,
+    oobUrl
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -78,6 +96,8 @@ export function startFuzz({
     report(report: FuzzReport): void
     delayMs?: number
     calibrate?: boolean
+    /** Replaces `{{OUT-OF-BAND}}` in wordlist payloads while an OOB endpoint runs. */
+    oobUrl?: string
 }): FuzzRun {
     const words = lists.flatMap((list) => list.words)
     const total = variants ? variants.length : words.length * targets.length
@@ -130,13 +150,16 @@ export function startFuzz({
             }
         } else
             for (const target of targets) {
-                for (const payload of words) {
+                for (const word of words) {
                     if (stopped) break
                     if (delay && done) await wait(delay)
                     if (stopped) break
+                    const payload = oobUrl ? word.replaceAll(OOB_TOKEN, oobUrl) : word
                     const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
                     try {
-                        const sent = await send(applyFuzz(request, target, payload))
+                        const sent = await send(
+                            applyOobToken(applyFuzz(request, target, payload), oobUrl)
+                        )
                         result.id = sent.id
                         result.status = sent.status
                         result.error = sent.error

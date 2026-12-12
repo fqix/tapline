@@ -193,7 +193,7 @@ describe('format', () => {
         }
         const generic = captureEnvironment(target, ['openssl', 'git'])
         expect(generic.HTTPS_PROXY).toBe('http://127.0.0.1:3606')
-        expect(generic.NO_PROXY).toContain('localhost')
+        expect(generic.NO_PROXY).not.toContain('localhost')
         expect(generic.SSL_CERT_FILE).toBe('/tmp/ca.pem')
         expect(generic.GIT_SSL_CAINFO).toBe('/tmp/ca.pem')
         expect(generic.NODE_EXTRA_CA_CERTS).toBeUndefined()
@@ -276,10 +276,6 @@ describe('format', () => {
                 '|'
             )
             expect(patterns).toEqual([
-                'localhost',
-                '*.localhost',
-                '127.0.0.1',
-                '[::1]',
                 'inherited.test',
                 '*.inherited.test',
                 'corp.test',

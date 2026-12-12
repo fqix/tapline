@@ -24,7 +24,8 @@ the original, decode grpcbin fields with the workspace `.proto`._
 
 - **Traffic panel** — a _Structure_ tree (host → path → request) in the sidebar and one
   panel with a sortable, virtualised _Sequence_ table (status/method chips, host view,
-  multi-select, resizable columns) and an inspector below or beside it.
+  multi-select, context-menu highlight colours, resizable columns) and an inspector below
+  or beside it.
 - **Inspector** — request and response side by side: Overview with timing waterfall,
   Raw, Params (query, cookies, form, multipart), Headers and trailers, Body as JSON tree
   / XML / Text / Hex / image with find-in-body. gzip, deflate, br and zstd bodies are
@@ -38,8 +39,8 @@ the original, decode grpcbin fields with the workspace `.proto`._
   the row.
 - **Filter query** — terms such as `status:5xx`, `method:post`, `host:api.*`,
   `path:/v1`, `type:json`, `type:js`, `proto:h2`, `size>10k`, `dur>500`, `ip:10.0.`,
-  `body:"not found"`, `header:x-id=1`, `rule:any`, `param:ssrf` and negations like
-  `-status:2xx`; plain words match URL, method or status. Quick chips filter by status
+  `body:"not found"`, `header:x-id=1`, `rule:any`, `param:ssrf`, `color:red` and negations
+  like `-status:2xx`; plain words match URL, method or status. Quick chips filter by status
   (2xx/3xx/4xx/5xx/errors), media type (JSON, JS, HTML) and WebSocket. _Statistics_
   summarises the filtered rows per host.
 - **Targets** — the target button in the toolbar marks requests whose domain/subdomain or
@@ -283,7 +284,7 @@ match, even with `ssl.insecureUpstream` enabled.
 The capture agent serves an [MCP](https://modelcontextprotocol.io) endpoint at
 `http://127.0.0.1:3607/mcp` (Streamable HTTP, loopback only, no extra process) while any
 window with Tapline is open. Tools: `list_sessions`, `status`, `list_requests`, `search`,
-`get_request`, `get_body`, `replay`, `send`, `export_har`, `start_capture`,
+`get_request`, `get_body`, `get_context`, `replay`, `send`, `export_har`, `start_capture`,
 `stop_capture`, `set_recording`, `clear`, `delete`, `list_rules`, `create_rule`,
 `update_rule`, `delete_rules`, `resume_request`, `abort_request`; resources
 `tapline://sessions/{sessionId}/requests/{id}`. With window isolation each window is a
@@ -303,8 +304,15 @@ A request held at a breakpoint is listed by `list_requests` with `status: "pause
 continue, optionally with a changed method, URL, status, headers or body, and
 `abort_request` fails it; both work without the setting above.
 
+Selecting requests and choosing **Tapline: Send to MCP** (toolbar, context menu or
+command) stores them as one group in capture order; `get_context` lists the groups and
+returns a group's requests as numbered steps with their notes, highlight colours, headers,
+bodies and cURL, so an assistant can reason about a flow such as login → cart → checkout
+as a whole.
+
 _Tapline: Configure MCP Server…_ gives one-click install in Cursor, the URL, an
-`mcp.json` snippet or a `claude mcp add` command.
+`mcp.json` snippet or a `claude mcp add` command. The same dialog is one click away in
+**Tapline Settings → MCP**, which also shows the endpoint the agent currently serves.
 
 In **Tapline Settings → MCP**, **Requests per MCP analysis** sets the maximum number of
 newest requests returned by each `list_requests` call (default **15**, configurable from
@@ -325,8 +333,8 @@ In **Tapline Settings → MCP**, set **Local LLM API base URL** to
 `http://127.0.0.1:9931/v1`, then choose **MCP analysis mode** and **Analysis content**:
 
 - **Auto** sends each completed request automatically; **Manual** only analyzes a request
-  when you choose **Analyze with MCP** from its context menu. Auto still allows manual
-  analysis, and analysis never runs while **Enable MCP server** is off.
+  when you run **Analyze with MCP** in the Command Palette with the row selected. Auto
+  still allows manual analysis, and analysis never runs while **Enable MCP server** is off.
 - **Off** disables analysis (the default).
 - **Metadata and headers** sends the URL, status and request/response headers.
 - **Full request and response** also sends captured text bodies (up to 12,000 characters
@@ -440,3 +448,143 @@ marketplace, so forks get installable packages without marketplace credentials.
 
 MIT. The bundled sing-box core is GPL-3.0; its source revision, patches and notices ship
 next to each binary.
+
+## Auth Security Tests
+
+Contextual test catalog (src/webview/lib/authTests.ts): only tests applicable to the current
+request are shown, and applying one rewrites the composer draft into that probe (for example
+setting `alg:none`, a traversal `redirect_uri`, or removing a SAML `<Signature>`). Enable or
+disable individual tests under _Settings → Security tests_ (below _Filters_); every test starts
+enabled. Replay and
+observation probes — reusing a code, ticket, `jti` or refresh token, timing comparisons and
+response-caching checks — resend the request unchanged; the repeated submission is the probe.
+Structural probes use placeholder attacker values (`https://attacker.example`, …): point them at
+infrastructure you control before sending.
+
+### Module 1 — auth::jwt (JWT)
+
+- 1.1 alg:none acceptance
+- 1.2 RS256->HS256 confusion via public key
+- 1.3 ES256/PS256->HS256 confusion
+- 1.4 jku remote JWKS trust
+- 1.5 x5u remote cert trust
+- 1.6 kid path traversal / injection
+- 1.7 kid pointing to known file
+- 1.8 stripped signature with altered claims
+- 1.9 aud not validated
+- 1.10 iss not validated
+- 1.11 exp/nbf ignored
+- 1.12 token without exp accepted
+- 1.13 jti replay
+- 1.14 weak HS256 secret
+- 1.15 token accepted in query/cookie
+- 1.16 typ confusion
+- 1.17 nested JWT
+
+### Module 2 — auth::oauth2_oidc (OAuth 2.0 / OIDC)
+
+- 2.1 redirect_uri path traversal
+- 2.2 redirect_uri deceptive subdomain
+- 2.3 redirect_uri scheme/port change
+- 2.4 redirect_uri param pollution
+- 2.5 redirect_uri loose matching
+- 2.6 reusable authorization code
+- 2.7 long-lived authorization code
+- 2.8 code used with other client_id
+- 2.9 code used with other redirect_uri
+- 2.10 code used by other user
+- 2.11 missing PKCE on public client
+- 2.12 weak PKCE method
+- 2.13 PKCE downgrade
+- 2.14 missing state (login CSRF)
+- 2.15 predictable/reusable state
+- 2.16 missing nonce
+- 2.17 id_token aud/azp mismatch
+- 2.18 id_token alg:none
+- 2.19 scope elevation
+- 2.20 scope not validated on resource
+- 2.21 implicit flow enabled
+- 2.22 response_mode leak
+- 2.23 client auth none accepted
+- 2.24 client_secret in URL
+- 2.25 no refresh token rotation
+- 2.26 refresh token after revocation
+- 2.27 refresh token reuse detection
+- 2.28 open redirect post_logout
+- 2.29 prompt=none without session
+- 2.30 max_age/auth_time ignored
+- 2.31 open DCR
+- 2.32 untrusted request/request_uri
+
+### Module 3 — auth::saml (SAML 2.0)
+
+- 3.1 unsigned assertion accepted
+- 3.2 XSW1
+- 3.3 XSW2
+- 3.4 XSW3-XSW8 variants
+- 3.5 comment injection in canonicalization
+- 3.6 namespace confusion
+- 3.7 signature on Response vs Assertion
+- 3.8 NotOnOrAfter/NotBefore ignored
+- 3.9 SAMLResponse replay
+- 3.10 Recipient/Destination not validated
+- 3.11 InResponseTo not validated
+- 3.12 Audience not validated
+- 3.13 Issuer not allowlisted
+- 3.14 XXE
+- 3.15 billion laughs
+- 3.16 AuthnRequest redirect to attacker IdP
+- 3.17 RelayState open redirect
+- 3.18 weak signature algorithm
+- 3.19 attacker KeyInfo trusted
+- 3.20 IdP/SP confusion
+
+### Module 4 — auth::wsfed (WS-Federation)
+
+- 4.1 wresult tampering
+- 4.2 wctx not bound
+- 4.3 wreply open redirect
+- 4.4 wreply traversal/subdomain
+- 4.5 unsigned/wrapped assertion in wresult
+- 4.6 insecure deserialization
+- 4.7 wctx leaked in cookie
+- 4.8 logout CSRF
+- 4.9 wtrealm/wreply not allowlisted
+- 4.10 wfresh/wauth ignored
+
+### Module 5 — auth::cas (CAS)
+
+- 5.1 service ticket replay
+- 5.2 long-lived ticket
+- 5.3 login CSRF
+- 5.4 service path traversal
+- 5.5 service origin change
+- 5.6 pgtUrl SSRF
+- 5.7 ticket path traversal
+- 5.8 renew ignored
+- 5.9 gateway leaks auth
+- 5.10 ticket validation without TLS
+
+### Module 6 — auth::chain (SSO chain)
+
+- 6.1 aud not validated across services
+- 6.2 ID token used as access token
+- 6.3 SAML assertion as OIDC token
+- 6.4 AuthnRequest to OIDC endpoint
+- 6.5 cross-tenant token acceptance
+- 6.6 role escalation via act/may_act
+- 6.7 subject confusion across protocols
+- 6.8 logout not propagated
+- 6.9 insecure SSO cookies
+- 6.10 token exchange type confusion
+
+### Module 7 — auth::common (cross-cutting)
+
+- 7.1 non-constant-time signature compare
+- 7.2 case-insensitive token validation
+- 7.3 duplicate Authorization headers
+- 7.4 token accepted in multiple transports
+- 7.5 token existence enumeration
+- 7.6 CORS \* with credentials
+- 7.7 cached token responses
+- 7.8 tokens in logs/Referer

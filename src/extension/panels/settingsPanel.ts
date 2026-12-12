@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import { randomBytes } from 'node:crypto'
 import type { AgentClient } from '../client'
 import { preferences } from '../preferences'
+import { oob } from '../oob'
 import type { HostMessage, PanelMessage } from '../../webview/types/messages'
 
 type ProxyClient = Pick<AgentClient, 'running' | 'port'>
@@ -65,6 +66,7 @@ export function synchronizeVSCodeProxy(client: ProxyClient, closing = false) {
 export class SettingsPanel implements vscode.Disposable {
     private panel?: vscode.WebviewPanel
     private readonly changes = preferences.onDidChange(() => this.post())
+    private readonly oobChanges = oob.onDidChange(() => this.post())
     private readonly configurationChanges = vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('http.proxy')) this.post()
     })
@@ -122,6 +124,8 @@ export class SettingsPanel implements vscode.Disposable {
         const message: HostMessage = {
             type: 'settings',
             values: preferences.values(),
+            mcp: { url: this.client.mcpUrl },
+            oob: { running: oob.state.running, url: oob.url },
             vscodeProxy: {
                 configured:
                     vscode.workspace.getConfiguration('http').inspect('proxy')?.globalValue !==
@@ -170,6 +174,11 @@ export class SettingsPanel implements vscode.Disposable {
             case 'saveSetting':
                 try {
                     await preferences.update(message.key, message.value)
+                    // The enable switch is the master gate: flipping it starts or stops now.
+                    if (message.key === 'oob.enabled') {
+                        if (message.value) await oob.start()
+                        else oob.stop()
+                    }
                     this.post({ saved: message.key }, panel)
                 } catch (error) {
                     this.post(
@@ -178,11 +187,34 @@ export class SettingsPanel implements vscode.Disposable {
                     )
                 }
                 return
+            case 'oobStart':
+                try {
+                    await oob.start()
+                    this.post({ saved: 'oob' }, panel)
+                } catch (error) {
+                    this.post(
+                        { error: error instanceof Error ? error.message : String(error) },
+                        panel
+                    )
+                }
+                return
+            case 'oobStop':
+                oob.stop()
+                this.post({ saved: 'oob' }, panel)
+                return
+            case 'copy':
+                await vscode.env.clipboard.writeText(message.text)
+                void vscode.window.setStatusBarMessage(vscode.l10n.t('Copied'), 2000)
+                return
             case 'closeSettings':
                 panel.dispose()
                 return
             case 'openRules':
                 await vscode.commands.executeCommand('tapline.rules')
+                return
+            // Same quick pick as the palette command, so the two entry points cannot drift.
+            case 'openMcp':
+                await vscode.commands.executeCommand('tapline.configureMcp')
         }
     }
 
@@ -208,6 +240,7 @@ export class SettingsPanel implements vscode.Disposable {
 
     dispose() {
         this.changes.dispose()
+        this.oobChanges.dispose()
         this.configurationChanges.dispose()
         this.stateChanges.dispose()
         this.panel?.dispose()

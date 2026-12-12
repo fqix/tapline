@@ -15,9 +15,12 @@ import {
     type BreakpointEdit,
     type ComposeRequest,
     type Event,
+    type Headers,
     type Rule,
+    type Session,
     type Settings,
-    type Transaction
+    type Transaction,
+    sessionForHost
 } from '../shared/model'
 
 type Method = Request['method']
@@ -79,15 +82,27 @@ export class AgentClient implements vscode.Disposable {
     private retiringSocket?: net.Socket
     /** Absolute .proto paths found in the workspace; pushed to the agent with the settings. */
     protoFiles: string[] = []
+    /** Session definitions from `tapline.sessions`. */
+    private sessionsCache: Session[] | undefined = []
+    /** transaction id → session id, persisted across reloads. */
+    private sessionAssignments = new Map<string, string>()
+    private readonly sessionAssignmentsKey = 'tapline.sessionAssignments'
 
     constructor(private context: vscode.ExtensionContext) {
         this.output = vscode.window.createOutputChannel('Tapline', { log: true })
+        const stored = this.context.globalState.get<Record<string, string>>(
+            this.sessionAssignmentsKey
+        )
+        if (stored)
+            for (const [id, session] of Object.entries(stored))
+                this.sessionAssignments.set(id, session)
         context.subscriptions.push(
             preferences.onDidChange((change) => {
                 if (change.affectsConfiguration('tapline') && this.socket)
                     void this.call('settings', { settings: this.settings() }).catch((error) =>
                         this.output.error(String(error))
                     )
+                if (change.affectsConfiguration('tapline.sessions')) this.sessionsCache = undefined
             })
         )
     }
@@ -114,6 +129,11 @@ export class AgentClient implements vscode.Disposable {
             maxEntries: config.get<number>('maxEntries', defaultSettings.maxEntries),
             maxBodyBytes:
                 config.get<number>('maxBodyKiB', defaultSettings.maxBodyBytes / 1024) * 1024,
+            maxDecodedBodyBytes:
+                config.get<number>(
+                    'maxDecodedBodyKiB',
+                    defaultSettings.maxDecodedBodyBytes / 1024
+                ) * 1024,
             mcpPort: config.get<boolean>('mcp.enabled', true)
                 ? config.get<number>('mcp.port', defaultSettings.mcpPort)
                 : 0,
@@ -158,6 +178,95 @@ export class AgentClient implements vscode.Disposable {
     /** Persist rules to the user's settings; the change event pushes them to the agent. */
     async saveRules(rules: Rule[]) {
         await preferences.update('rules', rules)
+    }
+
+    /** Session definitions from `tapline.sessions`. */
+    sessions(): Session[] {
+        return preferences.get<Session[]>('sessions', [])
+    }
+
+    /** Replace the whole session list. */
+    async setSessions(sessions: Session[]) {
+        await preferences.update('sessions', sessions)
+        this.sessionsCache = sessions
+    }
+
+    /** The session explicitly assigned to a transaction, else the host-matched session. */
+    sessionFor(transaction: Transaction): Session | undefined {
+        const explicit = this.sessionAssignments.get(transaction.id)
+        if (explicit) {
+            const found = this.sessions().find((s) => s.id === explicit)
+            if (found) return found
+        }
+        return sessionForHost(this.sessions(), transaction.host)
+    }
+
+    /** Assign `sessionId` (or `undefined` to clear) to the given transactions. */
+    async setSessionOn(ids: string[], sessionId: string | undefined) {
+        const changed = new Set<string>()
+        for (const id of ids) {
+            if (sessionId) this.sessionAssignments.set(id, sessionId)
+            else this.sessionAssignments.delete(id)
+            changed.add(id)
+            const t = this.transactions.get(id)
+            if (t) t.session = sessionId
+        }
+        await this.context.globalState.update(
+            this.sessionAssignmentsKey,
+            Object.fromEntries(this.sessionAssignments)
+        )
+        this.events.fire({ type: 'state', state: this.state })
+        for (const id of changed)
+            this.events.fire({
+                type: 'transaction',
+                transaction: this.transactions.get(id)!
+            })
+    }
+
+    /** Merge the owning session's headers into a request being composed/replayed. */
+    mergeSessionHeaders(request: ComposeRequest): ComposeRequest {
+        const transaction = this.transactions.get(request.replayOf ?? '')
+        let session = transaction ? this.sessionFor(transaction) : undefined
+        let url = request.url
+        if (!session) {
+            try {
+                session = sessionForHost(this.sessions(), new URL(url).hostname)
+            } catch {
+                return request
+            }
+        }
+        if (!session) return request
+        const queryParams = session.credentials?.queryParams ?? {}
+        if (Object.keys(queryParams).length) {
+            try {
+                const parsed = new URL(url)
+                for (const [name, value] of Object.entries(queryParams))
+                    parsed.searchParams.set(name, value)
+                url = parsed.toString()
+            } catch {
+                // Keep the original URL; headers below still apply.
+            }
+        }
+        if (!session.headers || !Object.keys(session.headers).length)
+            return url === request.url ? request : { ...request, url }
+        const headers: Headers = { ...request.headers }
+        for (const [name, value] of Object.entries(session.headers)) headers[name] = value
+        return { ...request, url, headers }
+    }
+
+    /** Merge a specific session's headers into a request and send it through the proxy.
+     * `undefined` sends without any session headers (unauthenticated). */
+    async composeWithSession(
+        session: Session | undefined,
+        request: ComposeRequest
+    ): Promise<Transaction> {
+        let next = request
+        if (session && session.headers && Object.keys(session.headers).length) {
+            const headers: Headers = { ...request.headers }
+            for (const [name, value] of Object.entries(session.headers)) headers[name] = value
+            next = { ...request, headers }
+        }
+        return this.compose(next)
     }
 
     get running() {

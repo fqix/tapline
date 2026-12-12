@@ -1277,8 +1277,17 @@ table.stats td.seq {
 .fuzz-item + .fuzz-item {
     border-top: 1px solid var(--border-faint);
 }
-.fuzz-item input[type='checkbox'] {
+.fuzz-item input[type='checkbox'],
+.fuzz-item input[type='radio'] {
     flex: none;
+}
+.fuzz-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.fuzz-suggestions .button {
+    height: 22px;
 }
 .fuzz-item .status {
     flex: none;
@@ -1345,6 +1354,21 @@ table.stats td.seq {
 }
 .fuzz-note {
     margin: 0;
+}
+.fuzz-oob-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: var(--font-size-small);
+}
+.oob-create-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
 }
 .fuzz-markers {
     width: 100%;

@@ -131,6 +131,9 @@ body.resizing .split-divider::before {
     height: var(--row);
     line-height: var(--row);
 }
+.grid-row {
+    position: relative;
+}
 .grid-head > span,
 .grid-row > span {
     min-width: 0;
@@ -232,6 +235,34 @@ body.resizing-column {
 }
 .grid-row.param-hit {
     box-shadow: inset 2px 0 var(--warn);
+}
+/* Highlight sits on the right edge so the left edge stays reserved for param-hit. */
+.grid-row.hl::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--hl);
+}
+.grid-row.hl-red {
+    --hl: var(--vscode-charts-red, #f14c4c);
+}
+.grid-row.hl-orange {
+    --hl: var(--vscode-charts-orange, #d18616);
+}
+.grid-row.hl-yellow {
+    --hl: var(--vscode-charts-yellow, #cca700);
+}
+.grid-row.hl-green {
+    --hl: var(--vscode-charts-green, #89d185);
+}
+.grid-row.hl-blue {
+    --hl: var(--vscode-charts-blue, #75beff);
+}
+.grid-row.hl-purple {
+    --hl: var(--vscode-charts-purple, #b180d7);
 }
 .grid-row.param-hit .param-hit-icon {
     color: var(--warn);

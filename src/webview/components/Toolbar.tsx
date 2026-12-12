@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { isFiltered, quickFilters, type Filters, type Quick } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
-import type { Layout, Pane } from '../types/messages'
+import { highlightColors } from '../../shared/model'
+import type { Layout, OobState, Pane } from '../types/messages'
 import { IconButton } from './IconButton'
 
 const syntax = [
@@ -19,6 +20,7 @@ const syntax = [
     'header:x-id=1',
     'rule:any',
     'param:ssrf',
+    'color:red',
     '-status:2xx'
 ]
 
@@ -64,7 +66,8 @@ export function Toolbar({
     rules,
     paused,
     selection,
-    onClearSelection
+    onClearSelection,
+    oob
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -80,6 +83,7 @@ export function Toolbar({
     paused: number
     selection: string[]
     onClearSelection(): void
+    oob?: OobState
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
@@ -237,6 +241,33 @@ export function Toolbar({
                         onClick={() => vscode.postMessage({ type: 'exportHar', ids: selection })}
                     />
                     <IconButton
+                        icon="plug"
+                        title={t('sendContext')}
+                        onClick={() => vscode.postMessage({ type: 'sendContext', ids: selection })}
+                    />
+                    <span className="selection-divider" />
+                    <span className="selection-label">{t('highlight')}</span>
+                    {highlightColors.map((color) => (
+                        <button
+                            key={color}
+                            type="button"
+                            className="color-chip"
+                            style={{ backgroundColor: `var(--vscode-${color})` }}
+                            title={t(`highlight${color.charAt(0).toUpperCase() + color.slice(1)}`)}
+                            onClick={() =>
+                                vscode.postMessage({ type: 'setColor', ids: selection, color })
+                            }
+                        />
+                    ))}
+                    <button
+                        type="button"
+                        className="color-chip color-clear"
+                        title={t('clearHighlight')}
+                        onClick={() => vscode.postMessage({ type: 'clearColor', ids: selection })}
+                    >
+                        <span className="codicon codicon-clear-all" />
+                    </button>
+                    <IconButton
                         icon="trash"
                         title={t('delete')}
                         onClick={() => vscode.postMessage({ type: 'delete', ids: selection })}
@@ -257,6 +288,17 @@ export function Toolbar({
                 >
                     <span className="codicon codicon-debug-pause" aria-hidden="true" />
                     {t('pausedCount', paused)}
+                </button>
+            )}
+            {oob?.running && oob.url && (
+                <button
+                    type="button"
+                    className="chip oob active mono"
+                    title={`${t('oobEndpoint')}: ${oob.url} (${t('copy')})`}
+                    onClick={() => vscode.postMessage({ type: 'copy', text: oob.url! })}
+                >
+                    <span className="codicon codicon-radio-tower" aria-hidden="true" />
+                    <span className="ellipsis">{oob.url}</span>
                 </button>
             )}
             <span className="spacer" />

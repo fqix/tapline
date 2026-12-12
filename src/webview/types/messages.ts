@@ -4,8 +4,10 @@ import type {
     BreakpointEdit,
     ComposeRequest,
     FuzzTarget,
+    HighlightColor,
     Rule,
     RulePhase,
+    Session,
     TrafficFinding,
     Transaction
 } from '../../shared/model'
@@ -28,6 +30,7 @@ export type Row = Pick<
     Transaction,
     | 'note'
     | 'marked'
+    | 'color'
     | 'id'
     | 'sequence'
     | 'timestamp'
@@ -77,6 +80,7 @@ export function toRow(t: Transaction): Row {
         id: t.id,
         note: t.note,
         marked: t.marked,
+        color: t.color,
         sequence: t.sequence,
         timestamp: t.timestamp,
         method: t.method,
@@ -112,6 +116,10 @@ export type HostMessage =
     | {
           type: 'settings'
           values: Record<string, unknown>
+          /** Endpoint the agent currently serves, for the MCP section. */
+          mcp?: { url?: string }
+          /** OOB endpoint state for the OOB section. */
+          oob?: { running: boolean; url?: string }
           /** What the environment variables resolve to on this machine. */
           target?: CaptureTarget
           vscodeProxy?: {
@@ -138,6 +146,8 @@ export type HostMessage =
     | { type: 'targets'; targets: string[] }
     /** The current rule set (on ready and whenever the setting changes). */
     | { type: 'rules'; rules: Rule[] }
+    /** The current session list (on ready and whenever it changes). */
+    | { type: 'sessions'; sessions: Session[] }
     /** Noise groups enabled in Settings; matching rows are hidden. */
     | { type: 'noise'; groups: Record<string, boolean> }
     /**
@@ -166,17 +176,23 @@ export type HostMessage =
           result?: FuzzResult
           error?: string
       }
+    /** One session × method cell per matrix combination. */
+    | { type: 'matrixResult'; results: MatrixCell[] }
+    /** OOB endpoint state and every interaction received so far. */
+    | { type: 'oobState'; oob: OobState }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
     | { type: 'setVSCodeProxy' | 'removeVSCodeProxy' }
-    | { type: 'openSettings' | 'closeSettings' | 'openRules' }
+    | { type: 'openSettings' | 'closeSettings' | 'openRules' | 'openMcp' }
     | { type: 'loadSettings' }
     | { type: 'saveSetting'; key: string; value: unknown }
     | { type: 'ready' }
     | { type: 'compareOriginal' | 'editNote' | 'toggleMark' | 'copyResponse'; id: string }
     | { type: 'copy'; text: string }
     | { type: 'copyCurl'; ids: string[] }
+    /** Group the selected requests as one ordered flow and hand it to the MCP endpoint. */
+    | { type: 'sendContext'; ids: string[] }
     | { type: 'compare'; ids: string[] }
     | { type: 'replay'; id: string }
     | { type: 'resendFrame'; id: string; frameId: string }
@@ -187,6 +203,10 @@ export type PanelMessage =
     | { type: 'exportHar'; ids: string[] }
     | { type: 'saveTargets'; targets: string[] }
     | { type: 'saveRules'; rules: Rule[] }
+    /** Replace the whole session list. */
+    | { type: 'saveSessions'; sessions: Session[] }
+    /** Run a session × method matrix comparison against one base request. */
+    | { type: 'matrix'; spec: MatrixSpec }
     | { type: 'pickFile'; ruleId: string }
     | { type: 'resume'; id: string; edit: BreakpointEdit }
     | { type: 'abort'; id: string }
@@ -203,6 +223,12 @@ export type PanelMessage =
      * rows the panel has not had an answer for yet.
      */
     | { type: 'search'; query: string; ids?: string[] }
+    /** Start or stop the OOB endpoint (interactsh). */
+    | { type: 'oobStart' | 'oobStop' }
+    /** Set highlight color on multiple transactions. */
+    | { type: 'setColor'; ids: string[]; color: HighlightColor }
+    /** Clear highlight color on multiple transactions. */
+    | { type: 'clearColor'; ids: string[] }
 
 /** One payload sent by the fuzzer; the request itself is in the traffic table. */
 export interface FuzzResult {
@@ -223,7 +249,8 @@ export interface FuzzFile {
 
 export interface FuzzStart {
     request: ComposeRequest
-    files: string[]
+    /** One wordlist per run. */
+    file: string
     targets: FuzzTarget[]
     /** Payloads edited in the webview; these are used instead of the file contents. */
     words?: Record<string, string[]>
@@ -239,13 +266,32 @@ export type Pane = 'inspector' | 'stats' | 'rules' | 'composer'
 
 /** Fuzz wordlists; the base request is the same draft the (Re)Play editor holds. */
 export interface FuzzDraft {
-    files: string[]
+    /** Chosen wordlist; fuzzing uses exactly one. */
+    file?: string
     /** Enabled request locations, stored as `fuzzTargetKey` values. */
     targetKeys?: string[]
     /** Delay between requests in ms; 0 sends as fast as possible. */
     delayMs?: number
     /** Send random-payload baseline requests and mark matching replies as noise. */
     calibrate?: boolean
+}
+
+/** One session × method cell in the matrix comparison. */
+export interface MatrixCell {
+    session: string | undefined // undefined = no session (unauthenticated)
+    method: string
+    status?: number
+    duration?: number
+    bodySize?: number
+    error?: string
+    transactionId?: string
+}
+
+/** Specification of a matrix run: one base request, chosen sessions and methods. */
+export interface MatrixSpec {
+    request: ComposeRequest
+    sessions: (string | undefined)[] // undefined = no session
+    methods: string[]
 }
 
 /** Composer contents; headers are `Name: value` lines. */
@@ -281,6 +327,8 @@ export interface PanelState {
     draft?: ComposeDraft
     fuzzDraft?: FuzzDraft
     fuzzFiles?: FuzzFile[]
+    /** Named sessions (tapline.sessions) applied to matching requests. */
+    sessions?: Session[]
     /** Id of the rule shown in the editor. */
     rule?: string
     /** Request and response side by side, or one tab strip. */
@@ -288,4 +336,33 @@ export interface PanelState {
     inspectorRatio?: number
     requestTab?: string
     responseTab?: string
+    /** OOB endpoint state and interactions (interactsh). */
+    oobState?: OobState
+}
+
+/** The window's single OOB endpoint and the callbacks it received. */
+export interface OobState {
+    running: boolean
+    /** Hostname payloads get for `{{OUT-OF-BAND}}`; absent while stopped. */
+    url?: string
+    interactions: OOBInteraction[]
+}
+
+/** An OOB interaction (DNS, HTTP, etc.) received on an endpoint. */
+export interface OOBInteraction {
+    id: string
+    endpointId: string
+    /** Type of interaction: dns, http, smtp, etc. */
+    protocol: string
+    /** Raw interaction data. */
+    raw: string
+    /** Parsed interaction data (for HTTP). */
+    http?: {
+        method: string
+        path: string
+        headers: Record<string, string>
+        body: string
+    }
+    /** When the interaction was received. */
+    timestamp: number
 }

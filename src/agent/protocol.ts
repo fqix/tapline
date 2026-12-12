@@ -4,7 +4,9 @@ import type {
     BreakpointEdit,
     ComposeRequest,
     Event,
+    HighlightColor,
     LogEntry,
+    RequestContext,
     Rule,
     RuleChange,
     Settings,
@@ -21,9 +23,17 @@ export type Request =
     | { method: 'record'; value: boolean }
     | { method: 'clear' }
     | { method: 'delete'; ids: string[] }
-    | { method: 'annotate'; transaction: string; note?: string; marked?: boolean }
+    | {
+          method: 'annotate'
+          transaction: string
+          note?: string
+          marked?: boolean
+          color?: HighlightColor | null
+      }
     | { method: 'compose'; request: ComposeRequest }
     | { method: 'resendFrame'; transaction: string; frame: string }
+    /** Group the selected requests, in capture order, for the MCP tools to read. */
+    | { method: 'context'; name?: string; ids: string[] }
     /** Continue a transaction held at a breakpoint, with edits. */
     | { method: 'resume'; transaction: string; edit?: BreakpointEdit }
     /** Fail a transaction held at a breakpoint. */
@@ -51,6 +61,7 @@ export interface Responses {
     annotate: AgentState
     compose: Transaction
     resendFrame: AgentState
+    context: RequestContext
     resume: AgentState
     abort: AgentState
     rules: Rule[]
@@ -64,4 +75,4 @@ export type Message =
     { id: number; result: unknown } | { id: number; error: string } | { event: Event }
 
 /** Bumped whenever the wire format changes so stale agents are never reused. */
-export const PROTOCOL = 'tapline-agent-8'
+export const PROTOCOL = 'tapline-agent-9'

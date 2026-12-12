@@ -1,5 +1,22 @@
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
 
+/** Auth security test modules in catalog order: [module id, submodule count]. */
+export const AUTH_TEST_MODULES = [
+    ['auth::jwt', 17],
+    ['auth::oauth2_oidc', 32],
+    ['auth::saml', 20],
+    ['auth::wsfed', 10],
+    ['auth::cas', 10],
+    ['auth::chain', 10],
+    ['auth::common', 8]
+] as const
+/** Every auth test id (`module.submodule`); kept in step with the webview catalog by test. */
+export const AUTH_TEST_IDS: string[] = AUTH_TEST_MODULES.flatMap(([m, n], i) =>
+    Array.from({ length: n }, (_, j) => `${m}.${i + 1}.${j + 1}`)
+)
+export const authTestsEnabledPreferenceKey = 'authTests.enabled'
+export const isAuthTestsPreferenceKey = (key: string) => key === authTestsEnabledPreferenceKey
+
 export const preferenceSchema: Record<string, PreferenceSchema> = {
     autoStart: {
         type: 'boolean',
@@ -55,6 +72,13 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         maximum: 4096,
         default: 512,
         description: '%config.maxBodyKiB%'
+    },
+    maxDecodedBodyKiB: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 65536,
+        default: 65536,
+        description: '%config.maxDecodedBodyKiB%'
     },
     'terminal.profiles': {
         type: 'array',
@@ -130,6 +154,23 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: ['**/*.proto'],
         description: '%config.grpc.protoFiles%'
     },
+    'oob.enabled': {
+        type: 'boolean',
+        default: false,
+        description:
+            'Allow an out-of-band (interactsh-client) endpoint for blind SSRF, XXE and similar tests.'
+    },
+    'oob.autoStart': {
+        type: 'boolean',
+        default: false,
+        description: 'Start interactsh-client when VS Code opens.'
+    },
+    'oob.server': {
+        type: 'string',
+        default: '',
+        description:
+            'Optional custom interactsh server (-server). Leave empty to use interactsh-client defaults.'
+    },
     targets: {
         type: 'array',
         items: {
@@ -137,6 +178,14 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         },
         default: [],
         description: 'Target hosts and extensions.'
+    },
+    'authTests.enabled': {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [...AUTH_TEST_IDS],
+        description: 'Auth security tests enabled in the Security tests settings tab.'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
@@ -355,6 +404,32 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
                 }
             }
         }
+    },
+    sessions: {
+        type: 'array',
+        default: [],
+        markdownDescription: '%config.sessions%',
+        items: {
+            type: 'object',
+            required: ['name'],
+            properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                enabled: { type: 'boolean', default: true },
+                hostPatterns: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    default: [],
+                    description: '%config.sessions.hostPatterns%'
+                },
+                headers: {
+                    type: 'object',
+                    additionalProperties: { type: 'string' },
+                    default: {},
+                    description: '%config.sessions.headers%'
+                }
+            }
+        }
     }
 }
 
@@ -405,6 +480,10 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         en: 'Maximum request/response body bytes retained per direction, in KiB. Traffic is forwarded in full; larger bodies are marked truncated.',
         zh: '每个方向保留的请求/响应体上限（KiB）。流量本身完整转发，超出部分标记为已截断。'
     },
+    maxDecodedBodyKiB: {
+        en: 'Maximum decoded body size for compressed (gzip/deflate/br/zstd) responses, in KiB. Larger decoded bodies are left encoded.',
+        zh: '压缩响应体解码后的最大大小（KiB）。超出部分保持编码状态。'
+    },
     'terminal.profiles': {
         en: 'Which sets of environment variables every new terminal gets besides the proxy variables (HTTP_PROXY, HTTPS_PROXY, NO_PROXY). Each name stands for the variables a runtime reads to trust the Tapline CA; the resolved variables are listed below. Keep this generic and use "New Captured Terminal" for a runtime-specific terminal.',
         zh: '除代理变量（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）外，每个新终端还要注入哪几组环境变量。每个名称代表某类运行时用来信任 Tapline CA 的一组变量，实际注入的变量见下方列表。建议保持通用，需要特定运行时时用"新建抓包终端"。'
@@ -430,8 +509,8 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         zh: '自动流量分析期间等待本地 LLM API 每次请求的最长时间（秒）。'
     },
     'mcp.analysisTrigger': {
-        en: 'Auto sends each completed captured request to MCP analysis. Manual sends a request only when you choose "Analyze with MCP" from its context menu. Auto still allows manual analysis.',
-        zh: '自动会在请求完成后发送到 MCP 分析；手动仅在请求右键菜单中选择“使用 MCP 分析”时发送。自动模式下也可以手动分析。'
+        en: 'Auto sends each completed captured request to MCP analysis. Manual sends a request only when you run "Analyze with MCP" in the Command Palette on the selected row. Auto still allows manual analysis.',
+        zh: '自动会在请求完成后发送到 MCP 分析；手动仅在命令面板对选中行执行“使用 MCP 分析”时发送。自动模式下也可以手动分析。'
     },
     'mcp.analysisMode': {
         en: 'How much of each completed captured request MCP analysis receives. Off disables analysis; metadata includes URLs, status and headers; full also includes captured text bodies. Traffic is sent to the configured endpoint.',
@@ -449,9 +528,25 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         en: 'Glob patterns (relative to the workspace) or absolute paths of .proto files used to decode gRPC messages with field names. Without a matching schema, messages are decoded by field number.',
         zh: '用于解码 gRPC 消息的 .proto 文件：相对工作区的 glob 或绝对路径。没有匹配的 schema 时按字段编号解码。'
     },
+    'oob.enabled': {
+        en: 'Enable the out-of-band endpoint (interactsh-client) for blind SSRF, XXE and similar callbacks. Start or kill it here, or let "Start on startup" run it. Fuzz wordlists replace {{OUT-OF-BAND}} with this URL.',
+        zh: '启用带外端点（interactsh-client），用于盲 SSRF、XXE 等回调检测。可在此启动或停止，或由“启动时自动开始”运行。模糊测试词表中的 {{OUT-OF-BAND}} 会替换成该 URL。'
+    },
+    'oob.autoStart': {
+        en: 'Start interactsh-client automatically when VS Code opens. Only used when OOB is enabled.',
+        zh: 'VS Code 启动时自动启动 interactsh-client。仅在启用 OOB 时生效。'
+    },
+    'oob.server': {
+        en: 'Optional custom interactsh server (-server). Leave empty to use interactsh-client defaults.',
+        zh: '可选的自定义 interactsh 服务器（-server）。留空则使用 interactsh-client 默认服务器。'
+    },
     targets: {
         en: 'Hosts and extensions marked as targets in the traffic tree.',
         zh: '在流量树中标记为目标的主机和扩展名。'
+    },
+    'authTests.enabled': {
+        en: 'Auth security tests enabled in the Security tests tab. Every test starts enabled; uncheck a submodule there to disable it.',
+        zh: '安全测试页中已启用的身份验证安全测试。所有测试默认启用；在该页取消勾选子模块即可停用。'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
@@ -462,5 +557,17 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     rules: {
         en: 'rules',
         zh: 'rules'
+    },
+    sessions: {
+        en: 'Sessions',
+        zh: '会话'
+    },
+    'sessions.hostPatterns': {
+        en: 'Host patterns the session applies to (wildcard `*`, `!` to exclude). Empty matches every host.',
+        zh: '会话适用的主机模式（通配符 `*`，`!` 排除）。留空匹配全部主机。'
+    },
+    'sessions.headers': {
+        en: 'Headers merged into every captured and replayed request of the session, e.g. Authorization.',
+        zh: '合并到该会话每个已捕获和重放请求的头部，例如 Authorization。'
     }
 }

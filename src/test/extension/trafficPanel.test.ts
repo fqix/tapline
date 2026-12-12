@@ -50,7 +50,8 @@ vi.mock('vscode', () => ({
             },
             onDidDispose() {},
             dispose() {}
-        })
+        }),
+        showErrorMessage: vi.fn()
     }
 }))
 
@@ -260,6 +261,7 @@ it('offers the built-in wordlists without loading files', () => {
     const client = {
         transactions: new Map(),
         rules: () => [],
+        sessions: () => [],
         onEvent: () => ({ dispose() {} })
     }
     const panel = new TrafficPanel(
@@ -283,6 +285,7 @@ it('opens the fuzzer with a captured request prefilled', () => {
     const client = {
         transactions: new Map(),
         rules: () => [],
+        sessions: () => [],
         onEvent: () => ({ dispose() {} })
     }
     const panel = new TrafficPanel(
@@ -356,7 +359,7 @@ it('loads a wordlist on demand and runs with edited payloads', async () => {
                     headers: {},
                     body: '$FUZZ$'
                 },
-                files: [path],
+                file: path,
                 targets: [{ kind: 'marker', index: 0 }],
                 words: { [path]: ['edited'] }
             }

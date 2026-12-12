@@ -10,6 +10,7 @@ import {
     type AgentState,
     type BreakpointEdit,
     type Headers,
+    type RequestContext,
     type Rule,
     type Transaction
 } from '../../shared/model'
@@ -20,6 +21,8 @@ type Method = Request['method']
 /** What the tools need from the agent: its live transaction map, state and commands. */
 export interface TrafficSource {
     transactions: Map<string, Transaction>
+    /** Ordered request groups the user sent from the table, newest last. */
+    contexts: RequestContext[]
     requestLimit?: number
     /** Whether the user lets MCP clients change rules. */
     ruleChanges?: boolean
@@ -162,6 +165,12 @@ function checkRule(rule: RuleInput) {
             throw new Error(`Invalid regular expression ${JSON.stringify(pattern)}: ${error}`)
         }
     }
+    const MAX_BODY_LENGTH = 1_000_000
+    const checkBody = (body: string | undefined, context: string) => {
+        if (body !== undefined && body.length > MAX_BODY_LENGTH) {
+            throw new Error(`${context} body exceeds ${MAX_BODY_LENGTH} characters`)
+        }
+    }
     if (rule.kind === 'breakpoint' && !rule.request && !rule.response)
         throw new Error('A breakpoint must pause the request, the response or both')
     if (rule.kind === 'rewrite') {
@@ -170,7 +179,11 @@ function checkRule(rule: RuleInput) {
         for (const side of [rule.request, rule.response]) {
             if (side?.url) compiles(side.url.pattern)
             if (side?.bodyReplace) compiles(side.bodyReplace.pattern)
+            checkBody(side?.body, `${side === rule.request ? 'Request' : 'Response'} rewrite`)
         }
+    }
+    if (rule.kind === 'mapLocal') {
+        checkBody(rule.body, 'mapLocal')
     }
     if (rule.kind === 'mapRemote') {
         const target = URL.canParse(rule.to) ? new URL(rule.to) : undefined
@@ -199,6 +212,9 @@ function summarize(t: Transaction) {
         responseBytes: t.responseBytes,
         contentType: contentType(t.responseHeaders).split(';')[0] || null,
         protocol: `${t.scheme}${t.httpVersion ? ` HTTP/${t.httpVersion}` : ''}`,
+        ...(t.note ? { note: t.note } : {}),
+        ...(t.marked ? { marked: true } : {}),
+        ...(t.color ? { color: t.color } : {}),
         ...(t.error ? { error: t.error } : {}),
         ...(t.frames.length ? { websocketFrames: t.frames.length } : {}),
         ...(t.events ? { sseEvents: t.events.length } : {}),
@@ -274,7 +290,10 @@ export function createServer(source: TrafficSource | SessionSource) {
                 'rewrites, mocks, redirects, blocks and throttling, once the user allows MCP ' +
                 'rule changes in the Tapline settings. A request held at a breakpoint shows ' +
                 'pausedAt (list_requests status=paused, or the result of send / replay) until ' +
-                'resume_request or abort_request. Use list_sessions and specify sessionId when multiple windows are connected.'
+                'resume_request or abort_request. Use list_sessions and specify sessionId when ' +
+                'multiple windows are connected. The user can group requests in the table and ' +
+                'send them for analysis: get_context lists those groups and returns one as an ' +
+                'ordered flow, so treat the steps as a sequence rather than unrelated requests.'
         }
     )
 
@@ -336,6 +355,7 @@ export function createServer(source: TrafficSource | SessionSource) {
                 requests: items.length,
                 pending: items.filter((t) => t.state === 'pending').length,
                 paused: items.filter((t) => t.paused).length,
+                contexts: agent.contexts.length,
                 rules: agent.rules().filter((r) => r.enabled).length,
                 ruleChangesAllowed: Boolean(agent.ruleChanges),
                 hosts: [...new Set(items.map((t) => t.host))].sort(),
@@ -858,6 +878,71 @@ export function createServer(source: TrafficSource | SessionSource) {
             if (!find(id).paused) throw new Error('This request is not paused at a breakpoint')
             await agent.call('abort', { transaction: id })
             return 'Aborted'
+        })
+    )
+
+    server.registerTool(
+        'get_context',
+        {
+            title: 'Get a request context group',
+            description:
+                'Request groups the user selected in the Tapline table and sent for analysis. Each group is an ordered flow whose later steps may depend on earlier ones (e.g. login → cart → checkout); keep that order. Without id, lists the groups; with id, returns every step in order with headers, bodies, notes, colours and cURL.',
+            inputSchema: {
+                sessionId,
+                id: z
+                    .string()
+                    .optional()
+                    .describe('Context id from this tool without an id; omit to list groups'),
+                maxBodyChars: z.number().int().min(0).max(1_000_000).default(BODY_LIMIT),
+                raw: z
+                    .boolean()
+                    .default(false)
+                    .describe('Return binary bodies as base64 instead of a size note')
+            },
+            annotations: { readOnlyHint: true }
+        },
+        guard(({ id, maxBodyChars, raw }) => {
+            const contexts = agent.contexts
+            if (!id)
+                return {
+                    total: contexts.length,
+                    contexts: contexts.map((c) => ({
+                        id: c.id,
+                        name: c.name,
+                        createdAt: iso(c.createdAt),
+                        requests: c.ids.length
+                    }))
+                }
+            const context = contexts.find((c) => c.id === id)
+            if (!context) throw new Error(`No request context with id ${id}`)
+            const bodyOf = (value: string, binary: boolean) =>
+                raw && binary ? { base64: value } : body(value, binary, maxBodyChars)
+            return {
+                id: context.id,
+                name: context.name,
+                createdAt: iso(context.createdAt),
+                requests: context.ids.length,
+                steps: context.ids.map((requestId, index) => {
+                    const t = agent.transactions.get(requestId)
+                    // A step can be deleted or evicted while the group is still open.
+                    if (!t) return { step: index + 1, id: requestId, missing: true }
+                    return {
+                        step: index + 1,
+                        ...summarize(t),
+                        host: t.host,
+                        path: t.path,
+                        request: {
+                            headers: t.requestHeaders,
+                            body: bodyOf(t.requestBody, t.requestBinary)
+                        },
+                        response: {
+                            headers: t.responseHeaders,
+                            body: bodyOf(t.responseBody, t.responseBinary)
+                        },
+                        curl: toCurl(t)
+                    }
+                })
+            }
         })
     )
 

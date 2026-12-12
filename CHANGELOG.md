@@ -5,6 +5,46 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Out-of-band (OOB)**: enable or disable the interactsh endpoint, start it
+  with VS Code, start/stop it on demand and copy its hostname. In fuzz wordlists,
+  `{{OUT-OF-BAND}}` is replaced with that hostname. The OOB pane under the Composer now
+  only shows the endpoint and its callbacks.
+- Sessions are now derived from captured requests instead of typed by hand: clicking a row
+  in the request table creates a session from its auth headers, cookies and token query
+  parameters, listed under the collapsed **Sessions** entry in the sidebar tree (below
+  Hosts). Replay a session from its inline action, or compose against its host and the
+  credentials are merged automatically. The old Sessions tab and its add/edit form are
+  gone; Matrix and OOB moved under the Composer.
+- Sessions in the sidebar tree can be cleared from the context menu, like hosts: **Clear this
+  session** on a session and **Clear all** on the Sessions heading remove the captured requests
+  on the hosts matching the session's patterns (host-based, not just the request the session
+  was derived from).
+- **Settings → Security tests** tab (below _Filters_): the auth security test catalog grouped
+  by module (1–7) with a master checkbox per module and one checkbox per submodule
+  (1.1, 1.5, 7.1, …). Every test starts enabled; uncheck to disable it, and disabled tests are
+  left out of the applicable-test catalog.
+- Complete auth security test catalog (`authTests.ts`): all 107 probes across the JWT,
+  OAuth2/OIDC, SAML, WS-Federation, CAS, SSO-chain and cross-cutting modules now have a
+  concrete draft mutation (or, for replay/observation probes, an unchanged resend) and a
+  per-test applicability check, and are listed under _Auth Security Tests_ in the README.
+- Highlight captured requests from the context menu (six colours, plus clear) and filter
+  them with `color:red` (or `-color:none` for unhighlighted requests) in the filter box.
+- Send a manual selection to the MCP endpoint as one ordered context group. The new
+  `get_context` tool lists the groups and returns a group's requests in capture order with
+  their notes, highlights, headers, bodies and cURL, so an assistant can reason about the
+  flow as a whole.
+- **Tapline Settings → MCP** shows the endpoint the agent currently serves and opens the
+  same _Configure MCP Server…_ dialog as the command, instead of leaving the install and
+  copy actions only in the palette.
+
+### Security
+
+- Build the core with Go 1.27.5 and `golang.org/x/net` 0.64.0 (plus matching
+  `x/crypto`, `x/sys`, `x/term` and `x/text`), fixing the reachable standard library and
+  HTTP/2 advisories govulncheck reports.
+
 ## [0.15.0]
 
 ### Added

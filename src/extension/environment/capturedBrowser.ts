@@ -89,6 +89,9 @@ export function browserArguments(browser: Browser, port: number, profile: string
         : [
               `--user-data-dir=${profile}`,
               `--proxy-server=${proxy}`,
+              // `<-loopback` cancels Chromium's implicit loopback bypass, so local
+              // dev servers are proxied (and can be paused) like any other host.
+              '--proxy-bypass-list=<-loopback>',
               '--no-first-run',
               '--no-default-browser-check',
               'about:blank'
@@ -103,7 +106,12 @@ export function firefoxPreferences(port: number): string {
         `user_pref("network.proxy.http_port", ${port});`,
         'user_pref("network.proxy.ssl", "127.0.0.1");',
         `user_pref("network.proxy.ssl_port", ${port});`,
-        'user_pref("network.proxy.no_proxies_on", "localhost, 127.0.0.1, ::1");',
+        // Firefox bypasses loopback by default, and treats an empty bypass list as
+        // that default, so use a sentinel host that matches nothing and allow
+        // proxying localhost explicitly: local dev servers then reach the proxy
+        // like any other host.
+        'user_pref("network.proxy.no_proxies_on", "tapline.invalid");',
+        'user_pref("network.proxy.allow_hijacking_localhost", true);',
         // Windows/macOS read user-installed roots from the OS store with this pref.
         'user_pref("security.enterprise_roots.enabled", true);',
         ''
