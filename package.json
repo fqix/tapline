@@ -276,6 +276,12 @@
                 "icon": "$(run-all)"
             },
             {
+                "command": "tapline.sendToSessions",
+                "title": "%command.sendToSessions%",
+                "category": "Tapline",
+                "icon": "$(organization)"
+            },
+            {
                 "command": "tapline.bypass403",
                 "title": "%command.bypass403%",
                 "category": "Tapline",
@@ -705,6 +711,10 @@
                     "when": "false"
                 },
                 {
+                    "command": "tapline.sendToSessions",
+                    "when": "false"
+                },
+                {
                     "command": "tapline.sendContext",
                     "when": "false"
                 },
@@ -767,6 +777,11 @@
                     "command": "tapline.sendContext",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "2_act@7"
+                },
+                {
+                    "command": "tapline.sendToSessions",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@8"
                 },
                 {
                     "command": "tapline.openText",

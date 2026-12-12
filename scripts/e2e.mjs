@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Build the end-to-end tests and their scratch workspace, then run them in VS Code:
-// `node scripts/e2e.mjs [--build-only]`. Requires `npm run build` and the core for
-// this platform (`npm run core:build`) and Go 1.25+ for the HTTP/3 probe.
+// `node scripts/e2e.mjs [--build-only]`. Requires the core for this platform
+// (`npm run core:build`) and Go 1.25+ for the HTTP/3 probe; the extension bundle
+// itself is built here, so a stale dist/ cannot silently abort the test host.
 // Public SOCKS5 tests also require curl and network access to https://example.com.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
@@ -15,6 +16,9 @@ const tests = readdirSync(join(ROOT, 'src', 'e2e')).filter((f) => f.endsWith('.t
 
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
+// Same bundle `npm run build` produces; without it the test host runs whatever dist/
+// happens to hold and can exit before mocha reports anything.
+execFileSync(process.execPath, [join(ROOT, 'esbuild.mjs')], { cwd: ROOT, stdio: 'inherit' })
 // Build before launching VS Code so compilation is outside the test timeout.
 // Fail explicitly if Go or its dependencies are missing; never silently skip H3.
 execFileSync(

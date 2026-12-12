@@ -459,6 +459,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         await pick?.run()
     })
     command('tapline.open', (node?: TrafficNode) => {
+        if (node?.kind === 'sessionEntry') {
+            if (client!.transactions.has(node.transactionId)) panel.focus(node.transactionId)
+            return
+        }
         const t = one(node)
         if (t) panel.focus(t.id)
     })
@@ -611,6 +615,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
+    })
+    command('tapline.sendToSessions', async (node?: TrafficNode | { ids?: string[] }) => {
+        const ids =
+            node && 'ids' in node && Array.isArray(node.ids) && node.ids.length
+                ? node.ids
+                : view.selected(node as TrafficNode).map((t) => t.id)
+        let last
+        for (const id of ids) {
+            const t = client!.transactions.get(id)
+            if (t) last = await client!.sendToSessions(t)
+        }
+        if (last)
+            await view.view.reveal?.(
+                { kind: 'sessionEntry', ...last },
+                { expand: true, focus: false }
+            )
     })
     command('tapline.sendToFuzzer', (node?: TrafficNode) => {
         const t = one(node)

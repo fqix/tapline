@@ -18,8 +18,10 @@ import {
     type Headers,
     type Rule,
     type Session,
+    type SessionEntry,
     type Settings,
     type Transaction,
+    nextSessionEntry,
     sessionForHost
 } from '../shared/model'
 
@@ -87,6 +89,9 @@ export class AgentClient implements vscode.Disposable {
     /** transaction id → session id, persisted across reloads. */
     private sessionAssignments = new Map<string, string>()
     private readonly sessionAssignmentsKey = 'tapline.sessionAssignments'
+    /** Requests sent to Sessions (`Sessions → host → #n`), persisted across reloads. */
+    private sessionEntriesCache: SessionEntry[] = []
+    private readonly sessionEntriesKey = 'tapline.sessionEntries'
 
     constructor(private context: vscode.ExtensionContext) {
         this.output = vscode.window.createOutputChannel('Tapline', { log: true })
@@ -96,6 +101,8 @@ export class AgentClient implements vscode.Disposable {
         if (stored)
             for (const [id, session] of Object.entries(stored))
                 this.sessionAssignments.set(id, session)
+        this.sessionEntriesCache =
+            this.context.globalState.get<SessionEntry[]>(this.sessionEntriesKey) ?? []
         context.subscriptions.push(
             preferences.onDidChange((change) => {
                 if (change.affectsConfiguration('tapline') && this.socket)
@@ -189,6 +196,20 @@ export class AgentClient implements vscode.Disposable {
     async setSessions(sessions: Session[]) {
         await preferences.update('sessions', sessions)
         this.sessionsCache = sessions
+    }
+
+    /** Requests sent to Sessions from the request table, in send order. */
+    sessionEntries(): SessionEntry[] {
+        return [...this.sessionEntriesCache]
+    }
+
+    /** Save `t` in Sessions as the next `#n` for its host, keeping a reference to it. */
+    async sendToSessions(t: Transaction): Promise<SessionEntry> {
+        const entry = nextSessionEntry(this.sessionEntriesCache, t)
+        this.sessionEntriesCache = [...this.sessionEntriesCache, entry]
+        await this.context.globalState.update(this.sessionEntriesKey, this.sessionEntriesCache)
+        this.events.fire({ type: 'state', state: this.state })
+        return entry
     }
 
     /** The session explicitly assigned to a transaction, else the host-matched session. */

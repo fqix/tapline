@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../../shared/model'
+import { nextSessionEntry } from '../../shared/model'
 import type { TrustStatus } from '../../extension/environment/systemTrust'
 
 const preferenceState = vi.hoisted(() => ({
@@ -171,6 +172,60 @@ describe('TrafficView structure mode', () => {
                 .map((t) => t.id)
                 .sort()
         ).toEqual(['t1', 't2', 't3', 't5'])
+        view.dispose()
+    })
+
+    it('shows requests sent to Sessions as Sessions → host → #n pointing at the original', () => {
+        const entries = [nextSessionEntry([], items[0])]
+        entries.push(nextSessionEntry(entries, items[1]))
+        entries.push(nextSessionEntry(entries, items[3]))
+        // Numbering is incremental per host, and each entry references its transaction.
+        expect(entries).toEqual([
+            { id: 'api.example.com#1', host: 'api.example.com', label: '#1', transactionId: 't1' },
+            { id: 'api.example.com#2', host: 'api.example.com', label: '#2', transactionId: 't2' },
+            {
+                id: 'static.example.com#1',
+                host: 'static.example.com',
+                label: '#1',
+                transactionId: 't4'
+            }
+        ])
+        const view = new TrafficView({ ...client(items), sessionEntries: () => entries } as any)
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).label).toBe('Sessions')
+        const hosts = view.getChildren({ kind: 'sessionsDivider' })
+        expect(hosts).toEqual([
+            { kind: 'sessionHost', host: 'api.example.com' },
+            { kind: 'sessionHost', host: 'static.example.com' }
+        ])
+        expect(view.getTreeItem(hosts[0]).label).toBe('api.example.com')
+        expect(view.getParent(hosts[0])).toEqual({ kind: 'sessionsDivider' })
+        const leaves = view.getChildren(hosts[0])
+        expect(leaves).toEqual([
+            {
+                kind: 'sessionEntry',
+                id: 'api.example.com#1',
+                host: 'api.example.com',
+                label: '#1',
+                transactionId: 't1'
+            },
+            {
+                kind: 'sessionEntry',
+                id: 'api.example.com#2',
+                host: 'api.example.com',
+                label: '#2',
+                transactionId: 't2'
+            }
+        ])
+        const leaf = view.getTreeItem(leaves[0])
+        expect(leaf.label).toBe('#1')
+        expect((leaf.command as any).command).toBe('tapline.open')
+        expect((leaf.command as any).arguments).toEqual([leaves[0]])
+        expect(view.getParent(leaves[0])).toEqual({
+            kind: 'sessionHost',
+            host: 'api.example.com'
+        })
+        expect(view.selected(leaves[0]).map((t) => t.id)).toEqual(['t1'])
+        expect(view.getChildren(leaves[0])).toEqual([])
         view.dispose()
     })
 

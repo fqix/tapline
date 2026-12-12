@@ -25,8 +25,6 @@ import {
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
 import { composeRequest } from './components/Composer'
-import { hasSessionCredentials, sessionFromTransaction } from './lib/derivedSession'
-import type { Transaction } from '../shared/model'
 import type { ComposeDraft, Layout } from './types/messages'
 
 export function App() {
@@ -52,7 +50,6 @@ export function App() {
         editFuzzList,
         fuzzStatus,
         sessions,
-        setSessions,
         matrixResults,
         runMatrix,
         noise,
@@ -143,45 +140,12 @@ export function App() {
             return kept.length === s.length ? s : kept
         })
     }, [rows, selected])
-    // A plain click on a table row derives a host-based session from that request (upsert by host).
-    const pendingDerive = useRef<string | undefined>(undefined)
-    const sessionsRef = useRef(sessions)
-    sessionsRef.current = sessions
-    const deriveSession = useCallback(
-        (t: Transaction) => {
-            const derived = sessionFromTransaction(t)
-            const host = t.host.toLowerCase()
-            const existing = sessionsRef.current.find(
-                (s) => s.id === derived.id || s.host?.toLowerCase() === host
-            )
-            // Keep previously captured credentials for this host when clicking an unauthenticated request.
-            if (existing && !hasSessionCredentials(derived) && hasSessionCredentials(existing))
-                return
-            setSessions([
-                ...sessionsRef.current.filter(
-                    (s) => s.id !== derived.id && s.host?.toLowerCase() !== host
-                ),
-                derived
-            ])
-        },
-        [setSessions]
-    )
-    useEffect(() => {
-        if (detail && pendingDerive.current === detail.id) {
-            pendingDerive.current = undefined
-            deriveSession(detail)
-        }
-    }, [detail, deriveSession])
     const onSelect = useCallback(
         (id: string | undefined, options?: SelectOptions) => {
             if (!id) {
                 setSelection([])
                 select(undefined)
                 return
-            }
-            if (options?.derive) {
-                if (detail?.id === id) deriveSession(detail)
-                else pendingDerive.current = id
             }
             // Statistics give way to the inspector on a click; the editors stay put.
             if (pane === 'stats') setPane('inspector')
@@ -208,7 +172,7 @@ export function App() {
             setSelection([id])
             select(id)
         },
-        [select, visible, pane, setPane, detail, deriveSession]
+        [select, visible, pane, setPane]
     )
     const focusRow = useCallback(
         (id: string) => {

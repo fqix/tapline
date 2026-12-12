@@ -208,6 +208,25 @@ export interface Session {
     host?: string
 }
 
+/** A captured request sent to the Sessions tree with "Send to Sessions". */
+export interface SessionEntry {
+    id: string
+    host: string
+    /** Per-host incremental nick: `#1`, `#2`, ... */
+    label: string
+    /** Reference to the original captured transaction this entry points back to. */
+    transactionId: string
+}
+
+/** The next per-host `#n` entry for a transaction sent to Sessions. */
+export function nextSessionEntry(
+    entries: readonly SessionEntry[],
+    t: Pick<Transaction, 'id' | 'host'>
+): SessionEntry {
+    const label = `#${entries.filter((e) => e.host === t.host).length + 1}`
+    return { id: `${t.host}${label}`, host: t.host, label, transactionId: t.id }
+}
+
 // ---- rules ---------------------------------------------------------------
 
 export type RulePhase = 'request' | 'response'

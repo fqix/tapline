@@ -16,6 +16,8 @@ export type TrafficNode =
     | { kind: 'sessionsDivider' }
     | { kind: 'host'; host: string; session?: string }
     | { kind: 'session'; id: string }
+    | { kind: 'sessionHost'; host: string }
+    | { kind: 'sessionEntry'; id: string; host: string; label: string; transactionId: string }
     | { kind: 'folder'; host: string; prefix: string; session?: string }
     | { kind: 'transaction'; id: string; session?: string }
 
@@ -97,6 +99,11 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         )
     }
 
+    /** Requests sent to Sessions (`Sessions → host → #n`), in send order. */
+    private sessionEntries() {
+        return this.client.sessionEntries?.() ?? []
+    }
+
     getChildren(node?: TrafficNode): TrafficNode[] {
         if (!node) {
             return [
@@ -164,10 +171,19 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             return [...new Set(this.ordered().map((t) => t.host))]
                 .sort()
                 .map((host) => ({ kind: 'host' as const, host }))
-        if (node.kind === 'sessionsDivider')
-            return (this.client.sessions?.() ?? [])
-                .filter((s) => s.enabled)
-                .map((s) => ({ kind: 'session' as const, id: s.id }))
+        if (node.kind === 'sessionsDivider') {
+            const hosts = [...new Set(this.sessionEntries().map((e) => e.host))].sort()
+            return [
+                ...hosts.map((host) => ({ kind: 'sessionHost' as const, host })),
+                ...(this.client.sessions?.() ?? [])
+                    .filter((s) => s.enabled)
+                    .map((s) => ({ kind: 'session' as const, id: s.id }))
+            ]
+        }
+        if (node.kind === 'sessionHost')
+            return this.sessionEntries()
+                .filter((e) => e.host === node.host)
+                .map((e) => ({ kind: 'sessionEntry' as const, ...e }))
         if (node.kind === 'session') {
             const hosts = [...new Set(this.forSession(node.id).map((t) => t.host))]
             return hosts.sort().map((host) => ({ kind: 'host' as const, host, session: node.id }))
@@ -175,7 +191,8 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         if (
             node.kind === 'mainAction' ||
             node.kind === 'targetToken' ||
-            node.kind === 'transaction'
+            node.kind === 'transaction' ||
+            node.kind === 'sessionEntry'
         )
             return []
         const prefix = node.kind === 'host' ? [] : node.prefix.split('/').filter(Boolean)
@@ -297,6 +314,34 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             }
             return item
         }
+        if (node.kind === 'sessionHost') {
+            const entries = this.sessionEntries().filter((e) => e.host === node.host)
+            const item = new vscode.TreeItem(node.host, vscode.TreeItemCollapsibleState.Expanded)
+            item.id = `session-host:${node.host}`
+            item.description = String(entries.length)
+            item.iconPath = new vscode.ThemeIcon('globe')
+            item.contextValue = 'session-host'
+            return item
+        }
+        if (node.kind === 'sessionEntry') {
+            const t = this.client.transactions.get(node.transactionId)
+            const item = new vscode.TreeItem(node.label)
+            item.id = `session-entry:${node.id}`
+            item.description = t ? `${t.method} · ${statusLabel(t)}` : undefined
+            item.tooltip = t
+                ? new vscode.MarkdownString(
+                      `**${t.method}** ${t.url}\n\n` +
+                          `${t.status ?? ''} ${t.statusMessage ?? ''} · ${t.scheme}\n\n` +
+                          `${t.client} · ${new Date(t.timestamp).toLocaleTimeString()}`,
+                      true
+                  )
+                : node.label
+            item.iconPath = t ? icon(t) : new vscode.ThemeIcon('bookmark')
+            item.contextValue = 'session-entry'
+            // The stored reference sends the click back to the original request.
+            item.command = { command: 'tapline.open', title: 'Open', arguments: [node] }
+            return item
+        }
         if (node.kind === 'host') {
             const items = this.forHost(node.host)
             const item = new vscode.TreeItem(node.host, vscode.TreeItemCollapsibleState.Collapsed)
@@ -364,6 +409,8 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             return node.session ? { kind: 'session', id: node.session } : { kind: 'hostDivider' }
         if (node.kind === 'sessionsDivider') return undefined
         if (node.kind === 'session') return { kind: 'sessionsDivider' }
+        if (node.kind === 'sessionHost') return { kind: 'sessionsDivider' }
+        if (node.kind === 'sessionEntry') return { kind: 'sessionHost', host: node.host }
         if (node.kind === 'folder') {
             const parts = node.prefix.split('/')
             const session = node.session ? { session: node.session } : {}
@@ -393,6 +440,10 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         const ids = new Set<string>()
         for (const n of nodes.values()) {
             if (n.kind === 'transaction') ids.add(n.id)
+            else if (n.kind === 'sessionEntry') ids.add(n.transactionId)
+            else if (n.kind === 'sessionHost')
+                for (const e of this.sessionEntries().filter((e) => e.host === n.host))
+                    ids.add(e.transactionId)
             else if (n.kind === 'host') for (const t of this.forHost(n.host)) ids.add(t.id)
             else if (n.kind === 'session') for (const t of this.forSession(n.id)) ids.add(t.id)
             else if (n.kind === 'folder') {
