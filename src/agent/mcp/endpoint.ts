@@ -47,7 +47,11 @@ export class McpEndpoint {
         const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
         const host = req.headers.host ?? ''
         const origin = req.headers.origin
-        if (!loopback.test(host) || (origin !== undefined && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(origin))) {
+        if (
+            !loopback.test(host) ||
+            (origin !== undefined &&
+                !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(origin))
+        ) {
             res.writeHead(403, { 'content-type': 'text/plain' }).end('Forbidden host')
             return
         }
