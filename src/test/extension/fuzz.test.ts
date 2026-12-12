@@ -34,6 +34,20 @@ it('reads one payload per non-empty line', async () => {
     }
 })
 
+it('replaces the OOB token in wordlist payloads', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [{ path: 'oob.txt', lines: 1, words: ['http://{{OUT-OF-BAND}}/probe'] }],
+        targets: [{ kind: 'body' }],
+        request,
+        oobUrl: 'abc.example',
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent[0].body).toBe('http://abc.example/probe')
+})
+
 it('sends each payload at each insertion point and reports progress', async () => {
     const sent: ComposeRequest[] = []
     const reports: FuzzReport[] = []

@@ -114,6 +114,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [target, setTarget] = useState<CaptureTarget>()
     const [proxy, setProxy] = useState<Extract<HostMessage, { type: 'settings' }>['vscodeProxy']>()
     const [mcp, setMcp] = useState<Extract<HostMessage, { type: 'settings' }>['mcp']>()
+    const [oob, setOob] = useState<Extract<HostMessage, { type: 'settings' }>['oob']>()
     const [drafts, setDrafts] = useState<Record<string, string>>({})
     const [status, setStatus] = useState('')
     const [pending, setPending] = useState(false)
@@ -153,6 +154,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             if (message.target) setTarget(message.target)
             if (message.vscodeProxy) setProxy(message.vscodeProxy)
             if (message.mcp) setMcp(message.mcp)
+            if (message.oob) setOob(message.oob)
             if (message.saved || message.error) {
                 setPending(false)
                 setStatus(message.error || (zh ? '已保存' : 'Saved'))
@@ -249,6 +251,45 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     <p className="settings-save-status" role="status" aria-live="polite">
                         {status}
                     </p>
+                    {category === 'oob' && (
+                        <div className="settings-mcp">
+                            <p className="settings-description">
+                                {oob?.running && oob.url
+                                    ? `${zh ? 'OOB 端点' : 'OOB endpoint'}: ${oob.url}`
+                                    : zh
+                                      ? 'OOB 未运行。启用后点启动。'
+                                      : 'OOB is not running. Enable it, then start.'}
+                            </p>
+                            <button
+                                type="button"
+                                className="button secondary"
+                                disabled={pending}
+                                onClick={() =>
+                                    vscode.postMessage({
+                                        type: oob?.running ? 'oobStop' : 'oobStart'
+                                    })
+                                }
+                            >
+                                {oob?.running ? (zh ? '停止' : 'Stop') : zh ? '启动' : 'Start'}
+                            </button>
+                            {oob?.running && oob.url && (
+                                <button
+                                    type="button"
+                                    className="button secondary"
+                                    onClick={() =>
+                                        vscode.postMessage({ type: 'copy', text: oob.url! })
+                                    }
+                                >
+                                    {zh ? '复制 URL' : 'Copy URL'}
+                                </button>
+                            )}
+                            <p className="settings-description muted">
+                                {zh
+                                    ? '模糊测试词表中的 {{OUT-OF-BAND}} 会替换为该端点。'
+                                    : 'In fuzz wordlists, {{OUT-OF-BAND}} is replaced with this endpoint.'}
+                            </p>
+                        </div>
+                    )}
                     {category === 'mcp' && (
                         <div className="settings-mcp">
                             <p className="settings-description">

@@ -226,11 +226,32 @@ export class AgentClient implements vscode.Disposable {
     /** Merge the owning session's headers into a request being composed/replayed. */
     mergeSessionHeaders(request: ComposeRequest): ComposeRequest {
         const transaction = this.transactions.get(request.replayOf ?? '')
-        const session = transaction ? this.sessionFor(transaction) : undefined
-        if (!session || !session.headers || !Object.keys(session.headers).length) return request
+        let session = transaction ? this.sessionFor(transaction) : undefined
+        let url = request.url
+        if (!session) {
+            try {
+                session = sessionForHost(this.sessions(), new URL(url).hostname)
+            } catch {
+                return request
+            }
+        }
+        if (!session) return request
+        const queryParams = session.credentials?.queryParams ?? {}
+        if (Object.keys(queryParams).length) {
+            try {
+                const parsed = new URL(url)
+                for (const [name, value] of Object.entries(queryParams))
+                    parsed.searchParams.set(name, value)
+                url = parsed.toString()
+            } catch {
+                // Keep the original URL; headers below still apply.
+            }
+        }
+        if (!session.headers || !Object.keys(session.headers).length)
+            return url === request.url ? request : { ...request, url }
         const headers: Headers = { ...request.headers }
         for (const [name, value] of Object.entries(session.headers)) headers[name] = value
-        return { ...request, headers }
+        return { ...request, url, headers }
     }
 
     /** Merge a specific session's headers into a request and send it through the proxy.

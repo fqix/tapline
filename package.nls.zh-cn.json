@@ -37,6 +37,8 @@
     "command.unsetAllTargets": "取消全部目标",
     "command.clearCapturedHosts": "全部清除",
     "command.clearCapturedHost": "清除此主机",
+    "command.clearCapturedSessions": "全部清除",
+    "command.clearCapturedSession": "清除此会话",
     "command.openText": "以文本方式打开",
     "command.openSequence": "打开流量面板",
     "config.terminal.profiles": "除代理变量（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）外，每个新终端还要注入哪几组环境变量。每个名称代表某类运行时用来信任 Tapline CA 的一组变量，实际注入的变量见下方列表。建议保持通用，需要特定运行时时用\"新建抓包终端\"。",

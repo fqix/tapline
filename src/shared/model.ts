@@ -176,6 +176,16 @@ export interface RequestContext {
 /** A named set of headers applied to matching captured (and replayed) requests. */
 export type SessionPrivilege = 'high' | 'low' | 'none'
 
+/** Credentials captured from one request, reused via the session's applied `headers`. */
+export interface SessionCredentials {
+    /** Auth headers (Authorization, X-Api-Key, ...), excluding Cookie. */
+    headers: Headers
+    /** Parsed `Cookie` request header, by cookie name. */
+    cookies: Record<string, string>
+    /** Auth-looking query parameters (token, access_token, ...), by name. */
+    queryParams: Record<string, string>
+}
+
 export interface Session {
     id: string
     name: string
@@ -186,6 +196,16 @@ export interface Session {
     enabled: boolean
     /** Privilege level for authorization testing matrix: high, low, or none (unauthenticated). */
     privilege?: SessionPrivilege
+    /** Set for sessions derived from a captured request instead of typed by hand. */
+    credentials?: SessionCredentials
+    /** Transaction this session was derived from. */
+    requestOriginalId?: string
+    /** Timestamp of the originating request. */
+    timestamp?: number
+    /** Method of the originating request. */
+    method?: string
+    /** Host of the originating request. */
+    host?: string
 }
 
 // ---- rules ---------------------------------------------------------------

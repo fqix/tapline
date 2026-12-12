@@ -37,6 +37,8 @@
     "command.unsetAllTargets": "Unset all",
     "command.clearCapturedHosts": "Clear all",
     "command.clearCapturedHost": "Clear this host",
+    "command.clearCapturedSessions": "Clear all",
+    "command.clearCapturedSession": "Clear this session",
     "command.openText": "Open as Text",
     "command.openSequence": "Open Traffic Panel",
     "config.terminal.profiles": "Which sets of environment variables every new terminal gets besides the proxy variables (HTTP_PROXY, HTTPS_PROXY, NO_PROXY). Each name stands for the variables a runtime reads to trust the Tapline CA; the resolved variables are listed below. Keep this generic and use \"New Captured Terminal\" for a runtime-specific terminal.",

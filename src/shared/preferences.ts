@@ -154,6 +154,22 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: ['**/*.proto'],
         description: '%config.grpc.protoFiles%'
     },
+    'oob.enabled': {
+        type: 'boolean',
+        default: false,
+        description:
+            'Allow an out-of-band (interactsh) endpoint for blind SSRF, XXE and similar tests.'
+    },
+    'oob.autoStart': {
+        type: 'boolean',
+        default: false,
+        description: 'Register the OOB endpoint when VS Code opens.'
+    },
+    'oob.server': {
+        type: 'string',
+        default: 'https://interactsh.com',
+        description: 'Interactsh server used for OOB registrations and polling.'
+    },
     targets: {
         type: 'array',
         items: {
@@ -510,6 +526,18 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'grpc.protoFiles': {
         en: 'Glob patterns (relative to the workspace) or absolute paths of .proto files used to decode gRPC messages with field names. Without a matching schema, messages are decoded by field number.',
         zh: '用于解码 gRPC 消息的 .proto 文件：相对工作区的 glob 或绝对路径。没有匹配的 schema 时按字段编号解码。'
+    },
+    'oob.enabled': {
+        en: 'Enable the out-of-band endpoint (interactsh) for blind SSRF, XXE and similar callbacks. Start it here or let "Start on startup" do it. Fuzz payloads replace {{OUT-OF-BAND}} with this endpoint.',
+        zh: '启用带外端点（interactsh），用于盲 SSRF、XXE 等回调检测。可在此启动，或由“启动时自动开始”完成。模糊测试载荷中的 {{OUT-OF-BAND}} 会替换成该端点。'
+    },
+    'oob.autoStart': {
+        en: 'Register the OOB endpoint when VS Code opens. Only used when OOB is enabled.',
+        zh: 'VS Code 启动时自动注册 OOB 端点。仅在启用 OOB 时生效。'
+    },
+    'oob.server': {
+        en: 'Interactsh server used to register and poll the endpoint.',
+        zh: '用于注册和轮询端点的 interactsh 服务器。'
     },
     targets: {
         en: 'Hosts and extensions marked as targets in the traffic tree.',

@@ -303,12 +303,6 @@ export function Toolbar({
                 onClick={() => onPane('rules')}
             />
             <IconButton
-                icon="account"
-                title={t('sessions')}
-                active={pane === 'sessions'}
-                onClick={() => onPane('sessions')}
-            />
-            <IconButton
                 icon="graph"
                 title={t('stats')}
                 active={pane === 'stats'}

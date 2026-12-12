@@ -111,6 +111,92 @@ describe('TrafficView structure mode', () => {
         ).toBe('users')
     })
 
+    it('shows derived sessions collapsed, with their hosts as children', () => {
+        const derived = {
+            id: 'derived-t1',
+            name: 'api.example.com/v1/users',
+            hostPatterns: ['api.example.com'],
+            headers: { Authorization: 'Bearer secret', Cookie: 'sid=1' },
+            enabled: true,
+            credentials: {
+                headers: { Authorization: 'Bearer secret' },
+                cookies: { sid: '1' },
+                queryParams: { access_token: 'tok' }
+            },
+            requestOriginalId: 't1',
+            timestamp: 0,
+            method: 'GET',
+            host: 'api.example.com'
+        }
+        const view = new TrafficView({ ...client(items), sessions: () => [derived] } as any)
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).collapsibleState).toBe(1)
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([
+            { kind: 'session', id: 'derived-t1' }
+        ])
+        const item = view.getTreeItem({ kind: 'session', id: 'derived-t1' })
+        expect(item.label).toBe('api.example.com/v1/users')
+        expect(item.description).toContain('GET')
+        expect((item.tooltip as any).value).toContain('Authorization')
+        expect((item.tooltip as any).value).not.toContain('secret')
+        // Host-based, not URL-based: the host, not the originating request t1 alone.
+        expect(view.getChildren({ kind: 'session', id: 'derived-t1' })).toEqual([
+            { kind: 'host', host: 'api.example.com' }
+        ])
+        expect(
+            view
+                .forSession('derived-t1')
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(['t1', 't2', 't3', 't5'])
+        view.dispose()
+    })
+
+    it('resolves sessions by host patterns for clearing, not by originating request', () => {
+        const sessions = [
+            {
+                id: 'wild',
+                name: 'wild',
+                hostPatterns: ['*.example.com', '!static.example.com'],
+                headers: {},
+                enabled: true,
+                requestOriginalId: 't4'
+            },
+            {
+                id: 'off',
+                name: 'off',
+                hostPatterns: ['api.example.com'],
+                headers: {},
+                enabled: false
+            }
+        ]
+        const view = new TrafficView({ ...client(items), sessions: () => sessions } as any)
+        const cleared = ['t1', 't2', 't3', 't5']
+        expect(
+            view
+                .forSession('wild')
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(cleared)
+        expect(view.getChildren({ kind: 'session', id: 'wild' })).toEqual([
+            { kind: 'host', host: 'api.example.com' }
+        ])
+        // Clear all: every enabled session (the disabled one adds nothing, static is excluded).
+        expect(
+            view
+                .forSessions()
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(cleared)
+        expect(
+            view
+                .selected({ kind: 'session', id: 'wild' })
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(cleared)
+        expect(view.forSession('missing')).toEqual([])
+        view.dispose()
+    })
+
     it('marks hosts covered by a target with a distinct icon', () => {
         preferenceState.targets = ['example.com']
         const view = new TrafficView(client(items))

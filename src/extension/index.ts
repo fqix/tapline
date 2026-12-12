@@ -1,5 +1,6 @@
 import { SettingsPanel, synchronizeVSCodeProxy, updateVSCodeProxy } from './panels/settingsPanel'
 import { preferences } from './preferences'
+import { oob } from './oob'
 import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -84,7 +85,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
                 location: vscode.ProgressLocation.Notification,
                 title: vscode.l10n.t('Sending {0} {1}', request.method, request.url)
             },
-            () => client!.compose(request)
+            () => client!.compose(client!.mergeSessionHeaders(request))
         )
     /** Hosts whose every captured request is in `ids`; they vanish when those are deleted. */
     const clearedHosts = (ids: string[]) => {
@@ -274,6 +275,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         protos,
         panel,
         settingsPanel,
+        { dispose: () => oob.stop() },
         status
     )
 
@@ -520,6 +522,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         if (t) await vscode.env.clipboard.writeText(t.url)
     })
     command('tapline.replay', async (node?: TrafficNode) => {
+        if (node?.kind === 'session') {
+            const session = client!.sessions().find((s) => s.id === node.id)
+            const origin = session?.requestOriginalId
+                ? client!.transactions.get(session.requestOriginalId)
+                : undefined
+            if (
+                session &&
+                origin &&
+                origin.scheme !== 'connect' &&
+                !origin.frames.length &&
+                origin.status !== 101 &&
+                !origin.requestBinary
+            ) {
+                const sent = await client!.composeWithSession(session, {
+                    url: origin.url,
+                    method: origin.method,
+                    headers: origin.requestHeaders,
+                    body: origin.requestBody,
+                    replayOf: origin.id
+                })
+                panel.focus(sent.id)
+                return
+            }
+        }
         const t = one(node)
         if (t) panel.focus((await replay(t)).id)
     })
@@ -566,6 +592,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.clearCapturedHost', async (node?: TrafficNode) => {
         if (node?.kind !== 'host') return
         await actions.delete(view.forHost(node.host).map((t) => t.id))
+    })
+    command('tapline.clearCapturedSessions', async () => {
+        await actions.delete(view.forSessions().map((t) => t.id))
+    })
+    command('tapline.clearCapturedSession', async (node?: TrafficNode) => {
+        if (node?.kind !== 'session') return
+        await actions.delete(view.forSession(node.id).map((t) => t.id))
     })
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
@@ -650,6 +683,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         .then(() => certificate.check().catch((error) => client!.output.warn(String(error))))
         .then(() =>
             preferences.get<boolean>('autoStart', false) ? startCapture(false) : undefined
+        )
+        .then(() =>
+            preferences.get<boolean>('oob.enabled', false) &&
+            preferences.get<boolean>('oob.autoStart', false)
+                ? oob.start().catch((error) => client!.output.warn(String(error)))
+                : undefined
         )
         .catch((error) => client!.output.error(String(error)))
     return { client, setVSCodeProxy: (enabled) => updateVSCodeProxy(client!, enabled) }

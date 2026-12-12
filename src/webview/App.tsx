@@ -6,7 +6,6 @@ import { Inspector } from './components/Inspector'
 import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
 import { SequenceTable, type SelectOptions } from './components/SequenceTable'
-import { Sessions } from './components/Sessions'
 import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
@@ -26,6 +25,8 @@ import {
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
 import { composeRequest } from './components/Composer'
+import { sessionFromTransaction } from './lib/derivedSession'
+import type { Transaction } from '../shared/model'
 import type { ComposeDraft, Layout } from './types/messages'
 
 export function App() {
@@ -57,14 +58,9 @@ export function App() {
         noise,
         curlImport,
         setCurlImport,
-        oobEndpoints,
-        oobMainId,
-        oobInteractions,
-        oobPolling,
-        oobCreate,
-        oobDelete,
-        oobSetMain,
-        oobPoll
+        oob,
+        oobStart,
+        oobStop
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -147,12 +143,35 @@ export function App() {
             return kept.length === s.length ? s : kept
         })
     }, [rows, selected])
+    // A plain click on a table row derives a session from that request (upsert by origin).
+    const pendingDerive = useRef<string | undefined>(undefined)
+    const sessionsRef = useRef(sessions)
+    sessionsRef.current = sessions
+    const deriveSession = useCallback(
+        (t: Transaction) => {
+            setSessions([
+                ...sessionsRef.current.filter((s) => s.requestOriginalId !== t.id),
+                sessionFromTransaction(t)
+            ])
+        },
+        [setSessions]
+    )
+    useEffect(() => {
+        if (detail && pendingDerive.current === detail.id) {
+            pendingDerive.current = undefined
+            deriveSession(detail)
+        }
+    }, [detail, deriveSession])
     const onSelect = useCallback(
         (id: string | undefined, options?: SelectOptions) => {
             if (!id) {
                 setSelection([])
                 select(undefined)
                 return
+            }
+            if (options?.derive) {
+                if (detail?.id === id) deriveSession(detail)
+                else pendingDerive.current = id
             }
             // Statistics give way to the inspector on a click; the editors stay put.
             if (pane === 'stats') setPane('inspector')
@@ -179,7 +198,7 @@ export function App() {
             setSelection([id])
             select(id)
         },
-        [select, visible, pane, setPane]
+        [select, visible, pane, setPane, detail, deriveSession]
     )
     const focusRow = useCallback(
         (id: string) => {
@@ -226,33 +245,30 @@ export function App() {
                 onFuzzText={editFuzzList}
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
+                below={
+                    <>
+                        {draft && (
+                            <Matrix
+                                request={composeRequest(draft)}
+                                sessions={sessions}
+                                matrixResults={matrixResults}
+                                runMatrix={runMatrix}
+                                onClose={closePane}
+                            />
+                        )}
+                        <OOB
+                            running={oob.running}
+                            url={oob.url}
+                            interactions={oob.interactions}
+                            onStart={oobStart}
+                            onStop={oobStop}
+                            onClose={closePane}
+                        />
+                    </>
+                }
             />
         ) : pane === 'stats' ? (
             <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
-        ) : pane === 'sessions' ? (
-            <div className="pane-sessions">
-                <Sessions sessions={sessions} onChange={setSessions} onClose={closePane} />
-                <OOB
-                    endpoints={oobEndpoints}
-                    mainId={oobMainId}
-                    interactions={oobInteractions}
-                    polling={oobPolling}
-                    onCreate={oobCreate}
-                    onDelete={oobDelete}
-                    onSetMain={oobSetMain}
-                    onPoll={oobPoll}
-                    onClose={closePane}
-                />
-                {draft && (
-                    <Matrix
-                        request={composeRequest(draft)}
-                        sessions={sessions}
-                        matrixResults={matrixResults}
-                        runMatrix={runMatrix}
-                        onClose={closePane}
-                    />
-                )}
-            </div>
         ) : detail ? (
             <Inspector x={detail} onFocus={focusRow} onCompose={openRequest} onFuzz={openRequest} />
         ) : selected && rows.has(selected) ? (

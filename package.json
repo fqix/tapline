@@ -236,6 +236,16 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.clearCapturedSessions",
+                "title": "%command.clearCapturedSessions%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearCapturedSession",
+                "title": "%command.clearCapturedSession%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -520,8 +530,23 @@
                     "group": "1_clear@1"
                 },
                 {
+                    "command": "tapline.clearCapturedSessions",
+                    "when": "view == tapline.traffic && viewItem == sessions-divider",
+                    "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.clearCapturedSession",
+                    "when": "view == tapline.traffic && viewItem == session",
+                    "group": "1_clear@1"
+                },
+                {
                     "command": "tapline.replay",
                     "when": "view == tapline.traffic && viewItem == transaction",
+                    "group": "inline@1"
+                },
+                {
+                    "command": "tapline.replay",
+                    "when": "view == tapline.traffic && viewItem == session",
                     "group": "inline@1"
                 },
                 {
@@ -641,6 +666,14 @@
                 },
                 {
                     "command": "tapline.clearCapturedHost",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearCapturedSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearCapturedSession",
                     "when": "false"
                 },
                 {

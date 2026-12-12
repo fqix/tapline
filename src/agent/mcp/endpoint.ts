@@ -42,10 +42,18 @@ export class McpEndpoint {
             res.writeHead(404, { 'content-type': 'text/plain' }).end(`Tapline MCP: use ${MCP_PATH}`)
             return
         }
+        // The SDK's DNS-rebinding option is deprecated; validate Host (and Origin, when a
+        // browser sends one) here so a web page cannot drive the tools via 127.0.0.1.
+        const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
+        const host = req.headers.host ?? ''
+        const origin = req.headers.origin
+        if (!loopback.test(host) || (origin !== undefined && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(origin))) {
+            res.writeHead(403, { 'content-type': 'text/plain' }).end('Forbidden host')
+            return
+        }
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
-            enableJsonResponse: true,
-            enableDnsRebindingProtection: false
+            enableJsonResponse: true
         })
         const server = createServer(this.source)
         res.on('close', () => {

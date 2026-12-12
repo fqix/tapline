@@ -76,6 +76,8 @@ export interface SelectOptions {
     toggle?: boolean
     /** Extend the selection from the anchor (Shift-click). */
     range?: boolean
+    /** Plain mouse click on a row: derive a session from it. */
+    derive?: boolean
 }
 
 const RowView = memo(function RowView({
@@ -134,7 +136,13 @@ const RowView = memo(function RowView({
                           ? selectedIds
                           : [row.id]
             })}
-            onClick={(e) => onSelect(row.id, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey })}
+            onClick={(e) =>
+                onSelect(row.id, {
+                    toggle: e.metaKey || e.ctrlKey,
+                    range: e.shiftKey,
+                    derive: !e.metaKey && !e.ctrlKey && !e.shiftKey
+                })
+            }
             onContextMenu={() => {
                 if (!selected) {
                     setTimeout(() => onSelect(row.id), 0)

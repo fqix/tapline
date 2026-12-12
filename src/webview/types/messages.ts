@@ -118,6 +118,8 @@ export type HostMessage =
           values: Record<string, unknown>
           /** Endpoint the agent currently serves, for the MCP section. */
           mcp?: { url?: string }
+          /** OOB endpoint state for the OOB section. */
+          oob?: { running: boolean; url?: string }
           /** What the environment variables resolve to on this machine. */
           target?: CaptureTarget
           vscodeProxy?: {
@@ -176,12 +178,8 @@ export type HostMessage =
       }
     /** One session × method cell per matrix combination. */
     | { type: 'matrixResult'; results: MatrixCell[] }
-    /** OOB endpoints from interactsh. */
-    | { type: 'oobEndpoints'; endpoints: OOBEndpoint[] }
-    /** New OOB interaction received. */
-    | { type: 'oobInteraction'; interaction: OOBInteraction }
-    /** OOB polling started/stopped. */
-    | { type: 'oobPolling'; running: boolean }
+    /** OOB endpoint state and every interaction received so far. */
+    | { type: 'oobState'; oob: OobState }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
@@ -225,14 +223,8 @@ export type PanelMessage =
      * rows the panel has not had an answer for yet.
      */
     | { type: 'search'; query: string; ids?: string[] }
-    /** Create a new OOB endpoint via interactsh. */
-    | { type: 'oobCreate'; server?: string }
-    /** Delete an OOB endpoint. */
-    | { type: 'oobDelete'; id: string }
-    /** Set an OOB endpoint as the main one (used for $FUZZ$ replacement). */
-    | { type: 'oobSetMain'; id: string }
-    /** Start/stop polling for OOB interactions. */
-    | { type: 'oobPoll'; start: boolean }
+    /** Start or stop the OOB endpoint (interactsh). */
+    | { type: 'oobStart' | 'oobStop' }
     /** Set highlight color on multiple transactions. */
     | { type: 'setColor'; ids: string[]; color: HighlightColor }
     /** Clear highlight color on multiple transactions. */
@@ -270,7 +262,7 @@ export interface FuzzStart {
 
 export type Layout = 'stacked' | 'side'
 /** What the second split pane shows besides the inspector. */
-export type Pane = 'inspector' | 'stats' | 'rules' | 'composer' | 'sessions'
+export type Pane = 'inspector' | 'stats' | 'rules' | 'composer'
 
 /** Fuzz wordlists; the base request is the same draft the (Re)Play editor holds. */
 export interface FuzzDraft {
@@ -344,27 +336,16 @@ export interface PanelState {
     inspectorRatio?: number
     requestTab?: string
     responseTab?: string
-    /** OOB endpoints from interactsh. */
-    oobEndpoints?: OOBEndpoint[]
-    /** Main OOB endpoint id (used for $FUZZ$ replacement). */
-    oobMainId?: string
+    /** OOB endpoint state and interactions (interactsh). */
+    oobState?: OobState
 }
 
-/** An OOB endpoint registered with interactsh. */
-export interface OOBEndpoint {
-    id: string
-    /** The interactsh URL (e.g., abc123.interactsh.com). */
-    url: string
-    /** Correlation ID for polling. */
-    correlationId: string
-    /** Secret for polling. */
-    secret: string
-    /** Interactsh server used. */
-    server: string
-    /** Whether this is the main endpoint for $FUZZ$ replacement. */
-    main: boolean
-    /** When the endpoint was created. */
-    createdAt: number
+/** The window's single OOB endpoint and the callbacks it received. */
+export interface OobState {
+    running: boolean
+    /** Hostname payloads get for `{{OUT-OF-BAND}}`; absent while stopped. */
+    url?: string
+    interactions: OOBInteraction[]
 }
 
 /** An OOB interaction (DNS, HTTP, etc.) received on an endpoint. */

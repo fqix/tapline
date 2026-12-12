@@ -12,8 +12,7 @@ import type {
     HostMessage,
     MatrixCell,
     MatrixSpec,
-    OOBEndpoint,
-    OOBInteraction,
+    OobState,
     Pane,
     Row
 } from '../types/messages'
@@ -82,16 +81,8 @@ export function useTraffic() {
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
-    /** OOB endpoints from interactsh. */
-    const [oobEndpoints, setOobEndpoints] = useState<OOBEndpoint[]>(
-        () => state().oobEndpoints ?? []
-    )
-    /** Main OOB endpoint id for $FUZZ$ replacement. */
-    const [oobMainId, setOobMainId] = useState<string | undefined>(() => state().oobMainId)
-    /** OOB interactions received. */
-    const [oobInteractions, setOobInteractions] = useState<OOBInteraction[]>([])
-    /** Whether OOB polling is running. */
-    const [oobPolling, setOobPolling] = useState(false)
+    /** OOB endpoint and callbacks, driven from Settings. */
+    const [oob, setOob] = useState<OobState>({ running: false, interactions: [] })
     const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
     const setFilters = useCallback((next: Filters | ((f: Filters) => Filters)) => {
@@ -143,22 +134,12 @@ export function useTraffic() {
         vscode.postMessage({ type: 'matrix', spec })
     }, [])
 
-    const oobCreate = useCallback((server?: string) => {
-        vscode.postMessage({ type: 'oobCreate', server })
+    const oobStart = useCallback(() => {
+        vscode.postMessage({ type: 'oobStart' })
     }, [])
 
-    const oobDelete = useCallback((id: string) => {
-        vscode.postMessage({ type: 'oobDelete', id })
-    }, [])
-
-    const oobSetMain = useCallback((id: string) => {
-        vscode.postMessage({ type: 'oobSetMain', id })
-        setOobMainId(id)
-        saveState({ oobMainId: id })
-    }, [])
-
-    const oobPoll = useCallback((start: boolean) => {
-        vscode.postMessage({ type: 'oobPoll', start })
+    const oobStop = useCallback(() => {
+        vscode.postMessage({ type: 'oobStop' })
     }, [])
 
     /** Local edit first, then one save to the host once typing pauses. */
@@ -287,15 +268,8 @@ export function useTraffic() {
                 case 'matrixResult':
                     setMatrixResults(message.results)
                     return
-                case 'oobEndpoints':
-                    setOobEndpoints(message.endpoints)
-                    saveState({ oobEndpoints: message.endpoints })
-                    return
-                case 'oobInteraction':
-                    setOobInteractions((prev) => [...prev, message.interaction].slice(-500))
-                    return
-                case 'oobPolling':
-                    setOobPolling(message.running)
+                case 'oobState':
+                    setOob(message.oob)
                     return
             }
         }
@@ -374,13 +348,8 @@ export function useTraffic() {
         noise,
         curlImport,
         setCurlImport,
-        oobEndpoints,
-        oobMainId,
-        oobInteractions,
-        oobPolling,
-        oobCreate,
-        oobDelete,
-        oobSetMain,
-        oobPoll
+        oob,
+        oobStart,
+        oobStop
     }
 }

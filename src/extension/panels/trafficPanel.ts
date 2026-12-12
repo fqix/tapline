@@ -26,25 +26,11 @@ import {
     type HostMessage,
     type MatrixCell,
     type MatrixSpec,
-    type OOBEndpoint,
-    type OOBInteraction,
     type Pane,
     type PanelMessage
 } from '../../webview/types/messages'
+import { oob } from '../oob'
 import { HighlightColor } from '../../shared/model'
-
-function newEndpointId(): string {
-    return `oob${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-}
-
-/** The subset of an interactsh poll result the panel reads. */
-interface OobInteractionPayload {
-    id?: string
-    protocol?: string
-    raw?: string
-    timestamp?: string
-    http?: { method: string; path: string; headers?: Record<string, string>; body?: string }
-}
 
 /** `within` contains `path`, following symlinks so a link cannot lead out of it. */
 async function contains(within: string, path: string): Promise<boolean> {
@@ -135,12 +121,8 @@ export class TrafficPanel implements vscode.Disposable {
     >()
     private analyzing = false
 
-    /** OOB endpoints and interactions. */
-    private oobEndpoints: OOBEndpoint[] = []
-    private oobMainId?: string
-    private oobInteractions: OOBInteraction[] = []
-    private oobPolling = false
-    private oobPollTimer?: NodeJS.Timeout
+    /** OOB endpoint owned by this window; the settings panel drives it too. */
+    private readonly oobChanges = oob.onDidChange(() => this.postOob())
 
     constructor(
         private context: vscode.ExtensionContext,
@@ -191,7 +173,8 @@ export class TrafficPanel implements vscode.Disposable {
                     change.affectsConfiguration('tapline.targets')
                 )
                     this.analyzeExisting()
-            })
+            }),
+            this.oobChanges
         )
     }
 
@@ -228,6 +211,10 @@ export class TrafficPanel implements vscode.Disposable {
 
     private postRules() {
         this.post({ type: 'rules', rules: this.client.rules() })
+    }
+
+    private postOob() {
+        this.post({ type: 'oobState', oob: oob.state })
     }
 
     private postTargets() {
@@ -316,8 +303,7 @@ export class TrafficPanel implements vscode.Disposable {
             reset: true
         })
         this.postDetail()
-        this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
-        this.post({ type: 'oobPolling', running: this.oobPolling })
+        this.postOob()
     }
 
     private analyzeExisting() {
@@ -701,6 +687,7 @@ export class TrafficPanel implements vscode.Disposable {
                         request: message.start.request,
                         delayMs: message.start.delayMs,
                         calibrate: message.start.calibrate,
+                        oobUrl: oob.url,
                         send: (request) => this.actions.fuzz(request),
                         report: (status) => this.post({ type: 'fuzzStatus', ...status })
                     })
@@ -814,14 +801,11 @@ export class TrafficPanel implements vscode.Disposable {
                     return this.handleSetColor(message.ids, message.color)
                 case 'clearColor':
                     return this.handleClearColor(message.ids)
-                case 'oobCreate':
-                    return this.handleOobCreate(message.server)
-                case 'oobDelete':
-                    return this.handleOobDelete(message.id)
-                case 'oobSetMain':
-                    return this.handleOobSetMain(message.id)
-                case 'oobPoll':
-                    return this.handleOobPoll(message.start)
+                case 'oobStart':
+                    return oob.start()
+                case 'oobStop':
+                    oob.stop()
+                    return
             }
         } catch (error) {
             void vscode.window.showErrorMessage(
@@ -886,129 +870,6 @@ export class TrafficPanel implements vscode.Disposable {
             }
         }
         this.scheduleRows()
-    }
-
-    /** Create a new OOB endpoint via interactsh. */
-    private async handleOobCreate(server?: string): Promise<void> {
-        const baseUrl = (server ?? 'https://interactsh.com').replace(/\/$/, '')
-        try {
-            const res = await fetch(`${baseUrl}/register`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 'secret-key': '', 'public-key': '' })
-            })
-            if (!res.ok) throw new Error(`HTTP ${res.status}`)
-            const data = (await res.json()) as {
-                url?: string
-                correlation_id?: string
-                id?: string
-                secret?: string
-            }
-            const endpoint: OOBEndpoint = {
-                id: newEndpointId(),
-                url: data.url ?? `oob-${Date.now()}.interactsh.com`,
-                correlationId: data.correlation_id ?? data.id ?? '',
-                secret: data.secret ?? '',
-                server: baseUrl,
-                main: this.oobEndpoints.length === 0,
-                createdAt: Date.now()
-            }
-            this.oobEndpoints.push(endpoint)
-            if (endpoint.main) this.oobMainId = endpoint.id
-            this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
-            if (!this.oobPolling) this.startOobPolling()
-        } catch (error) {
-            void vscode.window.showErrorMessage(
-                vscode.l10n.t(
-                    'Failed to create OOB endpoint: {0}',
-                    error instanceof Error ? error.message : String(error)
-                )
-            )
-        }
-    }
-
-    /** Delete an OOB endpoint. */
-    private handleOobDelete(id: string): void {
-        this.oobEndpoints = this.oobEndpoints.filter((e) => e.id !== id)
-        this.oobInteractions = this.oobInteractions.filter((i) => i.endpointId !== id)
-        if (this.oobMainId === id) {
-            this.oobMainId = this.oobEndpoints[0]?.id
-        }
-        this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
-        if (this.oobEndpoints.length === 0 && this.oobPolling) this.stopOobPolling()
-    }
-
-    /** Set an OOB endpoint as the main one. */
-    private handleOobSetMain(id: string): void {
-        this.oobEndpoints = this.oobEndpoints.map((e) => ({ ...e, main: e.id === id }))
-        this.oobMainId = id
-        this.post({ type: 'oobEndpoints', endpoints: this.oobEndpoints })
-    }
-
-    /** Start or stop polling for OOB interactions. */
-    private handleOobPoll(start: boolean): void {
-        if (start) this.startOobPolling()
-        else this.stopOobPolling()
-    }
-
-    /** Start polling all endpoints for interactions. */
-    private startOobPolling(): void {
-        if (this.oobPolling) return
-        this.oobPolling = true
-        this.post({ type: 'oobPolling', running: true })
-        this.pollOobEndpoints()
-        this.oobPollTimer = setInterval(() => this.pollOobEndpoints(), 5000)
-    }
-
-    /** Stop polling for OOB interactions. */
-    private stopOobPolling(): void {
-        if (!this.oobPolling) return
-        this.oobPolling = false
-        if (this.oobPollTimer) clearInterval(this.oobPollTimer)
-        this.oobPollTimer = undefined
-        this.post({ type: 'oobPolling', running: false })
-    }
-
-    /** Poll all endpoints for new interactions. */
-    private async pollOobEndpoints(): Promise<void> {
-        for (const endpoint of this.oobEndpoints) {
-            try {
-                const url = `${endpoint.server}/poll?id=${endpoint.correlationId}&secret=${endpoint.secret}`
-                const res = await fetch(url)
-                if (!res.ok) continue
-                const data = (await res.json()) as {
-                    data?: OobInteractionPayload[]
-                    interactions?: OobInteractionPayload[]
-                }
-                const interactions = data.data ?? data.interactions ?? []
-                for (const interaction of interactions) {
-                    const exists = this.oobInteractions.some((i) => i.id === interaction.id)
-                    if (!exists) {
-                        const oobInteraction: OOBInteraction = {
-                            id: interaction.id ?? `int-${Date.now()}`,
-                            endpointId: endpoint.id,
-                            protocol: interaction.protocol ?? 'unknown',
-                            raw: interaction.raw ?? JSON.stringify(interaction),
-                            http: interaction.http
-                                ? {
-                                      method: interaction.http.method,
-                                      path: interaction.http.path,
-                                      headers: interaction.http.headers ?? {},
-                                      body: interaction.http.body ?? ''
-                                  }
-                                : undefined,
-                            timestamp: interaction.timestamp
-                                ? new Date(interaction.timestamp).getTime()
-                                : Date.now()
-                        }
-                        this.oobInteractions.push(oobInteraction)
-                        this.post({ type: 'oobInteraction', interaction: oobInteraction })
-                    }
-                }
-            } catch {
-                // Ignore polling errors
-            }
-        }
     }
 }
 
@@ -1383,19 +1244,27 @@ function panelStrings(): Record<string, string> {
         pausedCount: vscode.l10n.t('{0} paused'),
         showPaused: vscode.l10n.t('Show paused requests'),
         sessions: vscode.l10n.t('Sessions'),
-        sessionsHint: vscode.l10n.t(
-            'Named header sets (tokens, cookies) applied to matching requests'
+        session: vscode.l10n.t('Session'),
+        privilegeHigh: vscode.l10n.t('High privilege'),
+        privilegeLow: vscode.l10n.t('Low privilege'),
+        privilegeNone: vscode.l10n.t('No session'),
+        highlight: vscode.l10n.t('Highlight'),
+        clearHighlight: vscode.l10n.t('Clear highlight'),
+        show: vscode.l10n.t('Show'),
+        hide: vscode.l10n.t('Hide'),
+        oob: vscode.l10n.t('Out-of-Band (OOB)'),
+        oobHint: vscode.l10n.t('Detect blind SSRF and XXE via interactsh callbacks'),
+        oobStartPolling: vscode.l10n.t('Start OOB'),
+        oobStopPolling: vscode.l10n.t('Stop OOB'),
+        oobEndpoint: vscode.l10n.t('Endpoint'),
+        oobStoppedHint: vscode.l10n.t('OOB is stopped. Start it here or in Settings.'),
+        oobPlaceholderHint: vscode.l10n.t(
+            'Fuzz payloads replace {{OUT-OF-BAND}} with this hostname.'
         ),
-        addSession: vscode.l10n.t('Add session'),
-        noSessions: vscode.l10n.t('No sessions yet'),
-        sessionName: vscode.l10n.t('Name'),
-        sessionNamePlaceholder: vscode.l10n.t('e.g. user 1'),
-        sessionHostPatterns: vscode.l10n.t('Host patterns'),
-        sessionHostPatternsPlaceholder: vscode.l10n.t('api.example.com *.example.com !internal.*'),
-        sessionHeaders: vscode.l10n.t('Headers'),
-        noHeaders: vscode.l10n.t('none'),
-        allHosts: vscode.l10n.t('all hosts'),
-        save: vscode.l10n.t('Save'),
+        oobInteractions: vscode.l10n.t('Interactions'),
+        oobEmpty: vscode.l10n.t(
+            'No callbacks yet. Start OOB and use {{OUT-OF-BAND}} in a payload.'
+        ),
         matrix: vscode.l10n.t('Matrix'),
         matrixHint: vscode.l10n.t(
             'Replay one request across sessions and methods to compare responses'

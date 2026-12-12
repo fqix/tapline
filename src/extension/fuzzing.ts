@@ -12,6 +12,8 @@ import type { FuzzFile, FuzzResult } from '../webview/types/messages'
 
 const MAX_BYTES = 5 * 1024 * 1024
 export const MAX_LINES = 20000
+/** Wordlist payloads that contain this are sent with the current OOB hostname. */
+const OOB_TOKEN = '{{OUT-OF-BAND}}'
 /** Baseline requests sent per target when auto-calibration is on. */
 const CALIBRATION_REQUESTS = 2
 
@@ -67,7 +69,8 @@ export function startFuzz({
     send,
     report,
     delayMs = 0,
-    calibrate = false
+    calibrate = false,
+    oobUrl
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -78,6 +81,8 @@ export function startFuzz({
     report(report: FuzzReport): void
     delayMs?: number
     calibrate?: boolean
+    /** Replaces `{{OUT-OF-BAND}}` in wordlist payloads while an OOB endpoint runs. */
+    oobUrl?: string
 }): FuzzRun {
     const words = lists.flatMap((list) => list.words)
     const total = variants ? variants.length : words.length * targets.length
@@ -130,10 +135,11 @@ export function startFuzz({
             }
         } else
             for (const target of targets) {
-                for (const payload of words) {
+                for (const word of words) {
                     if (stopped) break
                     if (delay && done) await wait(delay)
                     if (stopped) break
+                    const payload = oobUrl ? word.replaceAll(OOB_TOKEN, oobUrl) : word
                     const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
                     try {
                         const sent = await send(applyFuzz(request, target, payload))

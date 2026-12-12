@@ -77,6 +77,21 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         return this.ordered().filter((t) => t.host === host)
     }
 
+    /** Transactions on hosts matching a session's patterns: host-based like hosts/targets, never the originating request alone. */
+    forSession(id: string): Transaction[] {
+        const session = (this.client.sessions?.() ?? []).find((s) => s.id === id)
+        if (!session) return []
+        return this.ordered().filter((t) => sessionForHost([session], t.host) !== undefined)
+    }
+
+    /** Transactions on hosts matching any enabled session listed under Sessions. */
+    forSessions(): Transaction[] {
+        const sessions = (this.client.sessions?.() ?? []).filter((s) => s.enabled)
+        return this.ordered().filter((t) =>
+            sessions.some((s) => sessionForHost([s], t.host) !== undefined)
+        )
+    }
+
     getChildren(node?: TrafficNode): TrafficNode[] {
         if (!node) {
             return [
@@ -149,11 +164,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                 .filter((s) => s.enabled)
                 .map((s) => ({ kind: 'session' as const, id: s.id }))
         if (node.kind === 'session') {
-            const session = (this.client.sessions?.() ?? []).find((s) => s.id === node.id)
-            if (!session) return []
-            const hosts = [...new Set(this.ordered().map((t) => t.host))].filter(
-                (host) => sessionForHost([session], host) !== undefined
-            )
+            const hosts = [...new Set(this.forSession(node.id).map((t) => t.host))]
             return hosts.sort().map((host) => ({ kind: 'host' as const, host }))
         }
         if (
@@ -232,7 +243,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         if (node.kind === 'sessionsDivider') {
             const item = new vscode.TreeItem(
                 vscode.l10n.t('Sessions'),
-                vscode.TreeItemCollapsibleState.Expanded
+                vscode.TreeItemCollapsibleState.Collapsed
             )
             item.id = 'sessions-divider'
             item.iconPath = new vscode.ThemeIcon('organization')
@@ -248,7 +259,34 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             item.id = `session:${node.id}`
             item.iconPath = new vscode.ThemeIcon('account')
             item.contextValue = 'session'
-            item.tooltip = vscode.l10n.t("Hosts matching this session's patterns")
+            if (session?.requestOriginalId) {
+                item.description = `${session.method ?? ''} · ${
+                    session.timestamp !== undefined
+                        ? new Date(session.timestamp).toLocaleTimeString()
+                        : ''
+                }`
+                const names = session.credentials
+                    ? [
+                          ...Object.keys(session.credentials.headers),
+                          ...Object.keys(session.credentials.cookies),
+                          ...Object.keys(session.credentials.queryParams)
+                      ]
+                    : Object.keys(session.headers ?? {})
+                item.tooltip = new vscode.MarkdownString(
+                    `**${session.name}**\n\n` +
+                        `${session.method ?? ''} · ${session.host ?? ''} · ${
+                            session.timestamp !== undefined
+                                ? new Date(session.timestamp).toLocaleString()
+                                : ''
+                        }\n\n` +
+                        (names.length
+                            ? `${vscode.l10n.t('Credentials')}: ${names.join(', ')}`
+                            : ''),
+                    true
+                )
+            } else {
+                item.tooltip = vscode.l10n.t("Hosts matching this session's patterns")
+            }
             return item
         }
         if (node.kind === 'host') {
@@ -336,6 +374,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         for (const n of nodes.values()) {
             if (n.kind === 'transaction') ids.add(n.id)
             else if (n.kind === 'host') for (const t of this.forHost(n.host)) ids.add(t.id)
+            else if (n.kind === 'session') for (const t of this.forSession(n.id)) ids.add(t.id)
             else if (n.kind === 'folder') {
                 const prefix = n.prefix.split('/')
                 for (const t of this.forHost(n.host)) {
