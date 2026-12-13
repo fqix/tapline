@@ -218,6 +218,9 @@ describe('TrafficView structure mode', () => {
         ])
         const leaf = view.getTreeItem(leaves[0])
         expect(leaf.label).toBe('#1')
+        expect(leaf.contextValue).toBe('sessionLeaf')
+        expect(view.getTreeItem(hosts[0]).contextValue).toBe('sessionHost')
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).contextValue).toBe('sessionRoot')
         expect((leaf.command as any).command).toBe('tapline.open')
         expect((leaf.command as any).arguments).toEqual([leaves[0]])
         expect(view.getParent(leaves[0])).toEqual({
@@ -317,7 +320,7 @@ describe('TrafficView structure mode', () => {
         } as any)
         // Host bookmarked in Sessions: subdomain of the example.com target.
         const sessionHost = view.getTreeItem({ kind: 'sessionHost', host: 'api.example.com' })
-        expect(sessionHost.contextValue).toBe('session-host-target')
+        expect(sessionHost.contextValue).toBe('sessionHost')
         expect((sessionHost.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
         expect(
             (
@@ -486,5 +489,67 @@ describe('TrafficView structure mode', () => {
                 .sort()
         ).toEqual(['t1', 't2', 't5'])
         expect(view.selected({ kind: 'host', host: 'api.example.com' })).toHaveLength(4)
+    })
+
+    it('shows the empty state on the Sessions root when no session definitions exist', () => {
+        const view = new TrafficView(client([]))
+        const sessions = view.getTreeItem({ kind: 'sessionsDivider' })
+        expect(sessions.description).toContain('No sessions captured')
+        view.dispose()
+    })
+
+    it('does not show the Sessions empty state while sent-to-Sessions hosts remain', () => {
+        const entries = [nextSessionEntry([], items[0])]
+        const view = new TrafficView({
+            ...client(items),
+            sessionEntries: () => entries
+        } as any)
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([
+            { kind: 'sessionHost', host: 'api.example.com' }
+        ])
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).description).toBeUndefined()
+        view.dispose()
+    })
+
+    it('has no target, host or session children once the capture state is emptied', () => {
+        preferenceState.targets = ['api.example.com']
+        const entries = [nextSessionEntry([], items[0])]
+        const sessions = [
+            {
+                id: 's1',
+                name: 's1',
+                hostPatterns: ['api.example.com'],
+                headers: {},
+                enabled: true
+            }
+        ]
+        const c = {
+            ...client(items),
+            sessions: () => sessions,
+            sessionEntries: () => entries
+        } as any
+        const view = new TrafficView(c)
+        expect(view.getChildren({ kind: 'targetGroup' })).toEqual([
+            { kind: 'targetToken', token: 'api.example.com' }
+        ])
+        expect(view.getChildren({ kind: 'hostDivider' })).toHaveLength(2)
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toHaveLength(2)
+
+        // Emptying every source leaves no children anywhere under the dividers.
+        c.transactions.clear()
+        entries.length = 0
+        sessions.length = 0
+        preferenceState.targets = []
+        for (const listener of preferenceState.listeners)
+            listener({ affectsConfiguration: (section) => section === 'tapline.targets' })
+
+        expect(view.getChildren({ kind: 'targetGroup' })).toEqual([])
+        expect(view.getChildren({ kind: 'hostDivider' })).toEqual([])
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([])
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).description).toContain(
+            'No sessions captured'
+        )
+        view.dispose()
+        preferenceState.targets = []
     })
 })

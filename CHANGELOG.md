@@ -29,10 +29,11 @@ All notable changes to Tapline are documented here. The format follows
   sending a request to Sessions twice no longer duplicates its entry, and only auth headers,
   auth cookies and auth query parameters (tokens, JWT, API keys, ...) are ever applied from a
   session — the unauthenticated matrix row sends no auth at all.
-- Sessions in the sidebar tree can be cleared from the context menu, like hosts: **Clear this
-  session** on a session and **Clear all** on the Sessions heading only remove the session
-  definitions from the panel; captured requests and requests sent to sessions are records
-  and are kept.
+- Sessions in the sidebar tree can be cleared from the context menu: **Clear all sessions** on
+  the Sessions heading, **Clear sessions in this host** on a host under Sessions and **Clear this
+  session** on a `#n` entry or session only remove session data (definitions and entries sent to
+  Sessions); captured requests under Hosts are independent and kept. Clearing under Hosts still
+  deletes captured traffic.
 - **Settings → Security tests** tab (below _Filters_): the auth security test catalog grouped
   by module (1–7) with a master checkbox per module and one checkbox per submodule
   (1.1, 1.5, 7.1, …). Every test starts enabled; uncheck to disable it, and disabled tests are
@@ -57,6 +58,15 @@ All notable changes to Tapline are documented here. The format follows
   copy actions only in the palette.
 
 ### Security
+
+- The shared agent's Unix socket is now owner-only (`0600`); previously any local user
+  process that could reach it could register as a window session and drive capture.
+- Fuzz wordlists can only be read after being picked in the file dialog (or built-ins);
+  a wordlist path sent by the panel is never opened from disk directly.
+- Automatic traffic analysis redacts auth header values, cookies and auth query
+  parameters before anything is sent to the configured LLM endpoint; names are kept.
+- Retained WebSocket frames are now capped by total bytes as well as count, so one long
+  connection cannot hold hundreds of times the body-retention limit in memory.
 
 - Build the core with Go 1.27.5 and `golang.org/x/net` 0.64.0 (plus matching
   `x/crypto`, `x/sys`, `x/term` and `x/text`), fixing the reachable standard library and

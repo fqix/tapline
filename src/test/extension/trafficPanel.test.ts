@@ -16,7 +16,9 @@ import { toRow, type PanelMessage } from '../../webview/types/messages'
 const ui = vi.hoisted(() => ({
     receive: undefined as undefined | ((message: PanelMessage) => void),
     post: vi.fn(),
+    error: vi.fn(),
     folders: [] as { uri: { fsPath: string } }[],
+    pick: [] as { fsPath: string }[],
     settings: {} as Record<string, unknown>,
     analyze: vi.fn()
 }))
@@ -51,7 +53,8 @@ vi.mock('vscode', () => ({
             onDidDispose() {},
             dispose() {}
         }),
-        showErrorMessage: vi.fn()
+        showErrorMessage: ui.error,
+        showOpenDialog: vi.fn(async () => ui.pick)
     }
 }))
 
@@ -342,6 +345,17 @@ it('loads a wordlist on demand and runs with edited payloads', async () => {
     try {
         panel.show()
         ui.receive!({ type: 'ready' })
+        // A path the dialog never picked is refused, never read from disk.
+        ui.receive!({ type: 'readFuzzList', path: '/etc/hostname' })
+        await vi.waitFor(() => expect(ui.error).toHaveBeenCalled())
+        expect(ui.post).not.toHaveBeenCalledWith(
+            expect.objectContaining({ type: 'fuzzList', path: '/etc/hostname' })
+        )
+        ui.pick = [{ fsPath: path }]
+        ui.receive!({ type: 'pickFuzzFiles' })
+        await vi.waitFor(() =>
+            expect(ui.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'fuzzFiles' }))
+        )
         ui.receive!({ type: 'readFuzzList', path })
         await vi.waitFor(() =>
             expect(ui.post).toHaveBeenCalledWith({

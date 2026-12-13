@@ -226,7 +226,12 @@ export function nextSessionEntry(
     // Idempotent: sending the same request again must not duplicate its entry.
     const existing = entries.find((e) => e.transactionId === t.id)
     if (existing) return existing
-    const label = `#${entries.filter((e) => e.host === t.host).length + 1}`
+    // Max existing #n + 1, so removing an entry cannot reuse a surviving entry's label.
+    const next =
+        entries
+            .filter((e) => e.host === t.host)
+            .reduce((max, e) => Math.max(max, Number(e.label.replace('#', '')) || 0), 0) + 1
+    const label = `#${next}`
     return { id: `${t.host}${label}`, host: t.host, label, transactionId: t.id }
 }
 
@@ -873,6 +878,25 @@ export function sessionForHost(sessions: readonly Session[], host: string): Sess
         if (isHostIntercepted(session.hostPatterns, host)) return session
     }
     return undefined
+}
+
+/** A session "belongs" to `host` when its own host matches or its patterns intercept it. */
+const sessionMatchesHost = (s: Session, host: string) =>
+    s.host === host || isHostIntercepted(s.hostPatterns, host)
+
+/** Every session, emptied: only session data is dropped, never requests. */
+export function clearAllSessions(): Session[] {
+    return []
+}
+
+/** Sessions left after removing every session that belongs to `host`. */
+export function clearHostSessions(sessions: readonly Session[], host: string): Session[] {
+    return sessions.filter((s) => !sessionMatchesHost(s, host))
+}
+
+/** Sessions left after removing only the one with the given id. */
+export function clearSession(sessions: readonly Session[], id: string): Session[] {
+    return sessions.filter((s) => s.id !== id)
 }
 
 export function toCurl(

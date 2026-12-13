@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
     applySessionAuth,
+    clearAllSessions,
+    clearHostSessions,
+    clearSession,
     dedupeSessions,
     isAuthName,
     nextSessionEntry,
@@ -132,11 +135,43 @@ describe('dedupeSessions', () => {
     })
 })
 
+describe('clear helpers', () => {
+    it('clearAllSessions empties the collection', () => {
+        expect(clearAllSessions()).toEqual([])
+    })
+
+    it('clearHostSessions removes every session belonging to the host', () => {
+        const other = session({
+            id: 'other',
+            hostPatterns: ['other.net'],
+            headers: { Authorization: 'Bearer other' }
+        })
+        expect(clearHostSessions([session(), other], 'api.example.com')).toEqual([other])
+    })
+
+    it('clearHostSessions keeps a wildcard session (no patterns) for other hosts', () => {
+        const wildcard = session({ id: 'wild', hostPatterns: [] })
+        expect(clearHostSessions([session(), wildcard], 'api.example.com')).toEqual([wildcard])
+    })
+
+    it('clearSession removes only the session with the id', () => {
+        const other = session({
+            id: 'other',
+            hostPatterns: ['other.net'],
+            headers: { Authorization: 'Bearer other' }
+        })
+        expect(clearSession([session(), other], 's1')).toEqual([other])
+    })
+})
+
 describe('nextSessionEntry', () => {
     it('never duplicates a transaction already sent to Sessions', () => {
         const t = { id: 't1', host: 'api.example.com' }
         const first = nextSessionEntry([], t)
         expect(nextSessionEntry([first], t)).toBe(first)
         expect(nextSessionEntry([first], { id: 't2', host: 'api.example.com' }).label).toBe('#2')
+        // After clearing #1 the surviving #2 must not be reused for a new entry.
+        const second = nextSessionEntry([first], { id: 't2', host: 'api.example.com' })
+        expect(nextSessionEntry([second], { id: 't3', host: 'api.example.com' }).label).toBe('#3')
     })
 })

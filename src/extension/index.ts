@@ -6,6 +6,9 @@ import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import {
+    clearAllSessions,
+    clearHostSessions,
+    clearSession,
     highlightColors,
     toCurl,
     toHAR,
@@ -600,20 +603,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         await preferences.update('targets', targets)
     })
     command('tapline.unsetAllTargets', () => preferences.update('targets', []))
+    // Session clearing only drops session data (definitions plus entries sent
+    // to Sessions); captured requests are independent and never touched here.
+    const dropAllSessions = async () => {
+        await client!.clearSessionEntries()
+        await client!.setSessions(clearAllSessions())
+        view.refresh()
+    }
+    const dropHostSessions = async (host: string) => {
+        await client!.clearSessionEntriesForHost(host)
+        await client!.setSessions(clearHostSessions(client!.sessions(), host))
+        view.refresh()
+    }
+    const dropSingleSession = async (node?: TrafficNode) => {
+        const target = view.nodeForCommand(node)
+        if (!target) return
+        if (target.kind === 'sessionEntry') await client!.removeSessionEntry(target.id)
+        else if (target.kind === 'session')
+            await client!.setSessions(clearSession(client!.sessions(), target.id))
+        else return
+        view.refresh()
+    }
+    // Hosts section: these delete captured traffic, like `tapline.clear`.
     command('tapline.clearCapturedHosts', clearAllTraffic)
     command('tapline.clearCapturedHost', async (node?: TrafficNode) => {
-        if (node?.kind !== 'host') return
-        await actions.delete(view.forHost(node.host).map((t) => t.id))
+        const target = view.nodeForCommand(node)
+        if (target?.kind !== 'host') return
+        await actions.delete(view.forHost(target.host).map((t) => t.id))
     })
-    command('tapline.clearCapturedSessions', async () => {
-        // Only drop the stored session definitions from the panel; the captured
-        // requests and the requests sent to sessions are records and survive.
-        await client!.setSessions([])
+    // Sessions section: session data only, captured requests survive.
+    command('tapline.clearAllSessions', dropAllSessions)
+    command('tapline.clearCapturedSessions', dropAllSessions)
+    command('tapline.clearHostSessions', async (node?: TrafficNode) => {
+        const target = view.nodeForCommand(node)
+        if (!target || (target.kind !== 'sessionHost' && target.kind !== 'host')) return
+        await dropHostSessions(target.host)
     })
-    command('tapline.clearCapturedSession', async (node?: TrafficNode) => {
-        if (node?.kind !== 'session') return
-        await client!.setSessions(client!.sessions().filter((s) => s.id !== node.id))
-    })
+    command('tapline.clearSingleSession', dropSingleSession)
+    command('tapline.clearCapturedSession', dropSingleSession)
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)

@@ -54,6 +54,26 @@ it('publishes incremental evictions at capacity and when the limit shrinks', asy
     expect(events).toEqual([{ type: 'reset' }])
 })
 
+it('caps retained WebSocket frame bytes cumulatively, not just frame count', () => {
+    const engine = new Engine('/unused', '/unused')
+    engine.settings.maxBodyBytes = 10
+    engine.websocket('ws1', 'ws://localhost/chat', {}, {
+        remoteAddress: '127.0.0.1',
+        remotePort: 1
+    })
+    for (let i = 0; i < 5; i++) engine.frame('ws1', true, Buffer.alloc(4, 'x'), false)
+    const t = engine.transactions.get('ws1')!
+    // 2 retained frames (8 bytes) fit the 10-byte budget; a third (12) would not.
+    expect(t.frames).toHaveLength(2)
+    expect(t.framesTruncated).toBe(true)
+    expect(t.responseBytes).toBe(20)
+    // The budget is per direction, like request/response bodies: sends get their own.
+    for (let i = 0; i < 5; i++) engine.frame('ws1', false, Buffer.alloc(4, 'y'), false)
+    expect(t.frames.filter((f) => f.direction === 'send')).toHaveLength(2)
+    expect(t.frames.filter((f) => f.direction === 'receive')).toHaveLength(2)
+    expect(t.requestBytes).toBe(20)
+})
+
 describeCore('engine with the bundled core', () => {
     let engine: Engine
     let plain: Awaited<ReturnType<typeof httpServer>>

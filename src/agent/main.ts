@@ -1,7 +1,7 @@
 // One shared agent and sing-box process; every VS Code window is its own capture session.
 import { createInterface } from 'node:readline'
 import net from 'node:net'
-import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { SharedCore } from './sharedCore'
 import { Engine } from '../core/engine'
@@ -290,6 +290,7 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
                     promoted.once('error', reject)
                     promoted.listen(canonicalPath, () => {
                         promoted.removeListener('error', reject)
+                        restrictSocket(canonicalPath)
                         resolve()
                     })
                 })
@@ -420,12 +421,21 @@ if (process.platform !== 'win32' && existsSync(path)) {
     })
 } else listen()
 
+/** The socket decides who may drive capture, so keep it to this user. */
+function restrictSocket(endpoint: string) {
+    if (process.platform === 'win32') return
+    try {
+        chmodSync(endpoint, 0o600)
+    } catch {}
+}
+
 function listen() {
     server.once('error', (error) => {
         process.stderr.write(`agent listen failed: ${error.message}\n`)
         process.exit(3)
     })
     server.listen(path, () => {
+        restrictSocket(path)
         process.stdout.write(`listening ${path}\n`)
         scheduleExit()
     })

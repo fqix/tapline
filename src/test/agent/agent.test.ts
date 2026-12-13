@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { build } from 'esbuild'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
 import { X509Certificate, createPublicKey } from 'node:crypto'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -73,6 +73,8 @@ describeCore('shared agent', () => {
 
     it('shares one capture between clients and exits after the last one leaves', async () => {
         const path = pipePath(directory)
+        // The socket admits any session id, so only this user may connect.
+        if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600)
         const a = new TestClient()
         const b = new TestClient()
         await a.connect(path)

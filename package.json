@@ -246,6 +246,21 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.clearAllSessions",
+                "title": "%command.clearAllSessions%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearHostSessions",
+                "title": "%command.clearHostSessions%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearSingleSession",
+                "title": "%command.clearSingleSession%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -541,13 +556,18 @@
                     "group": "1_clear@1"
                 },
                 {
-                    "command": "tapline.clearCapturedSessions",
-                    "when": "view == tapline.traffic && viewItem == sessions-divider",
+                    "command": "tapline.clearHostSessions",
+                    "when": "view == tapline.traffic && viewItem == sessionHost",
                     "group": "1_clear@1"
                 },
                 {
-                    "command": "tapline.clearCapturedSession",
-                    "when": "view == tapline.traffic && viewItem == session",
+                    "command": "tapline.clearAllSessions",
+                    "when": "view == tapline.traffic && viewItem == sessionRoot",
+                    "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.clearSingleSession",
+                    "when": "view == tapline.traffic && (viewItem == sessionLeaf || viewItem == session)",
                     "group": "1_clear@1"
                 },
                 {
@@ -602,7 +622,7 @@
                 },
                 {
                     "command": "tapline.exportHar",
-                    "when": "view == tapline.traffic && viewItem =~ /transaction|host|folder/",
+                    "when": "view == tapline.traffic && viewItem =~ /^(transaction|host|host-target|folder)$/",
                     "group": "3_act@2"
                 },
                 {
@@ -690,6 +710,18 @@
                 },
                 {
                     "command": "tapline.clearCapturedSession",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearAllSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearHostSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearSingleSession",
                     "when": "false"
                 },
                 {

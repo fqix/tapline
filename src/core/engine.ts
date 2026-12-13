@@ -875,8 +875,22 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             data: data.subarray(0, this.settings.maxBodyBytes).toString(text ? 'utf8' : 'base64')
         }
         t.frames.push(frame)
-        if (t.frames.length > 500) {
-            t.frames.shift()
+        // Cap retained bytes per direction (like request/response bodies), not just count:
+        // one frame alone may retain maxBodyBytes.
+        for (;;) {
+            const overCount = t.frames.length > 500
+            const retained = t.frames
+                .filter((f) => f.direction === frame.direction)
+                .reduce(
+                    (sum, f) => sum + Math.min(f.size ?? 0, this.settings.maxBodyBytes),
+                    0
+                )
+            if (!overCount && retained <= this.settings.maxBodyBytes) break
+            const index = overCount
+                ? 0
+                : t.frames.findIndex((f) => f.direction === frame.direction)
+            if (index < 0) break
+            t.frames.splice(index, 1)
             t.framesTruncated = true
         }
         this.publish(t)

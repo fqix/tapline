@@ -156,6 +156,7 @@
     "This removes the selected capture records and cannot be undone.": "将删除选中的抓包记录，此操作无法撤销。",
     "Show original": "查看原请求",
     "No requests captured yet": "尚未捕获到请求",
+    "No sessions captured": "尚未捕获会话",
     "No requests match the filter": "没有符合过滤条件的请求",
     "All": "全部",
     "Errors": "错误",

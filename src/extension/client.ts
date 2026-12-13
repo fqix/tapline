@@ -216,12 +216,29 @@ export class AgentClient implements vscode.Disposable {
         return entry
     }
 
-    /** Forget every request sent to Sessions; the tree lists them from this cache. */
-    async clearSessionEntries() {
-        if (!this.sessionEntriesCache.length) return
-        this.sessionEntriesCache = []
+    private async storeSessionEntries(entries: SessionEntry[]) {
+        this.sessionEntriesCache = entries
         await this.context.globalState.update(this.sessionEntriesKey, this.sessionEntriesCache)
         this.events.fire({ type: 'state', state: this.state })
+    }
+
+    /** Forget every request sent to Sessions; the tree lists them from this cache. */
+    async clearSessionEntries() {
+        if (this.sessionEntriesCache.length) await this.storeSessionEntries([])
+    }
+
+    /** Forget the requests sent to Sessions for one host; captured requests are kept. */
+    async clearSessionEntriesForHost(host: string) {
+        const entries = this.sessionEntriesCache.filter((e) => e.host !== host)
+        if (entries.length !== this.sessionEntriesCache.length)
+            await this.storeSessionEntries(entries)
+    }
+
+    /** Forget one request sent to Sessions; the captured request it points to is kept. */
+    async removeSessionEntry(id: string) {
+        const entries = this.sessionEntriesCache.filter((e) => e.id !== id)
+        if (entries.length !== this.sessionEntriesCache.length)
+            await this.storeSessionEntries(entries)
     }
 
     /** The session explicitly assigned to a transaction, else the host-matched session. */

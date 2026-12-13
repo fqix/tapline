@@ -17,11 +17,6 @@ export function statusLabel(t: Transaction): string {
     return t.status ? String(t.status) : '—'
 }
 
-export function shortPath(t: Transaction, max = 80): string {
-    const value = t.path || '/'
-    return value.length > max ? value.slice(0, max - 1) + '…' : value
-}
-
 export function contentType(headers: Headers): string {
     return (
         Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? ''

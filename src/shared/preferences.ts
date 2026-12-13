@@ -513,8 +513,8 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         zh: '自动会在请求完成后发送到 MCP 分析；手动仅在命令面板对选中行执行“使用 MCP 分析”时发送。自动模式下也可以手动分析。'
     },
     'mcp.analysisMode': {
-        en: 'How much of each completed captured request MCP analysis receives. Off disables analysis; metadata includes URLs, status and headers; full also includes captured text bodies. Traffic is sent to the configured endpoint.',
-        zh: 'MCP 分析接收每个已完成请求的内容范围。关闭表示禁用；元数据包括 URL、状态和请求头；完整模式还会发送已捕获的文本正文。流量会发送到配置的端点。'
+        en: 'How much of each completed captured request MCP analysis receives. Off disables analysis; metadata includes URLs, status and headers (auth values are redacted); full also includes captured text bodies. Traffic is sent to the configured endpoint.',
+        zh: 'MCP 分析接收每个已完成请求的内容范围。关闭表示禁用；元数据包括 URL、状态和请求头（鉴权值会被遮蔽）；完整模式还会发送已捕获的文本正文。流量会发送到配置的端点。'
     },
     'mcp.analysisScope': {
         en: 'Choose whether automatic LLM analysis is limited to requests matching Tapline Targets or includes all captured requests.',

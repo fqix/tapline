@@ -659,18 +659,10 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 }
                 case 'readFuzzList': {
-                    let list = this.fuzzLists.get(message.path)
-                    if (!list) {
-                        const builtin = DEFAULT_WORDLISTS.find((l) => l.path === message.path)
-                        list = builtin
-                            ? {
-                                  path: builtin.path,
-                                  lines: builtin.words.length,
-                                  words: builtin.words
-                              }
-                            : await loadWordlist(message.path)
-                        this.fuzzLists.set(list.path, list)
-                    }
+                    // Only dialog-picked lists (and built-ins) are cached here; never read a
+                    // path the webview names, or it could pull any local file into the panel.
+                    const list = this.fuzzLists.get(message.path)
+                    if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', message.path))
                     this.post({ type: 'fuzzList', path: list.path, words: list.words })
                     return
                 }
@@ -678,10 +670,7 @@ export class TrafficPanel implements vscode.Disposable {
                     if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
                     const path = message.start.file
                     let list = this.fuzzLists.get(path)
-                    if (!list) {
-                        list = await loadWordlist(path)
-                        this.fuzzLists.set(path, list)
-                    }
+                    if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', path))
                     const edited = message.start.words?.[path]
                     if (edited)
                         list = {

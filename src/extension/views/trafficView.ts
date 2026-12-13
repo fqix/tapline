@@ -109,6 +109,17 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         return this.client.sessionEntries?.() ?? []
     }
 
+    /** Everything under the Sessions root: entry hosts, then enabled session definitions. */
+    private sessionsRootChildren(): TrafficNode[] {
+        const hosts = [...new Set(this.sessionEntries().map((e) => e.host))].sort()
+        return [
+            ...hosts.map((host) => ({ kind: 'sessionHost' as const, host })),
+            ...dedupeSessions(this.client.sessions?.() ?? [])
+                .filter((s) => s.enabled)
+                .map((s) => ({ kind: 'session' as const, id: s.id }))
+        ]
+    }
+
     getChildren(node?: TrafficNode): TrafficNode[] {
         if (!node) {
             return [
@@ -176,15 +187,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             return [...new Set(this.ordered().map((t) => t.host))]
                 .sort()
                 .map((host) => ({ kind: 'host' as const, host }))
-        if (node.kind === 'sessionsDivider') {
-            const hosts = [...new Set(this.sessionEntries().map((e) => e.host))].sort()
-            return [
-                ...hosts.map((host) => ({ kind: 'sessionHost' as const, host })),
-                ...dedupeSessions(this.client.sessions?.() ?? [])
-                    .filter((s) => s.enabled)
-                    .map((s) => ({ kind: 'session' as const, id: s.id }))
-            ]
-        }
+        if (node.kind === 'sessionsDivider') return this.sessionsRootChildren()
         if (node.kind === 'sessionHost')
             return this.sessionEntries()
                 .filter((e) => e.host === node.host)
@@ -277,7 +280,10 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             )
             item.id = 'sessions-divider'
             item.iconPath = new vscode.ThemeIcon('organization')
-            item.contextValue = 'sessions-divider'
+            item.contextValue = 'sessionRoot'
+            // Same source as the children below, so the empty state cannot desync from them.
+            if (!this.sessionsRootChildren().length)
+                item.description = vscode.l10n.t('No sessions captured')
             return item
         }
         if (node.kind === 'session') {
@@ -335,7 +341,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             item.iconPath = target
                 ? new vscode.ThemeIcon('target', new vscode.ThemeColor('charts.yellow'))
                 : new vscode.ThemeIcon('globe')
-            item.contextValue = target ? 'session-host-target' : 'session-host'
+            item.contextValue = 'sessionHost'
             return item
         }
         if (node.kind === 'sessionEntry') {
@@ -352,7 +358,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                   )
                 : node.label
             item.iconPath = t ? icon(t) : new vscode.ThemeIcon('bookmark')
-            item.contextValue = 'session-entry'
+            item.contextValue = 'sessionLeaf'
             // The stored reference sends the click back to the original request.
             item.command = { command: 'tapline.open', title: 'Open', arguments: [node] }
             return item
@@ -413,6 +419,13 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         item.contextValue = 'transaction'
         item.command = { command: 'tapline.open', title: 'Open', arguments: [node] }
         return item
+    }
+
+    /** The node an invoked command was called with, else the current selection. */
+    nodeForCommand(node?: TrafficNode): TrafficNode | undefined {
+        if (node) return node
+        const selection = this.view.selection
+        return selection.length ? selection[0] : undefined
     }
 
     getParent(node: TrafficNode): TrafficNode | undefined {

@@ -500,11 +500,21 @@ describe('capture agent client lifecycle', () => {
             subscriptions: []
         } as unknown as vscode.ExtensionContext)
         await client.sendToSessions({ id: 't1', host: 'api.example.com' } as never)
-        expect(client.sessionEntries()).toHaveLength(1)
-        await client.clearSessionEntries()
+        await client.sendToSessions({ id: 't2', host: 'static.example.com' } as never)
+        expect(client.sessionEntries()).toHaveLength(2)
+        await client.removeSessionEntry('api.example.com#1')
+        expect(client.sessionEntries()).toEqual([
+            {
+                id: 'static.example.com#1',
+                host: 'static.example.com',
+                label: '#1',
+                transactionId: 't2'
+            }
+        ])
+        await client.clearSessionEntriesForHost('static.example.com')
         expect(client.sessionEntries()).toEqual([])
         expect(updates.at(-1)).toEqual(['tapline.sessionEntries', []])
         await client.clearSessionEntries()
-        expect(updates).toHaveLength(2)
+        expect(updates).toHaveLength(4)
     })
 })
