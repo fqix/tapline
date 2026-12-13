@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applicableTests, applicableByModule, authTests } from './authTests'
+import { applicableTests, applicableByModule, authTests, detectAuthMechanisms } from './authTests'
 import { AUTH_TEST_IDS } from '../../shared/preferences'
 import type { ComposeDraft } from '../types/messages'
 
@@ -267,5 +267,37 @@ describe('auth tests catalog', () => {
             expect(() => t.apply(form), t.id).not.toThrow()
             expect(() => t.applies(everything), t.id).not.toThrow()
         }
+    })
+})
+
+describe('detectAuthMechanisms', () => {
+    it('returns only the common module for a plain request', () => {
+        expect(detectAuthMechanisms(draft())).toEqual(['auth::common'])
+    })
+
+    it('detects jwt from a bearer token header', () => {
+        expect(detectAuthMechanisms(jwtDraft(HS))).toEqual(['auth::jwt', 'auth::common'])
+    })
+
+    it('detects oauth2_oidc from url parameters', () => {
+        const d = draft({
+            url: 'https://idp.test/authorize?client_id=x&state=s',
+            headers: ''
+        })
+        expect(detectAuthMechanisms(d)).toContain('auth::oauth2_oidc')
+        expect(detectAuthMechanisms(d)).toContain('auth::common')
+    })
+
+    it('adds auth::chain when two mechanisms match', () => {
+        const d = draft({
+            url: 'https://idp.test/cas/?ticket=ST-1&service=https://idp.test/cb',
+            headers: `Authorization: Bearer ${HS}`
+        })
+        expect(detectAuthMechanisms(d)).toEqual([
+            'auth::jwt',
+            'auth::cas',
+            'auth::chain',
+            'auth::common'
+        ])
     })
 })

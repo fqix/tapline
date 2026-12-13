@@ -48,6 +48,7 @@
     "config.mcp.port": "Loopback port of the MCP endpoint.",
     "config.grpc.protoFiles": "Glob patterns (relative to the workspace) or absolute paths of .proto files used to decode gRPC messages with field names. Without a matching schema, messages are decoded by field number.",
     "command.compose": "(Re)Play…",
+    "command.createAuthMatrix": "Create Auth Matrix",
     "command.sendToFuzzer": "Send to Fuzzer",
     "command.sendToSessions": "Send to Sessions",
     "command.bypass403": "Bypass 401/403…",

@@ -61,6 +61,26 @@ it('replaces the OOB token in wordlist payloads and request fields', async () =>
     expect(applyOobToken(request, undefined)).toBe(request)
 })
 
+it('replaces {{TARGET-DOMAIN}} with the request hostname', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [
+            {
+                path: 'target.txt',
+                lines: 1,
+                words: ['https://{{TARGET-DOMAIN}}@{{OUT-OF-BAND}}/x']
+            }
+        ],
+        targets: [{ kind: 'body' }],
+        request,
+        oobUrl: 'abc.example',
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent[0].body).toBe('https://example.test@abc.example/x')
+})
+
 it('uses {{OUT-OF-BAND}} in built-in wordlists with external callback endpoints', () => {
     for (const path of [
         'builtin/xss',

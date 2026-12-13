@@ -25,6 +25,7 @@ import {
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
 import { composeRequest } from './components/Composer'
+import { composeDraft } from './types/messages'
 import type { ComposeDraft, Layout } from './types/messages'
 
 export function App() {
@@ -52,6 +53,8 @@ export function App() {
         sessions,
         matrixResults,
         runMatrix,
+        authMatrixFor,
+        setAuthMatrixFor,
         noise,
         curlImport,
         setCurlImport,
@@ -199,6 +202,9 @@ export function App() {
     )
     const paused = useMemo(() => [...rows.values()].filter((r) => r.paused).length, [rows])
     const closePane = () => setPane('inspector')
+    // The Auth Matrix pane opened from a tree context menu shows for that request.
+    const authMatrixDetail =
+        authMatrixFor && detail && detail.id === authMatrixFor ? detail : undefined
     const second =
         pane === 'rules' ? (
             <Rules rules={rules} onChange={setRules} onClose={closePane} />
@@ -244,8 +250,25 @@ export function App() {
             />
         ) : pane === 'stats' ? (
             <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
+        ) : authMatrixDetail ? (
+            <Matrix
+                request={composeRequest(composeDraft(authMatrixDetail))}
+                sessions={sessions}
+                matrixResults={matrixResults}
+                runMatrix={runMatrix}
+                onClose={() => setAuthMatrixFor(undefined)}
+                host={authMatrixDetail.host}
+            />
         ) : detail ? (
-            <Inspector x={detail} onFocus={focusRow} onCompose={openRequest} onFuzz={openRequest} />
+            <Inspector
+                x={detail}
+                onFocus={focusRow}
+                onCompose={openRequest}
+                onFuzz={openRequest}
+                sessions={sessions}
+                matrixResults={matrixResults}
+                runMatrix={runMatrix}
+            />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
         ) : filters.host ? (
@@ -269,6 +292,7 @@ export function App() {
                 selection={selection}
                 onClearSelection={() => onSelect(undefined)}
                 oob={oob}
+                authDraft={draft}
             />
             <SplitPane
                 layout={layout}

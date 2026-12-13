@@ -299,6 +299,40 @@ describe('TrafficView structure mode', () => {
         preferenceState.targets = []
     })
 
+    it('highlights target subdomains under Sessions too', () => {
+        preferenceState.targets = ['example.com']
+        const entries = [nextSessionEntry([], items[0])]
+        const derived = {
+            id: 'derived-api.example.com',
+            name: 'api.example.com',
+            host: 'api.example.com',
+            hostPatterns: ['api.example.com'],
+            headers: { Authorization: 'Bearer secret' },
+            enabled: true
+        }
+        const view = new TrafficView({
+            ...client(items),
+            sessionEntries: () => entries,
+            sessions: () => [derived]
+        } as any)
+        // Host bookmarked in Sessions: subdomain of the example.com target.
+        const sessionHost = view.getTreeItem({ kind: 'sessionHost', host: 'api.example.com' })
+        expect(sessionHost.contextValue).toBe('session-host-target')
+        expect((sessionHost.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
+        expect(
+            (
+                (sessionHost.iconPath as InstanceType<typeof mock.ThemeIcon>).color as
+                    { id: string } | undefined
+            )?.id
+        ).toBe('charts.yellow')
+        // The session row itself keeps its menu context but takes the target icon.
+        const session = view.getTreeItem({ kind: 'session', id: 'derived-api.example.com' })
+        expect(session.contextValue).toBe('session')
+        expect((session.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
+        view.dispose()
+        preferenceState.targets = []
+    })
+
     it('shows configured target patterns before captured hosts with an unset context menu', () => {
         preferenceState.targets = ['example.com', '*.test.net']
         const view = new TrafficView(client(items))

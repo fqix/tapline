@@ -223,8 +223,169 @@ export function nextSessionEntry(
     entries: readonly SessionEntry[],
     t: Pick<Transaction, 'id' | 'host'>
 ): SessionEntry {
+    // Idempotent: sending the same request again must not duplicate its entry.
+    const existing = entries.find((e) => e.transactionId === t.id)
+    if (existing) return existing
     const label = `#${entries.filter((e) => e.host === t.host).length + 1}`
     return { id: `${t.host}${label}`, host: t.host, label, transactionId: t.id }
+}
+
+const AUTH_NAME =
+    /authorization|proxy-authorization|token|api[-_]?key|auth|session|jwt|secret|signature|credential|cookie/i
+
+/** Whether a header, cookie or query-parameter name carries an auth method (bearer/JWT, API key, ...). */
+export function isAuthName(name: string): boolean {
+    const n = name.toLowerCase()
+    return AUTH_NAME.test(n) || n === 'sid' || n.endsWith('.sid') || n.endsWith('sessid')
+}
+
+export function parseCookies(header: string): Record<string, string> {
+    const cookies: Record<string, string> = {}
+    for (const part of header.split(';')) {
+        const at = part.indexOf('=')
+        if (at <= 0) continue
+        const name = part.slice(0, at).trim()
+        if (name) cookies[name] = part.slice(at + 1).trim()
+    }
+    return cookies
+}
+
+export function formatCookies(cookies: Record<string, string>): string {
+    return Object.entries(cookies)
+        .map(([name, value]) => `${name}=${value}`)
+        .join('; ')
+}
+
+export interface SessionAuth {
+    headers: Headers
+    cookies: Record<string, string>
+    queryParams: Record<string, string>
+}
+
+/** The auth-only view of a session: tokens/keys/cookies travel, other headers never do. */
+export function sessionAuth(session: Session): SessionAuth {
+    const auth: SessionAuth = { headers: {}, cookies: {}, queryParams: {} }
+    const fromHeaders = (headers: Headers) => {
+        for (const [name, value] of Object.entries(headers)) {
+            if (name.toLowerCase() === 'cookie') {
+                for (const [cookie, cookieValue] of Object.entries(parseCookies(value)))
+                    if (isAuthName(cookie)) auth.cookies[cookie] = cookieValue
+            } else if (isAuthName(name)) auth.headers[name] = value
+        }
+    }
+    fromHeaders(session.headers ?? {})
+    if (session.credentials) {
+        fromHeaders(session.credentials.headers)
+        for (const [name, value] of Object.entries(session.credentials.cookies))
+            if (isAuthName(name)) auth.cookies[name] = value
+        for (const [name, value] of Object.entries(session.credentials.queryParams))
+            if (isAuthName(name)) auth.queryParams[name] = value
+    }
+    return auth
+}
+
+/** Stable identity of a session's auth and scope; the same fingerprint is a duplicate session. */
+export function sessionFingerprint(session: Session): string {
+    const auth = sessionAuth(session)
+    const sorted = (record: Record<string, string>) =>
+        Object.entries(record).sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
+    return JSON.stringify({
+        patterns: [...(session.hostPatterns ?? [])].map((p) => p.toLowerCase()).sort(),
+        headers: sorted(auth.headers),
+        cookies: sorted(auth.cookies),
+        query: sorted(auth.queryParams)
+    })
+}
+
+/** Drop sessions whose id or auth fingerprint already appeared; first occurrence wins. */
+export function dedupeSessions(sessions: readonly Session[]): Session[] {
+    const ids = new Set<string>()
+    const fingerprints = new Set<string>()
+    const out: Session[] = []
+    for (const session of sessions) {
+        if (!session) continue
+        const id = session.id?.trim()
+        const fingerprint = sessionFingerprint(session)
+        if ((id && ids.has(id)) || fingerprints.has(fingerprint)) continue
+        if (id) ids.add(id)
+        fingerprints.add(fingerprint)
+        out.push(session)
+    }
+    return out
+}
+
+/** Enabled sessions applying to `host` (empty patterns match all), deduplicated. */
+export function sessionsInScope(sessions: readonly Session[], host: string): Session[] {
+    return dedupeSessions(
+        sessions.filter(
+            (s) => s.enabled && (!s.hostPatterns?.length || isHostIntercepted(s.hostPatterns, host))
+        )
+    )
+}
+
+function cookieHeader(
+    headers: Headers
+): { key: string; cookies: Record<string, string> } | undefined {
+    const key = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+    return key ? { key, cookies: parseCookies(headers[key]) } : undefined
+}
+
+function setCookieHeader(headers: Headers, cookies: Record<string, string>): void {
+    for (const name of Object.keys(headers))
+        if (name.toLowerCase() === 'cookie') delete headers[name]
+    const value = formatCookies(cookies)
+    if (value) headers.Cookie = value
+}
+
+/**
+ * Put a session's auth method on a request. With `replace` the request's own auth is
+ * stripped first, so a matrix cell tests exactly one session (none = unauthenticated);
+ * merging keeps the request's auth and only adds the session's.
+ */
+export function applySessionAuth(
+    request: ComposeRequest,
+    session: Session | undefined,
+    replace = false
+): ComposeRequest {
+    const auth = session ? sessionAuth(session) : undefined
+    if (!replace && !auth) return request
+    const headers: Headers = { ...request.headers }
+    let url = request.url
+    if (replace) {
+        for (const name of Object.keys(headers))
+            if (name.toLowerCase() !== 'cookie' && isAuthName(name)) delete headers[name]
+        const kept: Record<string, string> = {}
+        for (const [name, value] of Object.entries(cookieHeader(headers)?.cookies ?? {}))
+            if (!isAuthName(name)) kept[name] = value
+        setCookieHeader(headers, kept)
+        try {
+            const parsed = new URL(url)
+            for (const name of [...new Set([...parsed.searchParams.keys()])])
+                if (isAuthName(name)) parsed.searchParams.delete(name)
+            url = parsed.toString()
+        } catch {
+            // Keep the original URL; headers below still apply.
+        }
+    }
+    if (!auth) return { ...request, headers, url }
+    for (const [name, value] of Object.entries(auth.headers)) {
+        for (const key of Object.keys(headers))
+            if (key.toLowerCase() === name.toLowerCase()) delete headers[key]
+        headers[name] = value
+    }
+    if (Object.keys(auth.cookies).length)
+        setCookieHeader(headers, { ...(cookieHeader(headers)?.cookies ?? {}), ...auth.cookies })
+    if (Object.keys(auth.queryParams).length) {
+        try {
+            const parsed = new URL(url)
+            for (const [name, value] of Object.entries(auth.queryParams))
+                parsed.searchParams.set(name, value)
+            url = parsed.toString()
+        } catch {
+            // Keep the original URL; headers above still apply.
+        }
+    }
+    return { ...request, headers, url }
 }
 
 // ---- rules ---------------------------------------------------------------

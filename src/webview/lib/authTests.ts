@@ -48,6 +48,29 @@ const casAny = (d: ComposeDraft) =>
 const wsfedAny = (d: ComposeDraft) =>
     anyHas(d, /wresult=|wctx=|wreply=|wtrealm=|[?&]wa=|wfresh=|wauth=/i)
 
+// --- context detection (Security Tests filtering) ---------------------------
+
+/**
+ * Modules whose tests apply to one request draft: auth::common always; a module is
+ * added when its markers appear in the headers, URL or body. Two or more
+ * mechanisms also add auth::chain.
+ */
+export function detectAuthMechanisms(d: ComposeDraft): string[] {
+    const found: string[] = []
+    if (hasJwt(d)) found.push('auth::jwt')
+    if (anyHas(d, /SAMLRequest|SAMLResponse/)) found.push('auth::saml')
+    if (
+        anyHas(d, /code=|state=|id_token=|access_token=/) ||
+        urlHas(d, /\/(?:authorize|token|oauth2|openid)\b/)
+    )
+        found.push('auth::oauth2_oidc')
+    if (anyHas(d, /wresult=|wctx=|wreply=/)) found.push('auth::wsfed')
+    if (urlHas(d, /[?&](?:ticket|service)=/) || urlHas(d, /\/cas\//)) found.push('auth::cas')
+    if (found.length >= 2) found.push('auth::chain')
+    found.push('auth::common')
+    return found
+}
+
 // --- base64url (webview-safe: no node: imports) ------------------------------
 
 const b64e = (s: string): string => {

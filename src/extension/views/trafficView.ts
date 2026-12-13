@@ -1,5 +1,10 @@
 import * as vscode from 'vscode'
-import { grpcStatusName, sessionForHost, type Transaction } from '../../shared/model'
+import {
+    dedupeSessions,
+    grpcStatusName,
+    sessionForHost,
+    type Transaction
+} from '../../shared/model'
 import { isTargetHost } from '../../shared/targets'
 import type { AgentClient } from '../client'
 import type { CertificateTrust } from '../environment/certificateTrust'
@@ -175,7 +180,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             const hosts = [...new Set(this.sessionEntries().map((e) => e.host))].sort()
             return [
                 ...hosts.map((host) => ({ kind: 'sessionHost' as const, host })),
-                ...(this.client.sessions?.() ?? [])
+                ...dedupeSessions(this.client.sessions?.() ?? [])
                     .filter((s) => s.enabled)
                     .map((s) => ({ kind: 'session' as const, id: s.id }))
             ]
@@ -282,7 +287,13 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                 vscode.TreeItemCollapsibleState.Collapsed
             )
             item.id = `session:${node.id}`
-            item.iconPath = new vscode.ThemeIcon('account')
+            // Highlight when the session's origin host (or any host it covers) is a target.
+            const sessionTarget =
+                (session?.host && isTargetHost(session.host, this.targets)) ||
+                this.forSession(node.id).some((t) => isTargetHost(t.host, this.targets))
+            item.iconPath = sessionTarget
+                ? new vscode.ThemeIcon('target', new vscode.ThemeColor('charts.yellow'))
+                : new vscode.ThemeIcon('account')
             item.contextValue = 'session'
             if (session?.requestOriginalId) {
                 item.description = `${session.method ?? ''} · ${
@@ -319,8 +330,12 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             const item = new vscode.TreeItem(node.host, vscode.TreeItemCollapsibleState.Expanded)
             item.id = `session-host:${node.host}`
             item.description = String(entries.length)
-            item.iconPath = new vscode.ThemeIcon('globe')
-            item.contextValue = 'session-host'
+            // Same target highlight as Hosts: subdomains of a target count too.
+            const target = isTargetHost(node.host, this.targets)
+            item.iconPath = target
+                ? new vscode.ThemeIcon('target', new vscode.ThemeColor('charts.yellow'))
+                : new vscode.ThemeIcon('globe')
+            item.contextValue = target ? 'session-host-target' : 'session-host'
             return item
         }
         if (node.kind === 'sessionEntry') {

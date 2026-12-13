@@ -1,0 +1,4 @@
+{
+    "ignores": ["vscode", "@vscode/test-electron", "@vscode/vsce"],
+    "ignoreDirs": ["third_party", "dist", "out", ".vscode-test", "vuln_app"]
+}

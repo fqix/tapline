@@ -23,7 +23,7 @@ import { CertificateTrust } from './environment/certificateTrust'
 import { ProtoIndex } from './environment/protoIndex'
 import { TrafficView, type TrafficNode } from './views/trafficView'
 import { TrafficPanel, type PanelActions } from './panels/trafficPanel'
-import { composeDraft } from '../webview/types/messages'
+import { composeDraft, type ComposeDraft } from '../webview/types/messages'
 import { configureMcp } from './commands/mcp'
 
 let client: AgentClient | undefined
@@ -606,6 +606,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         await actions.delete(view.forHost(node.host).map((t) => t.id))
     })
     command('tapline.clearCapturedSessions', async () => {
+        // Only drop the stored session definitions from the panel; the captured
+        // requests and the requests sent to sessions are records and survive.
         await client!.setSessions([])
     })
     command('tapline.clearCapturedSession', async (node?: TrafficNode) => {
@@ -615,6 +617,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
+    })
+    command('tapline.createAuthMatrix', async (node?: TrafficNode) => {
+        const t = one(node)
+        if (t) await panel.openAuthMatrix(t.id)
     })
     command('tapline.sendToSessions', async (node?: TrafficNode | { ids?: string[] }) => {
         const ids =
@@ -651,7 +657,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             replayOf: t.id
         })
     })
-    command('tapline.settings', () => settingsPanel.show())
+    command('tapline.settings', (draft?: ComposeDraft) => settingsPanel.show(draft))
     command('tapline.rules', () => panel.showPane('rules'))
     command('tapline.stats', () => panel.showPane('stats'))
     command('tapline.addBreakpoint', async (node?: TrafficNode) => {

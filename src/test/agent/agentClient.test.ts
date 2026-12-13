@@ -483,4 +483,28 @@ describe('capture agent client lifecycle', () => {
         expect(client.connected).toBe(true)
         expect(requests.filter((method) => method === 'hello')).toHaveLength(2)
     })
+
+    it('clears requests sent to Sessions from the persisted cache', async () => {
+        const updates: [string, unknown][] = []
+        client.dispose()
+        client = new AgentClient({
+            extension: { packageJSON: { version: '0.10.0' } },
+            extensionPath: directory,
+            globalStorageUri: { fsPath: directory },
+            globalState: {
+                get: () => undefined,
+                update: async (key: string, value: unknown) => {
+                    updates.push([key, value])
+                }
+            },
+            subscriptions: []
+        } as unknown as vscode.ExtensionContext)
+        await client.sendToSessions({ id: 't1', host: 'api.example.com' } as never)
+        expect(client.sessionEntries()).toHaveLength(1)
+        await client.clearSessionEntries()
+        expect(client.sessionEntries()).toEqual([])
+        expect(updates.at(-1)).toEqual(['tapline.sessionEntries', []])
+        await client.clearSessionEntries()
+        expect(updates).toHaveLength(2)
+    })
 })

@@ -3,7 +3,7 @@ import { isFiltered, quickFilters, type Filters, type Quick } from '../lib/filte
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
-import type { Layout, OobState, Pane } from '../types/messages'
+import type { ComposeDraft, Layout, OobState, Pane } from '../types/messages'
 import { IconButton } from './IconButton'
 
 const syntax = [
@@ -67,7 +67,8 @@ export function Toolbar({
     paused,
     selection,
     onClearSelection,
-    oob
+    oob,
+    authDraft
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -84,6 +85,7 @@ export function Toolbar({
     selection: string[]
     onClearSelection(): void
     oob?: OobState
+    authDraft?: ComposeDraft | null
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
@@ -324,7 +326,7 @@ export function Toolbar({
             <IconButton
                 icon="settings-gear"
                 title={t('settings')}
-                onClick={() => vscode.postMessage({ type: 'openSettings' })}
+                onClick={() => vscode.postMessage({ type: 'openSettings', draft: authDraft })}
             />
             <span className="toolbar-sep" />
             <IconButton

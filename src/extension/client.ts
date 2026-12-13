@@ -10,12 +10,13 @@ import { pipePath } from '../agent/paths'
 import type { Message, Request, Responses } from '../agent/protocol'
 import {
     applyRuleChange,
+    applySessionAuth,
+    dedupeSessions,
     defaultSettings,
     type AgentState,
     type BreakpointEdit,
     type ComposeRequest,
     type Event,
-    type Headers,
     type Rule,
     type Session,
     type SessionEntry,
@@ -187,15 +188,16 @@ export class AgentClient implements vscode.Disposable {
         await preferences.update('rules', rules)
     }
 
-    /** Session definitions from `tapline.sessions`. */
+    /** Session definitions from `tapline.sessions`, deduplicated by id and auth fingerprint. */
     sessions(): Session[] {
-        return preferences.get<Session[]>('sessions', [])
+        return dedupeSessions(preferences.get<Session[]>('sessions', []))
     }
 
-    /** Replace the whole session list. */
+    /** Replace the whole session list, dropping duplicate sessions. */
     async setSessions(sessions: Session[]) {
-        await preferences.update('sessions', sessions)
-        this.sessionsCache = sessions
+        const deduped = dedupeSessions(sessions)
+        await preferences.update('sessions', deduped)
+        this.sessionsCache = deduped
     }
 
     /** Requests sent to Sessions from the request table, in send order. */
@@ -206,10 +208,20 @@ export class AgentClient implements vscode.Disposable {
     /** Save `t` in Sessions as the next `#n` for its host, keeping a reference to it. */
     async sendToSessions(t: Transaction): Promise<SessionEntry> {
         const entry = nextSessionEntry(this.sessionEntriesCache, t)
+        // Already sent: nextSessionEntry returned the stored entry, so nothing changes.
+        if (this.sessionEntriesCache.includes(entry)) return entry
         this.sessionEntriesCache = [...this.sessionEntriesCache, entry]
         await this.context.globalState.update(this.sessionEntriesKey, this.sessionEntriesCache)
         this.events.fire({ type: 'state', state: this.state })
         return entry
+    }
+
+    /** Forget every request sent to Sessions; the tree lists them from this cache. */
+    async clearSessionEntries() {
+        if (!this.sessionEntriesCache.length) return
+        this.sessionEntriesCache = []
+        await this.context.globalState.update(this.sessionEntriesKey, this.sessionEntriesCache)
+        this.events.fire({ type: 'state', state: this.state })
     }
 
     /** The session explicitly assigned to a transaction, else the host-matched session. */
@@ -244,50 +256,27 @@ export class AgentClient implements vscode.Disposable {
             })
     }
 
-    /** Merge the owning session's headers into a request being composed/replayed. */
+    /** Merge the owning session's auth method into a request being composed/replayed. */
     mergeSessionHeaders(request: ComposeRequest): ComposeRequest {
         const transaction = this.transactions.get(request.replayOf ?? '')
         let session = transaction ? this.sessionFor(transaction) : undefined
-        let url = request.url
         if (!session) {
             try {
-                session = sessionForHost(this.sessions(), new URL(url).hostname)
+                session = sessionForHost(this.sessions(), new URL(request.url).hostname)
             } catch {
                 return request
             }
         }
-        if (!session) return request
-        const queryParams = session.credentials?.queryParams ?? {}
-        if (Object.keys(queryParams).length) {
-            try {
-                const parsed = new URL(url)
-                for (const [name, value] of Object.entries(queryParams))
-                    parsed.searchParams.set(name, value)
-                url = parsed.toString()
-            } catch {
-                // Keep the original URL; headers below still apply.
-            }
-        }
-        if (!session.headers || !Object.keys(session.headers).length)
-            return url === request.url ? request : { ...request, url }
-        const headers: Headers = { ...request.headers }
-        for (const [name, value] of Object.entries(session.headers)) headers[name] = value
-        return { ...request, url, headers }
+        return session ? applySessionAuth(request, session) : request
     }
 
-    /** Merge a specific session's headers into a request and send it through the proxy.
-     * `undefined` sends without any session headers (unauthenticated). */
+    /** Send a request with exactly one session's auth method, replacing any auth it carries.
+     * `undefined` sends unauthenticated (the request's own auth is stripped). */
     async composeWithSession(
         session: Session | undefined,
         request: ComposeRequest
     ): Promise<Transaction> {
-        let next = request
-        if (session && session.headers && Object.keys(session.headers).length) {
-            const headers: Headers = { ...request.headers }
-            for (const [name, value] of Object.entries(session.headers)) headers[name] = value
-            next = { ...request, headers }
-        }
-        return this.compose(next)
+        return this.compose(applySessionAuth(request, session, true))
     }
 
     get running() {

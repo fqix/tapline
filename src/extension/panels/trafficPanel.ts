@@ -272,6 +272,14 @@ export class TrafficPanel implements vscode.Disposable {
         this.postDetail()
     }
 
+    /**
+     * Focus one request and open the Auth Matrix pane for it, scoped to its host.
+     */
+    openAuthMatrix(id: string) {
+        this.focus(id)
+        this.post({ type: 'openAuthMatrix', id })
+    }
+
     /** Filter the table to one host and show its overview. */
     showHost(host: string, column = vscode.ViewColumn.Active) {
         this.ensure(column)
@@ -579,7 +587,7 @@ export class TrafficPanel implements vscode.Disposable {
         try {
             switch (message.type) {
                 case 'openSettings':
-                    await vscode.commands.executeCommand('tapline.settings')
+                    await vscode.commands.executeCommand('tapline.settings', message.draft)
                     return
                 case 'ready': {
                     this.ready = true
@@ -725,34 +733,68 @@ export class TrafficPanel implements vscode.Disposable {
                 case 'saveSessions':
                     return this.actions.saveSessions(message.sessions)
                 case 'matrix': {
-                    const results: MatrixCell[] = []
-                    for (const sessionId of message.spec.sessions) {
+                    const base = message.spec.request
+                    // The original response body, for the per-clone body comparison.
+                    const original = base.replayOf
+                        ? this.client.transactions.get(base.replayOf)
+                        : undefined
+                    const originalBody = original?.responseBody
+                    // A session is never sent twice in one run; each (session, method)
+                    // clone runs in parallel with the others.
+                    const sessionIds = [...new Set(message.spec.sessions)]
+                    const methodList = [...new Set(message.spec.methods)]
+                    const jobs: Promise<MatrixCell>[] = []
+                    for (const sessionId of sessionIds) {
                         const session =
                             sessionId === undefined
                                 ? undefined
                                 : this.client.sessions().find((s) => s.id === sessionId)
-                        for (const method of message.spec.methods) {
-                            const request = { ...message.spec.request, method }
-                            try {
-                                const sent = await this.actions.composeWithSession(session, request)
-                                results.push({
-                                    session: sessionId,
-                                    method,
-                                    status: sent.status,
-                                    duration: sent.duration,
-                                    bodySize: sent.responseBytes,
-                                    transactionId: sent.id
-                                })
-                            } catch (caught) {
-                                results.push({
-                                    session: sessionId,
-                                    method,
-                                    error: caught instanceof Error ? caught.message : String(caught)
-                                })
-                            }
+                        if (sessionId !== undefined && !session) {
+                            for (const method of methodList)
+                                jobs.push(
+                                    Promise.resolve({
+                                        session: sessionId,
+                                        method,
+                                        error: vscode.l10n.t('Unknown session')
+                                    } satisfies MatrixCell)
+                                )
+                            continue
+                        }
+                        for (const method of methodList) {
+                            jobs.push(
+                                (async () => {
+                                    try {
+                                        const sent = await this.actions.composeWithSession(
+                                            session,
+                                            { ...base, method }
+                                        )
+                                        return {
+                                            session: sessionId,
+                                            method,
+                                            status: sent.status,
+                                            duration: sent.duration,
+                                            bodySize: sent.responseBytes,
+                                            transactionId: sent.id,
+                                            bodySame:
+                                                original !== undefined
+                                                    ? sent.responseBody === originalBody
+                                                    : undefined
+                                        } satisfies MatrixCell
+                                    } catch (caught) {
+                                        return {
+                                            session: sessionId,
+                                            method,
+                                            error:
+                                                caught instanceof Error
+                                                    ? caught.message
+                                                    : String(caught)
+                                        } satisfies MatrixCell
+                                    }
+                                })()
+                            )
                         }
                     }
-                    this.post({ type: 'matrixResult', results })
+                    this.post({ type: 'matrixResult', results: await Promise.all(jobs) })
                     return
                 }
                 case 'resume':
@@ -1266,6 +1308,14 @@ function panelStrings(): Record<string, string> {
             'No callbacks yet. Start OOB and use {{OUT-OF-BAND}} in a payload.'
         ),
         matrix: vscode.l10n.t('Matrix'),
+        authMatrix: vscode.l10n.t('Auth Matrix'),
+        authMatrixHint: vscode.l10n.t(
+            'Resend this request with each selected session and compare the responses'
+        ),
+        authMatrixNeedSessions: vscode.l10n.t('Select at least two sessions for this host'),
+        authMatrixNoSessions: vscode.l10n.t(
+            'Fewer than two sessions match this host. Define at least two sessions for it in Settings.'
+        ),
         matrixHint: vscode.l10n.t(
             'Replay one request across sessions and methods to compare responses'
         ),
@@ -1273,6 +1323,12 @@ function panelStrings(): Record<string, string> {
         runMatrix: vscode.l10n.t('Run matrix'),
         running: vscode.l10n.t('Running…'),
         matrixRunning: vscode.l10n.t('Matrix running, results appear below'),
-        requestUrl: vscode.l10n.t('Request URL')
+        requestUrl: vscode.l10n.t('Request URL'),
+        statusCode: vscode.l10n.t('Status Code'),
+        responseSize: vscode.l10n.t('Response Size'),
+        responseTime: vscode.l10n.t('Response Time'),
+        bodyMatch: vscode.l10n.t('Body match'),
+        bodySame: vscode.l10n.t('identical'),
+        bodyDifferent: vscode.l10n.t('different')
     }
 }

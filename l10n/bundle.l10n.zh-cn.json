@@ -420,5 +420,10 @@
     "Pick transforms in order": "按顺序选择转换",
     "Apply chain": "应用组合",
     "Enable MCP in Settings to analyze traffic.": "请在设置中启用 MCP 后再分析流量。",
-    "Choose an analysis content other than Off in Settings.": "请在设置中选择“关闭”以外的分析内容。"
+    "Choose an analysis content other than Off in Settings.": "请在设置中选择“关闭”以外的分析内容。",
+    "Auth Matrix": "身份验证矩阵",
+    "Resend this request with each selected session and compare the responses": "用每个所选会话重新发送此请求并比较响应",
+    "Select at least two sessions for this host": "请为此主机选择至少两个会话",
+    "Fewer than two sessions match this host. Define at least two sessions for it in Settings.": "匹配此主机的会话少于两个。请在设置中为其定义至少两个会话。",
+    "Unknown session": "未知会话"
 }

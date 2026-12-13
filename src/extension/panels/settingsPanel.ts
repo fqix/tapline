@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { AgentClient } from '../client'
 import { preferences } from '../preferences'
 import { oob } from '../oob'
-import type { HostMessage, PanelMessage } from '../../webview/types/messages'
+import type { ComposeDraft, HostMessage, PanelMessage } from '../../webview/types/messages'
 
 type ProxyClient = Pick<AgentClient, 'running' | 'port'>
 const managed = new WeakMap<
@@ -65,6 +65,7 @@ export function synchronizeVSCodeProxy(client: ProxyClient, closing = false) {
 /** Settings owns an editor tab independently of the traffic view. */
 export class SettingsPanel implements vscode.Disposable {
     private panel?: vscode.WebviewPanel
+    private authDraft?: ComposeDraft | null
     private readonly changes = preferences.onDidChange(() => this.post())
     private readonly oobChanges = oob.onDidChange(() => this.post())
     private readonly configurationChanges = vscode.workspace.onDidChangeConfiguration((event) => {
@@ -88,8 +89,10 @@ export class SettingsPanel implements vscode.Disposable {
         })
     }
 
-    show() {
+    show(draft?: ComposeDraft) {
+        this.authDraft = draft ?? null
         if (this.panel) {
+            this.post()
             this.panel.reveal()
             return
         }
@@ -123,6 +126,7 @@ export class SettingsPanel implements vscode.Disposable {
         const current = `http://127.0.0.1:${this.client.port}`
         const message: HostMessage = {
             type: 'settings',
+            authDraft: this.authDraft ?? null,
             values: preferences.values(),
             mcp: { url: this.client.mcpUrl },
             oob: { running: oob.state.running, url: oob.url },

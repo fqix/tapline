@@ -18,14 +18,30 @@ All notable changes to Tapline are documented here. The format follows
   sessions still merge their auth headers, cookies and token query parameters into matching
   captured and replayed requests, and can be replayed from their inline action. The old
   Sessions tab and its add/edit form are gone; Matrix and OOB moved under the Composer.
+- **Auth Matrix** on a clicked request (comparison icon in the inspector header, or
+  **Create Auth Matrix** in the request's context menu): pick at least two sessions in
+  scope of the request's host via checkboxes and run the matrix; the same request is
+  resent with each session's auth method only (existing auth is replaced), the clones are
+  sent in parallel, and the results table shows, per selected session, the status code,
+  response size, response time and whether the response body matches the original. Hosts under **Sessions**
+  that are subdomains of a configured target now get the same target highlight as in Hosts.
+  Sessions are deduplicated by id and by auth fingerprint (on save, on read and in the tree),
+  sending a request to Sessions twice no longer duplicates its entry, and only auth headers,
+  auth cookies and auth query parameters (tokens, JWT, API keys, ...) are ever applied from a
+  session — the unauthenticated matrix row sends no auth at all.
 - Sessions in the sidebar tree can be cleared from the context menu, like hosts: **Clear this
-  session** on a session and **Clear all** on the Sessions heading remove the captured requests
-  on the hosts matching the session's patterns (host-based, not just the request the session
-  was derived from).
+  session** on a session and **Clear all** on the Sessions heading only remove the session
+  definitions from the panel; captured requests and requests sent to sessions are records
+  and are kept.
 - **Settings → Security tests** tab (below _Filters_): the auth security test catalog grouped
   by module (1–7) with a master checkbox per module and one checkbox per submodule
   (1.1, 1.5, 7.1, …). Every test starts enabled; uncheck to disable it, and disabled tests are
   left out of the applicable-test catalog.
+- The Security tests tab now filters by the selected request: `detectAuthMechanisms` inspects
+  its headers, URL and body (JWT, SAML, OAuth2/OIDC, WS-Federation, CAS markers) and only
+  the tests of the detected modules are listed, with `auth::common` always shown. When no
+  specific mechanism is detected, the tab notes "No specific auth mechanism detected.
+  Showing common tests.".
 - Complete auth security test catalog (`authTests.ts`): all 107 probes across the JWT,
   OAuth2/OIDC, SAML, WS-Federation, CAS, SSO-chain and cross-cutting modules now have a
   concrete draft mutation (or, for replay/observation probes, an unchanged resend) and a

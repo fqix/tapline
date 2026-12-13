@@ -116,6 +116,8 @@ export type HostMessage =
     | {
           type: 'settings'
           values: Record<string, unknown>
+          /** Request whose auth mechanisms filter the Security Tests (null = none). */
+          authDraft?: ComposeDraft | null
           /** Endpoint the agent currently serves, for the MCP section. */
           mcp?: { url?: string }
           /** OOB endpoint state for the OOB section. */
@@ -157,6 +159,8 @@ export type HostMessage =
     | { type: 'search'; query: string; ids: string[]; scanned?: string[] }
     /** Open a side pane; `draft` prefills the (Re)Play request. */
     | { type: 'pane'; pane: Pane; draft?: ComposeDraft }
+    /** Open the Auth Matrix pane for one request (triggered from the tree context menu). */
+    | { type: 'openAuthMatrix'; id: string }
     /** Result of `importCurl`: the draft to show, plus what could not be imported. */
     | { type: 'curl'; draft?: ComposeDraft; warnings: string[]; error?: string }
     /** A file chosen for a map-local rule. */
@@ -184,7 +188,8 @@ export type HostMessage =
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
     | { type: 'setVSCodeProxy' | 'removeVSCodeProxy' }
-    | { type: 'openSettings' | 'closeSettings' | 'openRules' | 'openMcp' }
+    | { type: 'openSettings'; draft?: ComposeDraft | null }
+    | { type: 'closeSettings' | 'openRules' | 'openMcp' }
     | { type: 'loadSettings' }
     | { type: 'saveSetting'; key: string; value: unknown }
     | { type: 'ready' }
@@ -285,6 +290,8 @@ export interface MatrixCell {
     bodySize?: number
     error?: string
     transactionId?: string
+    /** Whether the response body matches the original request's response body. */
+    bodySame?: boolean
 }
 
 /** Specification of a matrix run: one base request, chosen sessions and methods. */

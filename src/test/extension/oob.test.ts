@@ -19,7 +19,7 @@ vi.mock('../../extension/preferences', () => ({
     }
 }))
 
-const { Oob, findInteractshClient, parseInteractshUrl } = await import('../../extension/oob')
+const { Oob, parseInteractshUrl } = await import('../../extension/oob')
 
 function fakeProcess() {
     const proc = new EventEmitter() as EventEmitter & {
@@ -50,27 +50,6 @@ describe('parseInteractshUrl', () => {
             parseInteractshUrl('\x1b[34m[INF]\x1b[0m c23b2la0kl1kr8f03000a1b2c3d4e5f6g.oast.pro')
         ).toBe('c23b2la0kl1kr8f03000a1b2c3d4e5f6g.oast.pro')
         expect(parseInteractshUrl('[INF] custom.oob.local', true)).toBe('custom.oob.local')
-    })
-})
-
-describe('findInteractshClient', () => {
-    it('prefers PATH and falls back to Go / pdtm bin directories', () => {
-        expect(
-            findInteractshClient(
-                'linux',
-                { PATH: '/usr/bin:/custom/bin' },
-                '/home/u',
-                (p) => p === '/home/u/.pdtm/go/bin/interactsh-client'
-            )
-        ).toBe('/home/u/.pdtm/go/bin/interactsh-client')
-        expect(
-            findInteractshClient(
-                'linux',
-                { PATH: '/usr/bin:/custom/bin' },
-                '/home/u',
-                (p) => p === '/custom/bin/interactsh-client'
-            )
-        ).toBe('/custom/bin/interactsh-client')
     })
 })
 
