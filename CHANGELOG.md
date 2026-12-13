@@ -23,6 +23,11 @@ All notable changes to Tapline are documented here. The format follows
   sessions still merge their auth headers, cookies and token query parameters into matching
   captured and replayed requests, and can be replayed from their inline action. The old
   Sessions tab and its add/edit form are gone; Matrix and OOB moved under the Composer.
+- **Send to Authorizer** in the request context menu (sidebar tree and traffic table):
+  pick at least one session belonging to the request's subdomain (Anonymous always runs
+  implicitly, its auth stripped) and compare the responses side by side — Anonymous as
+  column 1, then each session's status, length and time. A session returning the same
+  status and length as Anonymous, or the same response as another session, is flagged.
 - **Auth Matrix** on a clicked request (comparison icon in the inspector header, or
   **Create Auth Matrix** in the request's context menu): pick at least two sessions in
   scope of the request's host via checkboxes and run the matrix; the same request is

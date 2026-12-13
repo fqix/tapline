@@ -1482,3 +1482,41 @@ table.stats td.seq {
     font-size: var(--font-size-small);
     max-width: 260px;
 }
+
+/* ---- authorizer results matrix ---- */
+.authorizer-table {
+    display: grid;
+    gap: 1px;
+    margin-top: 12px;
+    overflow-x: auto;
+    background: var(--border-faint);
+}
+.authorizer-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    background: var(--vscode-editorBackground);
+    min-width: 0;
+}
+.authorizer-head {
+    font-weight: 600;
+}
+.authorizer-row-label {
+    color: var(--vscode-descriptionForeground);
+}
+.authorizer-session {
+    overflow-wrap: anywhere;
+}
+.authorizer-flag {
+    font-size: var(--font-size-small);
+    font-weight: 600;
+}
+.authorizer-match {
+    color: var(--vscode-errorForeground);
+    background: var(--vscode-inputValidation-errorBackground);
+}
+.authorizer-identical {
+    color: var(--vscode-editorWarning-foreground);
+    background: var(--vscode-inputValidation-warningBackground);
+}

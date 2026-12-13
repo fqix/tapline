@@ -55,6 +55,8 @@ export function App() {
         runMatrix,
         authMatrixFor,
         setAuthMatrixFor,
+        authorizerFor,
+        setAuthorizerFor,
         noise,
         curlImport,
         setCurlImport,
@@ -205,6 +207,8 @@ export function App() {
     // The Auth Matrix pane opened from a tree context menu shows for that request.
     const authMatrixDetail =
         authMatrixFor && detail && detail.id === authMatrixFor ? detail : undefined
+    const authorizerDetail =
+        authorizerFor && detail && detail.id === authorizerFor ? detail : undefined
     const second =
         pane === 'rules' ? (
             <Rules rules={rules} onChange={setRules} onClose={closePane} />
@@ -250,6 +254,16 @@ export function App() {
             />
         ) : pane === 'stats' ? (
             <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
+        ) : authorizerDetail ? (
+            <Matrix
+                request={composeRequest(composeDraft(authorizerDetail))}
+                sessions={sessions}
+                matrixResults={matrixResults}
+                runMatrix={runMatrix}
+                onClose={() => setAuthorizerFor(undefined)}
+                host={authorizerDetail.host}
+                authorizer
+            />
         ) : authMatrixDetail ? (
             <Matrix
                 request={composeRequest(composeDraft(authMatrixDetail))}

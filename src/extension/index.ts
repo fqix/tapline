@@ -646,6 +646,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         const t = one(node)
         if (t) await panel.openAuthMatrix(t.id)
     })
+    command('tapline.sendToAuthorizer', async (node?: TrafficNode) => {
+        const t = one(node)
+        if (t) await panel.openAuthorizer(t.id)
+    })
     command('tapline.sendToSessions', async (node?: TrafficNode | { ids?: string[] }) => {
         const ids =
             node && 'ids' in node && Array.isArray(node.ids) && node.ids.length

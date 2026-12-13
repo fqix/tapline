@@ -52,6 +52,7 @@
     "config.grpc.protoFiles": "Glob patterns (relative to the workspace) or absolute paths of .proto files used to decode gRPC messages with field names. Without a matching schema, messages are decoded by field number.",
     "command.compose": "Fuzz…",
     "command.createAuthMatrix": "Create Auth Matrix",
+    "command.sendToAuthorizer": "Send to Authorizer",
     "command.sendToFuzzer": "Send to Fuzzer",
     "command.sendToSessions": "Send to Sessions",
     "command.bypass403": "Bypass 401/403…",

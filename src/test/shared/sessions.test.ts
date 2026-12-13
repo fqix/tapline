@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
     applySessionAuth,
+    authorizerFlags,
     clearAllSessions,
     clearHostSessions,
     clearSession,
@@ -8,6 +9,7 @@ import {
     isAuthName,
     nextSessionEntry,
     sessionAuth,
+    sessionsForAuthorizer,
     sessionsInScope,
     type ComposeRequest,
     type Session
@@ -132,6 +134,77 @@ describe('dedupeSessions', () => {
             everywhere
         ])
         expect(sessionsInScope([scoped, disabled], 'static.example.com')).toEqual([])
+    })
+})
+
+describe('sessionsForAuthorizer', () => {
+    it('keeps sessions from the same subdomain and drops other domains', () => {
+        const captured = session({
+            id: 'cap',
+            host: 'app.example.com',
+            hostPatterns: [],
+            headers: { Authorization: 'Bearer cap' }
+        })
+        const pattern = session({ id: 'pat', hostPatterns: ['*.example.com'] })
+        const apex = session({
+            id: 'apex',
+            hostPatterns: ['example.com'],
+            headers: { Authorization: 'Bearer apex' }
+        })
+        const global = session({
+            id: 'glob',
+            hostPatterns: [],
+            headers: { Authorization: 'Bearer glob' }
+        })
+        const other = session({
+            id: 'other',
+            host: 'api.other.net',
+            hostPatterns: [],
+            headers: { Authorization: 'Bearer other' }
+        })
+        const disabled = session({ id: 'off', host: 'app.example.com', enabled: false })
+        expect(
+            sessionsForAuthorizer(
+                [captured, pattern, apex, global, other, disabled],
+                'api.example.com'
+            ).map((s) => s.id)
+        ).toEqual(['cap', 'pat', 'apex', 'glob'])
+    })
+
+    it('does not treat different IPs as the same subdomain', () => {
+        const ip = session({ id: 'ip', host: '10.0.0.1', hostPatterns: [] })
+        expect(sessionsForAuthorizer([ip], '192.168.0.1')).toEqual([])
+        expect(sessionsForAuthorizer([ip], '10.0.0.1')).toEqual([ip])
+    })
+})
+
+describe('authorizerFlags', () => {
+    const anonymous = { status: 401, bodySize: 42 }
+    it('flags a session matching the anonymous status and length', () => {
+        expect(authorizerFlags({ status: 401, bodySize: 42 }, anonymous, [])).toEqual({
+            matchesAnonymous: true,
+            identicalToPeer: false
+        })
+        expect(authorizerFlags({ status: 401, bodySize: 43 }, anonymous, []).matchesAnonymous).toBe(
+            false
+        )
+        expect(authorizerFlags({ status: 200, bodySize: 42 }, anonymous, []).matchesAnonymous).toBe(
+            false
+        )
+    })
+
+    it('flags a session identical to another session, and never flags errors', () => {
+        const peer = { status: 200, bodySize: 100 }
+        expect(authorizerFlags({ status: 200, bodySize: 100 }, anonymous, [peer])).toEqual({
+            matchesAnonymous: false,
+            identicalToPeer: true
+        })
+        expect(
+            authorizerFlags({ status: 401, bodySize: 42, error: 'boom' }, anonymous, [
+                { status: 401, bodySize: 42 }
+            ])
+        ).toEqual({ matchesAnonymous: false, identicalToPeer: false })
+        expect(authorizerFlags(undefined, anonymous, [peer]).matchesAnonymous).toBe(false)
     })
 })
 

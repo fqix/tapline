@@ -52,6 +52,7 @@
     "config.grpc.protoFiles": "用于解码 gRPC 消息的 .proto 文件：相对工作区的 glob 或绝对路径。没有匹配的 schema 时按字段编号解码。",
     "command.compose": "（重）放请求…",
     "command.createAuthMatrix": "创建认证矩阵",
+    "command.sendToAuthorizer": "发送到 Authorizer",
     "command.sendToFuzzer": "发送到模糊测试",
     "command.sendToSessions": "发送到会话",
     "command.bypass403": "绕过 401/403…",

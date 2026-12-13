@@ -297,6 +297,12 @@ export class TrafficPanel implements vscode.Disposable {
         this.post({ type: 'openAuthMatrix', id })
     }
 
+    /** Focus one request and open the Authorizer pane for it (anonymous baseline always runs). */
+    openAuthorizer(id: string) {
+        this.focus(id)
+        this.post({ type: 'openAuthorizer', id })
+    }
+
     /** Filter the table to one host and show its overview. */
     showHost(host: string, column = vscode.ViewColumn.Active) {
         this.ensure(column)
@@ -1322,6 +1328,17 @@ function panelStrings(): Record<string, string> {
         matrixHint: vscode.l10n.t(
             'Replay one request across sessions and methods to compare responses'
         ),
+        authorizer: vscode.l10n.t('Authorizer'),
+        authorizerHint: vscode.l10n.t(
+            'Replay this request anonymously and with each selected session, then compare the responses'
+        ),
+        authorizerNeedSession: vscode.l10n.t('Select at least one session'),
+        authorizerNoSessions: vscode.l10n.t(
+            'No sessions belong to this subdomain. Define at least one session for it in Settings.'
+        ),
+        anonymous: vscode.l10n.t('Anonymous'),
+        matchesAnonymous: vscode.l10n.t('Matches anonymous'),
+        identicalResponse: vscode.l10n.t('Identical to another session'),
         noSession: vscode.l10n.t('No session (unauthenticated)'),
         runMatrix: vscode.l10n.t('Run matrix'),
         running: vscode.l10n.t('Running…'),

@@ -290,6 +290,12 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.sendToAuthorizer",
+                "title": "%command.sendToAuthorizer%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
                 "command": "tapline.sendToFuzzer",
                 "title": "%command.sendToFuzzer%",
                 "category": "Tapline",
@@ -681,6 +687,11 @@
                     "group": "3_act@5"
                 },
                 {
+                    "command": "tapline.sendToAuthorizer",
+                    "when": "view == tapline.traffic && viewItem == transaction",
+                    "group": "3_act@6"
+                },
+                {
                     "command": "tapline.sendToFuzzer",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "3_act@4"
@@ -793,6 +804,10 @@
                     "when": "false"
                 },
                 {
+                    "command": "tapline.sendToAuthorizer",
+                    "when": "false"
+                },
+                {
                     "command": "tapline.sendContext",
                     "when": "false"
                 },
@@ -895,6 +910,11 @@
                     "command": "tapline.sendToSessions",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "2_act@8"
+                },
+                {
+                    "command": "tapline.sendToAuthorizer",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@9"
                 },
                 {
                     "command": "tapline.openText",

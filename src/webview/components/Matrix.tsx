@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
+    authorizerFlags,
     dedupeSessions,
+    sessionsForAuthorizer,
     sessionsInScope,
     type ComposeRequest,
     type Session,
@@ -26,7 +28,8 @@ export function Matrix({
     matrixResults,
     runMatrix,
     onClose,
-    host
+    host,
+    authorizer
 }: {
     request: ComposeRequest
     sessions: Session[]
@@ -35,15 +38,23 @@ export function Matrix({
     onClose(): void
     /** Set for the Auth Matrix on a clicked request: only sessions in scope of this host, >=2 required, method fixed. */
     host?: string
+    /** Authorizer mode: same-subdomain sessions only, >=1 required, Anonymous always runs as column 1. */
+    authorizer?: boolean
 }) {
-    const scoped = host !== undefined
+    const scoped = host !== undefined || authorizer === true
     const candidates = useMemo(
-        () => (host ? sessionsInScope(sessions, host) : dedupeSessions(sessions)),
-        [sessions, host]
+        () =>
+            authorizer
+                ? sessionsForAuthorizer(sessions, host ?? '')
+                : host
+                  ? sessionsInScope(sessions, host)
+                  : dedupeSessions(sessions),
+        [sessions, host, authorizer]
     )
     const enabledCandidates = candidates.filter((s) => s.enabled)
+    const preselect = authorizer ? 1 : 2
     const [selectedSessions, setSelectedSessions] = useState<(string | undefined)[]>(() =>
-        scoped ? enabledCandidates.slice(0, 2).map((s) => s.id) : [undefined]
+        scoped ? enabledCandidates.slice(0, preselect).map((s) => s.id) : [undefined]
     )
     const [selectedMethods, setSelectedMethods] = useState<string[]>(() => [
         scoped ? request.method : 'GET'
@@ -51,11 +62,11 @@ export function Matrix({
     const [running, setRunning] = useState(false)
     const touched = useRef(false)
 
-    // Sessions arrive asynchronously; until the user picks, pre-select the first two in scope.
+    // Sessions arrive asynchronously; until the user picks, pre-select the first in scope (two for Auth Matrix).
     const candidateKey = enabledCandidates.map((s) => s.id).join('\n')
     useEffect(() => {
         if (scoped && !touched.current)
-            setSelectedSessions(enabledCandidates.slice(0, 2).map((s) => s.id))
+            setSelectedSessions(enabledCandidates.slice(0, preselect).map((s) => s.id))
         // enabledCandidates is derived from candidateKey.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [candidateKey, scoped])
@@ -80,7 +91,10 @@ export function Matrix({
         setRunning(true)
         runMatrix({
             request,
-            sessions: selectedSessions,
+            // Authorizer: the anonymous baseline (undefined session) always runs first.
+            sessions: authorizer
+                ? [undefined, ...selectedSessions.filter((id) => id !== undefined)]
+                : selectedSessions,
             methods: selectedMethods
         })
     }
@@ -116,30 +130,68 @@ export function Matrix({
         privilege: 'none'
     }
 
-    const allOptions = privilegeOrder.flatMap((priv) => {
-        const sessionsInPriv = enabledCandidates.filter((s) => privOf(s) === priv)
-        if (!sessionsInPriv.length && priv !== 'none') return []
-        return [
-            { type: 'group' as const, privilege: priv, label: privilegeLabel(priv) },
-            ...sessionsInPriv.map((s) => ({ type: 'session' as const, session: s })),
-            ...(priv === 'none' ? [{ type: 'session' as const, session: noSessionOption }] : [])
-        ]
-    })
+    // Authorizer lists its sessions flat; the other modes group by privilege (plus No session).
+    const allOptions = authorizer
+        ? enabledCandidates.map((s) => ({ type: 'session' as const, session: s }))
+        : privilegeOrder.flatMap((priv) => {
+              const sessionsInPriv = enabledCandidates.filter((s) => privOf(s) === priv)
+              if (!sessionsInPriv.length && priv !== 'none') return []
+              return [
+                  { type: 'group' as const, privilege: priv, label: privilegeLabel(priv) },
+                  ...sessionsInPriv.map((s) => ({ type: 'session' as const, session: s })),
+                  ...(priv === 'none'
+                      ? [{ type: 'session' as const, session: noSessionOption }]
+                      : [])
+              ]
+          })
 
     const realSelected = selectedSessions.filter((id) => id !== undefined).length
-    const minSessions = scoped ? 2 : 1
+    const minSessions = authorizer ? 1 : scoped ? 2 : 1
     const canRun =
         !running &&
         selectedSessions.length > 0 &&
         selectedMethods.length > 0 &&
         realSelected >= minSessions
 
+    // Authorizer verdicts: each session column against the anonymous baseline and its peers.
+    const anonymousCell = cellFor(undefined, request.method)
+    const authorizerColumns = selectedSessions
+        .filter((id) => id !== undefined)
+        .map((id) => ({ id: id as string, cell: cellFor(id, request.method) }))
+        .map((col, index, cols) => ({
+            ...col,
+            flags: authorizerFlags(
+                col.cell,
+                anonymousCell,
+                cols.flatMap((peer, i) => (i !== index && peer.cell ? [peer.cell] : []))
+            )
+        }))
+    const authorizerRows = [
+        {
+            label: t('statusCode'),
+            value: (c?: MatrixCell) => (c?.error ? c.error : c ? String(c.status ?? '—') : '—')
+        },
+        { label: t('responseSize'), value: (c?: MatrixCell) => (c ? `${c.bodySize ?? 0} B` : '—') },
+        {
+            label: t('responseTime'),
+            value: (c?: MatrixCell) => (c ? `${c.duration ?? 0} ms` : '—')
+        }
+    ]
+
     return (
         <div className="inspector pane matrix">
             <header className="inspector-head">
                 <span className="codicon codicon-comparison" aria-hidden="true" />
-                <span className="title">{scoped ? t('authMatrix') : t('matrix')}</span>
-                <span className="muted">{scoped ? t('authMatrixHint') : t('matrixHint')}</span>
+                <span className="title">
+                    {authorizer ? t('authorizer') : scoped ? t('authMatrix') : t('matrix')}
+                </span>
+                <span className="muted">
+                    {authorizer
+                        ? t('authorizerHint')
+                        : scoped
+                          ? t('authMatrixHint')
+                          : t('matrixHint')}
+                </span>
                 <span className="actions">
                     <IconButton icon="close" title={t('close')} onClick={onClose} />
                 </span>
@@ -208,10 +260,16 @@ export function Matrix({
                         </div>
                     )}
                 </div>
-                {scoped && enabledCandidates.length < 2 && (
+                {authorizer && enabledCandidates.length === 0 && (
+                    <p className="muted">{t('authorizerNoSessions')}</p>
+                )}
+                {authorizer && enabledCandidates.length > 0 && realSelected < 1 && (
+                    <p className="muted">{t('authorizerNeedSession')}</p>
+                )}
+                {!authorizer && scoped && enabledCandidates.length < 2 && (
                     <p className="muted">{t('authMatrixNoSessions')}</p>
                 )}
-                {scoped && enabledCandidates.length >= 2 && realSelected < 2 && (
+                {!authorizer && scoped && enabledCandidates.length >= 2 && realSelected < 2 && (
                     <p className="muted">{t('authMatrixNeedSessions')}</p>
                 )}
                 <div className="matrix-actions">
@@ -224,7 +282,77 @@ export function Matrix({
                         {running ? t('running') : t('runMatrix')}
                     </button>
                 </div>
-                {matrixResults.length > 0 && (
+                {authorizer && matrixResults.length > 0 && (
+                    <div
+                        className="authorizer-table"
+                        style={{
+                            gridTemplateColumns: `10rem repeat(${authorizerColumns.length + 1}, minmax(7rem, 1fr))`
+                        }}
+                    >
+                        <div className="authorizer-cell authorizer-head" />
+                        <div className="authorizer-cell authorizer-head">{t('anonymous')}</div>
+                        {authorizerColumns.map(({ id, flags }) => (
+                            <div
+                                key={id}
+                                className={`authorizer-cell authorizer-head${
+                                    flags.matchesAnonymous
+                                        ? ' authorizer-match'
+                                        : flags.identicalToPeer
+                                          ? ' authorizer-identical'
+                                          : ''
+                                }`}
+                            >
+                                <span className="authorizer-session">{sessionLabel(id)}</span>
+                                {flags.matchesAnonymous && (
+                                    <span className="authorizer-flag">{t('matchesAnonymous')}</span>
+                                )}
+                                {!flags.matchesAnonymous && flags.identicalToPeer && (
+                                    <span className="authorizer-flag">
+                                        {t('identicalResponse')}
+                                    </span>
+                                )}
+                            </div>
+                        ))}
+                        {authorizerRows.map((row) => (
+                            <Fragment key={row.label}>
+                                <div className="authorizer-cell authorizer-row-label">
+                                    {row.label}
+                                </div>
+                                <div
+                                    key={`${row.label}-anonymous`}
+                                    className="authorizer-cell"
+                                    title={
+                                        anonymousCell
+                                            ? `${anonymousCell.status ?? '—'} · ${anonymousCell.duration ?? 0} ms · ${anonymousCell.bodySize ?? 0} B${anonymousCell.error ? ` · ${anonymousCell.error}` : ''}`
+                                            : '—'
+                                    }
+                                >
+                                    {row.value(anonymousCell)}
+                                </div>
+                                {authorizerColumns.map(({ id, cell, flags }) => (
+                                    <div
+                                        key={`${row.label}-${id}`}
+                                        className={`authorizer-cell${
+                                            flags.matchesAnonymous
+                                                ? ' authorizer-match'
+                                                : flags.identicalToPeer
+                                                  ? ' authorizer-identical'
+                                                  : ''
+                                        }`}
+                                        title={
+                                            cell
+                                                ? `${cell.status ?? '—'} · ${cell.duration ?? 0} ms · ${cell.bodySize ?? 0} B${cell.error ? ` · ${cell.error}` : ''}`
+                                                : '—'
+                                        }
+                                    >
+                                        {row.value(cell)}
+                                    </div>
+                                ))}
+                            </Fragment>
+                        ))}
+                    </div>
+                )}
+                {!authorizer && matrixResults.length > 0 && (
                     <div className="matrix-grid">
                         <div className="matrix-header-cell">{t('session')}</div>
                         {selectedMethods.map((method) => (
@@ -289,7 +417,7 @@ export function Matrix({
                         })}
                     </div>
                 )}
-                {scoped && matrixResults.length > 0 && (
+                {scoped && !authorizer && matrixResults.length > 0 && (
                     <div className="matrix-summary">
                         {selectedSessions
                             .filter((id) => id !== undefined)

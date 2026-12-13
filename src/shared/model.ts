@@ -327,6 +327,71 @@ export function sessionsInScope(sessions: readonly Session[], host: string): Ses
     )
 }
 
+/** Last two labels of a host, approximately its registrable domain; IPs and short hosts are their own. */
+export function registrableDomain(host: string): string {
+    const h = host.trim().toLowerCase().replace(/\.$/, '')
+    const labels = h.split('.').filter(Boolean)
+    if (labels.length <= 2 || /^\d+$/.test(labels[labels.length - 1] ?? '')) return h
+    return labels.slice(-2).join('.')
+}
+
+/** Whether two hosts sit under the same registrable domain (e.g. `api.` and `app.example.com`). */
+export function sameSubdomain(a: string, b: string): boolean {
+    return !!a && !!b && registrableDomain(a) === registrableDomain(b)
+}
+
+/**
+ * Enabled, deduplicated sessions belonging to `host`'s subdomain: captured from a host
+ * under it, scoped to it by pattern, or global (no host and no patterns).
+ */
+export function sessionsForAuthorizer(sessions: readonly Session[], host: string): Session[] {
+    return dedupeSessions(
+        sessions.filter((s) => {
+            if (!s.enabled) return false
+            if (s.host) return sameSubdomain(s.host, host)
+            if (!s.hostPatterns?.length) return true
+            return (
+                isHostIntercepted(s.hostPatterns, host) ||
+                s.hostPatterns.some(
+                    (p) => !p.startsWith('!') && sameSubdomain(p.trim().replace(/^\*\./, ''), host)
+                )
+            )
+        })
+    )
+}
+
+/** The response facts an Authorizer verdict compares. */
+export interface AuthorizerCellLike {
+    status?: number
+    bodySize?: number
+    error?: string
+}
+
+/**
+ * Whether a session's response looks like the anonymous one (same status and length:
+ * the auth check may not be enforced) or like another session's (same data regardless
+ * of identity). Errors never match.
+ */
+export function authorizerFlags(
+    cell: AuthorizerCellLike | undefined,
+    anonymous: AuthorizerCellLike | undefined,
+    peers: readonly AuthorizerCellLike[]
+): { matchesAnonymous: boolean; identicalToPeer: boolean } {
+    const same = (a?: AuthorizerCellLike, b?: AuthorizerCellLike) =>
+        !!a &&
+        !!b &&
+        !a.error &&
+        !b.error &&
+        a.status !== undefined &&
+        a.status === b.status &&
+        a.bodySize !== undefined &&
+        a.bodySize === b.bodySize
+    return {
+        matchesAnonymous: same(cell, anonymous),
+        identicalToPeer: peers.some((peer) => same(cell, peer))
+    }
+}
+
 function cookieHeader(
     headers: Headers
 ): { key: string; cookies: Record<string, string> } | undefined {

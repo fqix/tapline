@@ -164,6 +164,8 @@ export type HostMessage =
     | { type: 'pane'; pane: Pane; draft?: ComposeDraft }
     /** Open the Auth Matrix pane for one request (triggered from the tree context menu). */
     | { type: 'openAuthMatrix'; id: string }
+    /** Open the Authorizer pane for one request (triggered from the request context menu). */
+    | { type: 'openAuthorizer'; id: string }
     /** Result of `importCurl`: the draft to show, plus what could not be imported. */
     | { type: 'curl'; draft?: ComposeDraft; warnings: string[]; error?: string }
     /** A file chosen for a map-local rule. */

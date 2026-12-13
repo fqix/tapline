@@ -80,6 +80,8 @@ export function useTraffic() {
     const [matrixResults, setMatrixResults] = useState<MatrixCell[]>([])
     /** Request id of the Auth Matrix pane opened from the tree context menu. */
     const [authMatrixFor, setAuthMatrixFor] = useState<string | undefined>()
+    /** Request id of the Authorizer pane opened from the request context menu. */
+    const [authorizerFor, setAuthorizerFor] = useState<string | undefined>()
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
@@ -273,6 +275,9 @@ export function useTraffic() {
                 case 'openAuthMatrix':
                     setAuthMatrixFor(message.id)
                     return
+                case 'openAuthorizer':
+                    setAuthorizerFor(message.id)
+                    return
                 case 'oobState':
                     setOob(message.oob)
                     return
@@ -352,6 +357,8 @@ export function useTraffic() {
         runMatrix,
         authMatrixFor,
         setAuthMatrixFor,
+        authorizerFor,
+        setAuthorizerFor,
         noise,
         curlImport,
         setCurlImport,
