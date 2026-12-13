@@ -27,7 +27,6 @@ export type Request =
           method: 'annotate'
           transaction: string
           note?: string
-          marked?: boolean
           color?: HighlightColor | null
       }
     | { method: 'compose'; request: ComposeRequest }

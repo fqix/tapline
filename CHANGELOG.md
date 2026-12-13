@@ -5,6 +5,11 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The request context menu no longer lists _Common Auth Tests_ between _Send to Fuzzer_ and
+  _Send to Security_; it remains under _Send to Security_, renamed to _Test Commons_.
+
 ### Added
 
 - **Settings → Out-of-band (OOB)**: enable or disable the interactsh endpoint, start it
@@ -122,7 +127,7 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
-- Fuzzing in (Re)Play: mark `$FUZZ$` positions in the URL, headers or body, load local
+- Fuzzing in Fuzz: mark `$FUZZ$` positions in the URL, headers or body, load local
   wordlists and send one request per payload with live progress and a stop control.
   _Send to Fuzzer_ is available from the traffic views, context menus and inspector.
 - Highlight suspicious parameter names (SSRF, SQLi, XSS, LFI, open redirect, RCE) in the
@@ -132,7 +137,7 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Changed
 
-- The composer is now (Re)Play, and selecting a row in the traffic table prefills it.
+- The composer is now Fuzz, and selecting a row in the traffic table prefills it.
 - Upgrade bundled sing-box core from 1.14.3 to 1.14.4 and align the inspection
   engine's QUIC dependency with upstream.
 

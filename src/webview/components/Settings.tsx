@@ -12,8 +12,7 @@ import {
     authTestsEnabledPreferenceKey,
     isAuthTestsPreferenceKey
 } from '../../shared/preferences'
-import { authTests, detectAuthMechanisms, type AuthTest } from '../lib/authTests'
-import type { ComposeDraft } from '../types/messages'
+import { authTests, type AuthTest } from '../lib/authTests'
 import {
     captureEnvironment,
     PROFILES,
@@ -120,8 +119,6 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [status, setStatus] = useState('')
     const [pending, setPending] = useState(false)
     const [query, setQuery] = useState('')
-    /** Draft of the selected request, sent with the settings message. */
-    const [authDraft, setAuthDraft] = useState<ComposeDraft | null | undefined>(undefined)
     const [category, setCategory] = useState<SettingsCategory>('all')
     const [selectedExamples, setSelectedExamples] = useState<Record<string, string>>({})
     const locale = zh ? 'zh' : 'en'
@@ -141,13 +138,8 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
         ([key]) => category === 'all' || settingsCatalog[key]?.category === category
     )
     // Security Tests list is filtered to the modules detected for the selected request.
-    const activeAuthModules =
-        authDraft === undefined || authDraft === null ? undefined : detectAuthMechanisms(authDraft)
-    const visibleAuthModules =
-        activeAuthModules === undefined
-            ? authModules
-            : authModules.filter(([module]) => activeAuthModules.includes(module))
-    const onlyCommon = activeAuthModules !== undefined && activeAuthModules.length <= 1
+    // Security Tests list shows every module regardless of the detected auth mechanism.
+    const visibleAuthModules = authModules
     const categories = [
         { id: 'all' as const, en: 'All settings', zh: '全部设置' },
         ...settingsCategories
@@ -161,7 +153,6 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
         const listener = (event: MessageEvent<HostMessage>) => {
             const message = event.data
             if (message.type !== 'settings') return
-            if (message.authDraft !== undefined) setAuthDraft(message.authDraft)
             setValues(message.values)
             if (message.target) setTarget(message.target)
             if (message.vscodeProxy) setProxy(message.vscodeProxy)
@@ -377,13 +368,6 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                     ? '所有测试默认启用；取消勾选子模块即可停用，取消勾选模块标题可一次性停用整个模块。'
                                     : 'Every test starts enabled. Uncheck a submodule to disable it, or uncheck a module heading to disable the whole module at once.'}
                             </p>
-                            {onlyCommon && (
-                                <p className="settings-description muted">
-                                    {zh
-                                        ? '未检测到具体的认证机制。仅显示通用测试。'
-                                        : 'No specific auth mechanism detected. Showing common tests.'}
-                                </p>
-                            )}
                             {visibleAuthModules.map(([module, tests], i) => {
                                 const enabledCount = tests.filter((t) =>
                                     enabledAuthTests.has(t.id)

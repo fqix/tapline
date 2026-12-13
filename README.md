@@ -49,15 +49,15 @@ the original, decode grpcbin fields with the workspace `.proto`._
 - **Rules** — breakpoints, rewrite, map local, map remote, block, throttle and fault
   injection, matched by URL, method, headers, query and body
   ([below](#rules)).
-- **Fuzzing** — the first tab in (Re)Play: pick local wordlist files, insert `$FUZZ$`
+- **Fuzzing** — the first tab in Fuzz: pick local wordlist files, insert `$FUZZ$`
   anywhere in the request, then send one request per payload; results appear in the traffic
   table.
 - **Interesting parameters** — requests with parameter names from the built-in SSRF, SQLi,
   NoSQLi, XSS, LFI, OpenRedirect, RCE, SSTI, file-upload, auth, XXE, GraphQL, JWT,
   access-control and prototype-pollution lists are marked in the traffic table, and matching
   names are highlighted in the inspector ([below](#interesting-parameters)).
-- **Native context menu, (Re)Play and compare** — right-click requests to replay,
-  _Send to Fuzzer_ (opens (Re)Play with the fuzz settings), _Bypass 401/403_ on a denied
+- **Native context menu, Fuzz and compare** — right-click requests to replay,
+  _Send to Fuzzer_ (opens Fuzz with the fuzz settings), _Bypass 401/403_ on a denied
   request to try path, method and trusted-header variants, _Edit & Resend_, copy as cURL,
   open as text, compare, mark, annotate or delete;
   write a request or paste a curl command; compare any two rows, or a replay with its
@@ -81,9 +81,9 @@ the original, decode grpcbin fields with the workspace `.proto`._
   at a breakpoint ([below](#mcp-server)).
 - Context menus, copy as cURL, export HAR, status-bar controls, English and 简体中文 UI.
 
-## (Re)Play requests
+## Fuzz requests
 
-Open _Tapline: (Re)Play_, paste a cURL command into the editor or use its _cURL_ import
+Open _Tapline: Fuzz_, paste a cURL command into the editor or use its _cURL_ import
 button. Clicking any request in the traffic table fills this editor — whose first tab holds
 the fuzz settings — with its method, URL, headers and body. Parsing uses curlconverter.
 Multiline commands and UTF-8 data
@@ -107,7 +107,7 @@ import limitations.
 
 ## Fuzzing
 
-Fuzzing is the first tab in (Re)Play. Open (Re)Play from the toolbar, or use a captured
+Fuzzing is the first tab in Fuzz. Open Fuzz from the toolbar, or use a captured
 request's _Fuzz_ button; you can also right-click a request in the table or the structure
 tree and choose _Send to Fuzzer_ to open it prefilled. Clicking a row in the traffic table
 fills the same editor. _Add files…_ selects local wordlists (one payload per line, up to
@@ -267,7 +267,7 @@ settings, preserving the client's native CA trust.
 Add a hostname or wildcard to `tapline.ssl.hosts` to decrypt its traffic; `*` opts in
 all hosts. `tapline.ssl.noHosts` and `!` patterns exclude hosts and take precedence.
 Existing saved patterns are preserved. Changes apply to new connections, so reconnect
-or restart capture to replace existing tunnels. (Re)Play explicitly inspects its own
+or restart capture to replace existing tunnels. Fuzz explicitly inspects its own
 request without changing the host policy for other clients.
 
 `tapline.ssl.insecureUpstream` is enabled by default: decrypted connections accept

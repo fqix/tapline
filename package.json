@@ -308,6 +308,48 @@
                 "icon": "$(shield)"
             },
             {
+                "command": "tapline.securityTestJwt",
+                "title": "%command.securityTestJwt%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestOauth2",
+                "title": "%command.securityTestOauth2%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestSaml",
+                "title": "%command.securityTestSaml%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestWsfed",
+                "title": "%command.securityTestWsfed%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestCas",
+                "title": "%command.securityTestCas%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestChain",
+                "title": "%command.securityTestChain%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityCommon",
+                "title": "%command.securityCommon%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
                 "command": "tapline.rules",
                 "title": "%command.rules%",
                 "category": "Tapline",
@@ -342,12 +384,6 @@
                 "title": "%command.editNote%",
                 "category": "Tapline",
                 "icon": "$(comment)"
-            },
-            {
-                "command": "tapline.toggleMark",
-                "title": "%command.toggleMark%",
-                "category": "Tapline",
-                "icon": "$(star-full)"
             },
             {
                 "command": "tapline.highlight.red",
@@ -414,6 +450,10 @@
             {
                 "id": "tapline.highlight",
                 "label": "%command.highlight%"
+            },
+            {
+                "id": "tapline.security",
+                "label": "%command.sendToSecurity%"
             }
         ],
         "menus": {
@@ -741,10 +781,6 @@
                     "when": "false"
                 },
                 {
-                    "command": "tapline.toggleMark",
-                    "when": "false"
-                },
-                {
                     "command": "tapline.copyResponse",
                     "when": "false"
                 },
@@ -816,6 +852,41 @@
                     "group": "2_act@6"
                 },
                 {
+                    "submenu": "tapline.security",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestJwt",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthJwt",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestOauth2",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthOauth2",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestSaml",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthSaml",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestWsfed",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthWsfed",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestCas",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthCas",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestChain",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthChain",
+                    "group": "2_act@6"
+                },
+                {
                     "command": "tapline.sendContext",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "2_act@7"
@@ -844,11 +915,6 @@
                     "command": "tapline.copyResponse",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "3_copy@3"
-                },
-                {
-                    "command": "tapline.toggleMark",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
-                    "group": "4_mark@1"
                 },
                 {
                     "command": "tapline.editNote",
@@ -899,6 +965,36 @@
                 {
                     "command": "tapline.clearHighlight",
                     "group": "2_clear@1"
+                }
+            ],
+            "tapline.security": [
+                {
+                    "command": "tapline.securityTestJwt",
+                    "group": "1_auth@1"
+                },
+                {
+                    "command": "tapline.securityTestOauth2",
+                    "group": "1_auth@2"
+                },
+                {
+                    "command": "tapline.securityTestSaml",
+                    "group": "1_auth@3"
+                },
+                {
+                    "command": "tapline.securityTestWsfed",
+                    "group": "1_auth@4"
+                },
+                {
+                    "command": "tapline.securityTestCas",
+                    "group": "1_auth@5"
+                },
+                {
+                    "command": "tapline.securityTestChain",
+                    "group": "1_auth@6"
+                },
+                {
+                    "command": "tapline.securityCommon",
+                    "group": "1_auth@7"
                 }
             ]
         }

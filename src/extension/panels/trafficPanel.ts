@@ -8,6 +8,7 @@ import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from 
 import type { AgentClient } from '../client'
 import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import { bypassVariants } from '../../shared/bypass'
+import { securityVariants, type AuthModule } from '../../shared/security'
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
 import { isTargetRequest } from '../../shared/targets'
 import type {
@@ -66,7 +67,6 @@ export async function readWorkspaceFile(name: string): Promise<Buffer | undefine
 export interface PanelActions {
     compareOriginal(id: string): Promise<void>
     editNote(id: string): Promise<void>
-    toggleMark(id: string): Promise<void>
     copyResponse(id: string): Promise<void>
     compare(ids: string[]): Promise<void>
     copyCurl(ids: string[]): Promise<void>
@@ -184,7 +184,7 @@ export class TrafficPanel implements vscode.Disposable {
         this.post({ type: 'pane', pane, draft })
     }
 
-    /** Open (Re)Play with a captured request prefilled as the fuzz base. */
+    /** Open Fuzz with a captured request prefilled as the fuzz base. */
     showFuzzer(draft?: ComposeDraft) {
         this.ensure()
         if (!this.fuzzRun)
@@ -200,6 +200,23 @@ export class TrafficPanel implements vscode.Disposable {
             targets: [],
             request,
             variants: bypassVariants(request),
+            send: (next) => this.actions.fuzz(next),
+            report: (status) => this.post({ type: 'fuzzStatus', ...status })
+        })
+        this.fuzzRun = run
+        void run.finished.finally(() => {
+            if (this.fuzzRun === run) this.fuzzRun = undefined
+        })
+    }
+
+    /** Run module-specific auth/security probes against a captured request. */
+    runSecurityTest(request: ComposeRequest, module: AuthModule) {
+        if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
+        const run = startFuzz({
+            lists: [],
+            targets: [],
+            request,
+            variants: securityVariants(request, module),
             send: (next) => this.actions.fuzz(next),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
         })
@@ -608,7 +625,6 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 case 'compareOriginal':
                 case 'editNote':
-                case 'toggleMark':
                 case 'copyResponse':
                     return await this.actions[message.type](message.id)
                 case 'compare':
@@ -910,8 +926,6 @@ function panelStrings(): Record<string, string> {
         compareOriginal: vscode.l10n.t('Compare with Original Request'),
         editNote: vscode.l10n.t('Edit Request Note'),
         note: vscode.l10n.t('Request Note'),
-        mark: vscode.l10n.t('Mark Request'),
-        unmark: vscode.l10n.t('Unmark Request'),
         copyResponse: vscode.l10n.t('Copy Response Body'),
         copyResponseBase64: vscode.l10n.t('Copy Response Body as Base64'),
         compare: vscode.l10n.t('Compare Requests'),
@@ -1080,7 +1094,7 @@ function panelStrings(): Record<string, string> {
         continue: vscode.l10n.t('Continue'),
         abort: vscode.l10n.t('Abort'),
         binaryNotEditable: vscode.l10n.t('binary body is forwarded unchanged'),
-        composer: vscode.l10n.t('(Re)Play'),
+        composer: vscode.l10n.t('Fuzz'),
         composeClear: vscode.l10n.t('Clear'),
         composeInvalidUrl: vscode.l10n.t('Enter an http:// or https:// URL'),
         send: vscode.l10n.t('Send'),

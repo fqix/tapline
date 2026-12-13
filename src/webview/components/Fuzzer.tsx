@@ -24,7 +24,7 @@ const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path
 /** One payload per non-empty line, matching `loadWordlist` on the host. */
 const payloadLines = (text: string) => text.split(/\r?\n/).filter(Boolean)
 
-/** Fuzz settings for the request being edited in (Re)Play: wordlists and progress. */
+/** Fuzz settings for the request being edited in Fuzz: wordlists and progress. */
 export function FuzzConfig({
     request,
     draft,
@@ -40,7 +40,7 @@ export function FuzzConfig({
     request: ComposeDraft
     draft: FuzzDraft
     onChange(next: FuzzDraft): void
-    /** Replace the (Re)Play draft, e.g. when a suggestion inserts $FUZZ$. */
+    /** Replace the Fuzz draft, e.g. when a suggestion inserts $FUZZ$. */
     onRequest(next: ComposeDraft): void
     files: FuzzFile[]
     /** Payload text per wordlist; edits stay local to this panel. */

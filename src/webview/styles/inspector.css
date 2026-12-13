@@ -1014,9 +1014,6 @@ table.stats td.seq {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-.request-mark {
-    color: var(--vscode-editorWarning-foreground);
-}
 
 .json-body {
     border: 1px solid var(--border-faint);

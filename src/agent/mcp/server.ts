@@ -213,7 +213,6 @@ function summarize(t: Transaction) {
         contentType: contentType(t.responseHeaders).split(';')[0] || null,
         protocol: `${t.scheme}${t.httpVersion ? ` HTTP/${t.httpVersion}` : ''}`,
         ...(t.note ? { note: t.note } : {}),
-        ...(t.marked ? { marked: true } : {}),
         ...(t.color ? { color: t.color } : {}),
         ...(t.error ? { error: t.error } : {}),
         ...(t.frames.length ? { websocketFrames: t.frames.length } : {}),

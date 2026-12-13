@@ -174,7 +174,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.emit('event', { type: 'reset' })
     }
 
-    annotate(id: string, patch: { note?: string; marked?: boolean; color?: HighlightColor | null }) {
+    annotate(id: string, patch: { note?: string; color?: HighlightColor | null }) {
         const t = this.transactions.get(id)
         if (!t) throw new Error('This request is no longer available.')
         if (
@@ -182,8 +182,6 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             (typeof patch.note !== 'string' || patch.note.length > 2000)
         )
             throw new Error('Notes must be at most 2000 characters.')
-        if (patch.marked !== undefined && typeof patch.marked !== 'boolean')
-            throw new Error('Invalid request marker.')
         if (
             patch.color !== undefined &&
             patch.color !== null &&
@@ -191,7 +189,6 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         )
             throw new Error('Unknown highlight colour.')
         if (patch.note !== undefined) t.note = patch.note || undefined
-        if (patch.marked !== undefined) t.marked = patch.marked
         if (patch.color !== undefined) t.color = patch.color ?? undefined
         this.publish(t)
     }

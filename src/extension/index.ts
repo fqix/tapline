@@ -2,6 +2,8 @@ import { SettingsPanel, synchronizeVSCodeProxy, updateVSCodeProxy } from './pane
 import { preferences } from './preferences'
 import { oob } from './oob'
 import { applyOobToken } from './fuzzing'
+import { startFuzz } from './fuzzing'
+import { securityVariants, type AuthModule } from '../shared/security'
 import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -171,9 +173,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         })
         if (note !== undefined) await client!.call('annotate', { transaction: id, note })
     }
-    const toggleMark = async (id: string) => {
-        await client!.call('annotate', { transaction: id, marked: !byId(id).marked })
-    }
     /** Apply one highlight colour to every selected request; null clears it. */
     const highlight = async (ids: string[], color: HighlightColor | null) => {
         await Promise.all(ids.map((id) => client!.call('annotate', { transaction: id, color })))
@@ -212,7 +211,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     const actions: PanelActions = {
         compareOriginal,
         editNote,
-        toggleMark,
         copyResponse,
         compare,
         copyCurl: async (ids) => {
@@ -478,7 +476,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     for (const [name, action] of Object.entries({
         compareOriginal,
         editNote,
-        toggleMark,
         copyResponse
     }))
         command(`tapline.${name}`, async (context?: { id?: string }) => {
@@ -684,6 +681,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             replayOf: t.id
         })
     })
+    command('tapline.securityTestJwt', (node?: TrafficNode) => runSecurityTest(node, 'auth::jwt'))
+    command('tapline.securityTestOauth2', (node?: TrafficNode) =>
+        runSecurityTest(node, 'auth::oauth2_oidc')
+    )
+    command('tapline.securityTestSaml', (node?: TrafficNode) => runSecurityTest(node, 'auth::saml'))
+    command('tapline.securityTestWsfed', (node?: TrafficNode) =>
+        runSecurityTest(node, 'auth::wsfed')
+    )
+    command('tapline.securityTestCas', (node?: TrafficNode) => runSecurityTest(node, 'auth::cas'))
+    command('tapline.securityTestChain', (node?: TrafficNode) =>
+        runSecurityTest(node, 'auth::chain')
+    )
+    command('tapline.securityCommon', (node?: TrafficNode) => runSecurityTest(node, 'auth::common'))
     command('tapline.settings', (draft?: ComposeDraft) => settingsPanel.show(draft))
     command('tapline.rules', () => panel.showPane('rules'))
     command('tapline.stats', () => panel.showPane('stats'))
@@ -752,6 +762,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
                 : undefined
         )
         .catch((error) => client!.output.error(String(error)))
+
+    const runSecurityTest = (node?: TrafficNode, module: AuthModule = 'auth::common') => {
+        const t = one(node)
+        if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
+            throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))
+        panel.showFuzzer(composeDraft(t))
+        panel.runSecurityTest(
+            {
+                url: t.url,
+                method: t.method,
+                headers: t.requestHeaders,
+                body: t.requestBody,
+                replayOf: t.id
+            },
+            module
+        )
+    }
+
     return { client, setVSCodeProxy: (enabled) => updateVSCodeProxy(client!, enabled) }
 }
 

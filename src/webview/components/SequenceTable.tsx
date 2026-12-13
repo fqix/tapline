@@ -122,11 +122,17 @@ const RowView = memo(function RowView({
                 webviewSection: 'requests',
                 id: row.id,
                 taplineReplay: !!row.replayOf,
-                taplineMarked: !!row.marked,
                 taplineCanReplay: canReplay,
                 taplineAnalysisFailed: !!row.aiError,
                 taplineDenied: row.status === 401 || row.status === 403,
                 taplineCompareCount: comparisonIds?.length ?? 0,
+                taplineAuthJwt: row.authModules?.includes('auth::jwt'),
+                taplineAuthOauth2: row.authModules?.includes('auth::oauth2_oidc'),
+                taplineAuthSaml: row.authModules?.includes('auth::saml'),
+                taplineAuthWsfed: row.authModules?.includes('auth::wsfed'),
+                taplineAuthCas: row.authModules?.includes('auth::cas'),
+                taplineAuthChain: row.authModules?.includes('auth::chain'),
+                taplineAuthCommon: true,
                 ids:
                     comparisonIds?.length === 2
                         ? comparisonIds
@@ -194,9 +200,6 @@ const RowView = memo(function RowView({
                         title={t('aiAnalysisFailed', row.aiError)}
                     />
                 ) : undefined}
-                {row.marked && (
-                    <span className="codicon codicon-star-full request-mark" title={t('mark')} />
-                )}
                 {row.note && <span className="codicon codicon-comment" title={row.note} />}
                 {row.scheme === 'connect' ? row.path : row.url}
             </span>

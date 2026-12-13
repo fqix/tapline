@@ -1,5 +1,7 @@
 import type { CaptureTarget } from '../../utils/environment'
 import { parameterInfo } from '../../shared/suspiciousParams'
+import { detectAuthModules } from '../../shared/security'
+import type { AuthModule } from '../../shared/security'
 import type {
     BreakpointEdit,
     ComposeRequest,
@@ -29,7 +31,6 @@ export function composeDraft(t: Transaction): ComposeDraft {
 export type Row = Pick<
     Transaction,
     | 'note'
-    | 'marked'
     | 'color'
     | 'id'
     | 'sequence'
@@ -68,6 +69,8 @@ export type Row = Pick<
     aiFindings?: TrafficFinding[]
     aiAnalyzing?: boolean
     aiError?: string
+    /** Detected authentication modules for the security-tests submenu. */
+    authModules?: AuthModule[]
 }
 
 /** Row projection shared by the extension host and tests. */
@@ -79,7 +82,6 @@ export function toRow(t: Transaction): Row {
     return {
         id: t.id,
         note: t.note,
-        marked: t.marked,
         color: t.color,
         sequence: t.sequence,
         timestamp: t.timestamp,
@@ -107,7 +109,8 @@ export function toRow(t: Transaction): Row {
         websocket: t.frames.length > 0 || t.status === 101 || t.scheme.startsWith('ws'),
         events: t.events?.length,
         grpc: t.grpc !== undefined,
-        grpcStatus: t.grpc?.status
+        grpcStatus: t.grpc?.status,
+        authModules: detectAuthModules(t)
     }
 }
 
@@ -157,7 +160,7 @@ export type HostMessage =
      * `scanned` lists the ids the answer covers when it is a delta.
      */
     | { type: 'search'; query: string; ids: string[]; scanned?: string[] }
-    /** Open a side pane; `draft` prefills the (Re)Play request. */
+    /** Open a side pane; `draft` prefills the Fuzz request. */
     | { type: 'pane'; pane: Pane; draft?: ComposeDraft }
     /** Open the Auth Matrix pane for one request (triggered from the tree context menu). */
     | { type: 'openAuthMatrix'; id: string }
@@ -193,7 +196,7 @@ export type PanelMessage =
     | { type: 'loadSettings' }
     | { type: 'saveSetting'; key: string; value: unknown }
     | { type: 'ready' }
-    | { type: 'compareOriginal' | 'editNote' | 'toggleMark' | 'copyResponse'; id: string }
+    | { type: 'compareOriginal' | 'editNote' | 'copyResponse'; id: string }
     | { type: 'copy'; text: string }
     | { type: 'copyCurl'; ids: string[] }
     /** Group the selected requests as one ordered flow and hand it to the MCP endpoint. */
@@ -269,7 +272,7 @@ export type Layout = 'stacked' | 'side'
 /** What the second split pane shows besides the inspector. */
 export type Pane = 'inspector' | 'stats' | 'rules' | 'composer'
 
-/** Fuzz wordlists; the base request is the same draft the (Re)Play editor holds. */
+/** Fuzz wordlists; the base request is the same draft the Fuzz editor holds. */
 export interface FuzzDraft {
     /** Chosen wordlist; fuzzing uses exactly one. */
     file?: string

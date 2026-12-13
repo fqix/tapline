@@ -121,7 +121,7 @@ export function Editor({
     action?: ReactNode
     /** Called with a pasted curl command instead of inserting it as text. */
     onCurl?(text: string): void
-    /** Contents of the first request tab, supplied by (Re)Play. */
+    /** Contents of the first request tab, supplied by Fuzz. */
     fuzzTab?: ReactNode
 }) {
     const set = (patch: Partial<EditorValue>) => onChange({ ...value, ...patch })

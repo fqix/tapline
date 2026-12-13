@@ -104,7 +104,6 @@ export type HighlightColor = (typeof highlightColors)[number]
 export interface Transaction {
     /** Session-scoped annotations shared by every window. */
     note?: string
-    marked?: boolean
     /** Highlight chosen from the request list's context menu. */
     color?: HighlightColor
     id: string
