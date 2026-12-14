@@ -57,7 +57,13 @@ export function detectAuthModules(t: Transaction): AuthModule[] {
 /** Same request with a new raw path, keeping its query string. */
 function withPath(request: ComposeRequest, path: string): ComposeRequest {
     const url = new URL(request.url)
-    url.pathname = path
+    const q = path.indexOf('?')
+    if (q >= 0) {
+        url.pathname = path.slice(0, q)
+        url.search = path.slice(q)
+    } else {
+        url.pathname = path
+    }
     return { ...request, url: url.toString() }
 }
 

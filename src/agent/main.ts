@@ -270,7 +270,7 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
                         broadcast({ type: 'rules', change, ack, deadline }, sessionId)
                     })
                 } catch (error) {
-                    engine.settings.rules = previous
+                    if (engine.settings.rules === applied) engine.settings.rules = previous
                     throw error
                 }
                 return engine.settings.rules

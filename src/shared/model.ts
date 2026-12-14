@@ -337,7 +337,7 @@ export function registrableDomain(host: string): string {
 
 /** Whether two hosts sit under the same registrable domain (e.g. `api.` and `app.example.com`). */
 export function sameSubdomain(a: string, b: string): boolean {
-    return !!a && !!b && registrableDomain(a) === registrableDomain(b)
+    return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
 }
 
 /**
@@ -438,8 +438,12 @@ export function applySessionAuth(
     }
     if (!auth) return { ...request, headers, url }
     for (const [name, value] of Object.entries(auth.headers)) {
-        for (const key of Object.keys(headers))
-            if (key.toLowerCase() === name.toLowerCase()) delete headers[key]
+        if (replace) {
+            for (const key of Object.keys(headers))
+                if (key.toLowerCase() === name.toLowerCase()) delete headers[key]
+        } else if (Object.keys(headers).some((k) => k.toLowerCase() === name.toLowerCase())) {
+            continue
+        }
         headers[name] = value
     }
     if (Object.keys(auth.cookies).length)

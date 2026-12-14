@@ -75,7 +75,7 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
     },
     maxDecodedBodyKiB: {
         type: 'integer',
-        minimum: 0,
+        minimum: 1,
         maximum: 65536,
         default: 65536,
         description: '%config.maxDecodedBodyKiB%'

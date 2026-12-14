@@ -255,22 +255,29 @@ export class AgentClient implements vscode.Disposable {
     async setSessionOn(ids: string[], sessionId: string | undefined) {
         const changed = new Set<string>()
         for (const id of ids) {
+            const t = this.transactions.get(id)
+            if (!t) {
+                this.sessionAssignments.delete(id)
+                continue
+            }
             if (sessionId) this.sessionAssignments.set(id, sessionId)
             else this.sessionAssignments.delete(id)
             changed.add(id)
-            const t = this.transactions.get(id)
-            if (t) t.session = sessionId
+            t.session = sessionId
         }
         await this.context.globalState.update(
             this.sessionAssignmentsKey,
             Object.fromEntries(this.sessionAssignments)
         )
         this.events.fire({ type: 'state', state: this.state })
-        for (const id of changed)
-            this.events.fire({
-                type: 'transaction',
-                transaction: this.transactions.get(id)!
-            })
+        for (const id of changed) {
+            const t = this.transactions.get(id)
+            if (t)
+                this.events.fire({
+                    type: 'transaction',
+                    transaction: t
+                })
+        }
     }
 
     /** Merge the owning session's auth method into a request being composed/replayed. */
@@ -279,7 +286,10 @@ export class AgentClient implements vscode.Disposable {
         let session = transaction ? this.sessionFor(transaction) : undefined
         if (!session) {
             try {
-                session = sessionForHost(this.sessions(), new URL(request.url).hostname)
+                session = sessionForHost(
+                    this.sessions().filter((s) => s.hostPatterns.length > 0),
+                    new URL(request.url).hostname
+                )
             } catch {
                 return request
             }

@@ -902,27 +902,15 @@ export class TrafficPanel implements vscode.Disposable {
     }
 
     /** Set highlight color on multiple transactions. */
-    private handleSetColor(ids: string[], color: HighlightColor): void {
-        for (const id of ids) {
-            const transaction = this.client.transactions.get(id)
-            if (transaction) {
-                transaction.color = color
-                this.dirty.add(id)
-            }
-        }
-        this.scheduleRows()
+    private async handleSetColor(ids: string[], color: HighlightColor): Promise<void> {
+        await Promise.all(ids.map((id) => this.client.call('annotate', { transaction: id, color })))
     }
 
     /** Clear highlight color on multiple transactions. */
-    private handleClearColor(ids: string[]): void {
-        for (const id of ids) {
-            const transaction = this.client.transactions.get(id)
-            if (transaction && transaction.color) {
-                transaction.color = undefined
-                this.dirty.add(id)
-            }
-        }
-        this.scheduleRows()
+    private async handleClearColor(ids: string[]): Promise<void> {
+        await Promise.all(
+            ids.map((id) => this.client.call('annotate', { transaction: id, color: null }))
+        )
     }
 }
 
