@@ -73,12 +73,14 @@ describe('toRow', () => {
                 responseBody: '{"big":"body"}',
                 status: 101,
                 httpVersion: '2.0',
+                color: 'blue',
                 events: [{ id: 'e', time: 0, event: 'message', data: '', lastEventId: '' }]
             })
         )
         expect(r.contentType).toBe('application/json')
         expect(r.websocket).toBe(true)
         expect(r.httpVersion).toBe('2.0')
+        expect(r.color).toBe('blue')
         expect(r.events).toBe(1)
         expect(r).not.toHaveProperty('responseBody')
         expect(r).not.toHaveProperty('responseHeaders')
@@ -131,6 +133,14 @@ describe('matches', () => {
         expect(matches(notFound, filters({ text: '40' }))).toBe(true)
         expect(matches(failed, filters({ text: 'econn' }))).toBe(true)
         expect(matches(ok, filters({ text: 'nope' }))).toBe(false)
+    })
+    it('filters by highlight colour', () => {
+        const red = row(20, 'https://api.example.com/a', { color: 'red' })
+        const plain = row(21, 'https://api.example.com/b')
+        expect(matches(red, filters({ text: 'color:red' }))).toBe(true)
+        expect(matches(plain, filters({ text: 'color:red' }))).toBe(false)
+        expect(matches(plain, filters({ text: 'color:none' }))).toBe(true)
+        expect(matches(red, filters({ text: '-color:red' }))).toBe(false)
     })
     it('applies quick status classes', () => {
         expect(matches(ok, filters({ quick: ['2xx'] }))).toBe(true)

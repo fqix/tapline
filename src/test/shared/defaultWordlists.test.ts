@@ -12,6 +12,11 @@ it('ships distinct, non-empty one-line payload lists by default', () => {
     }
 })
 
+it('uses placeholders instead of hardcoded test domains', () => {
+    const words = DEFAULT_WORDLISTS.flatMap((list) => list.words).join('\n')
+    expect(words).not.toMatch(/evil\.com|target\.com|example\.com|attacker\.com|malicious\.com/)
+})
+
 it('covers the checklist categories that work as request payloads', () => {
     const paths = new Set(DEFAULT_WORDLIST_PATHS)
     for (const path of [

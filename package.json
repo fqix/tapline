@@ -236,6 +236,31 @@
                 "category": "Tapline"
             },
             {
+                "command": "tapline.clearCapturedSessions",
+                "title": "%command.clearCapturedSessions%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearCapturedSession",
+                "title": "%command.clearCapturedSession%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearAllSessions",
+                "title": "%command.clearAllSessions%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearHostSessions",
+                "title": "%command.clearHostSessions%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearSingleSession",
+                "title": "%command.clearSingleSession%",
+                "category": "Tapline"
+            },
+            {
                 "command": "tapline.openText",
                 "title": "%command.openText%",
                 "category": "Tapline",
@@ -260,14 +285,73 @@
                 "icon": "$(send)"
             },
             {
+                "command": "tapline.createAuthMatrix",
+                "title": "%command.createAuthMatrix%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.sendToAuthorizer",
+                "title": "%command.sendToAuthorizer%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
                 "command": "tapline.sendToFuzzer",
                 "title": "%command.sendToFuzzer%",
                 "category": "Tapline",
                 "icon": "$(run-all)"
             },
             {
+                "command": "tapline.sendToSessions",
+                "title": "%command.sendToSessions%",
+                "category": "Tapline",
+                "icon": "$(organization)"
+            },
+            {
                 "command": "tapline.bypass403",
                 "title": "%command.bypass403%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestJwt",
+                "title": "%command.securityTestJwt%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestOauth2",
+                "title": "%command.securityTestOauth2%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestSaml",
+                "title": "%command.securityTestSaml%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestWsfed",
+                "title": "%command.securityTestWsfed%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestCas",
+                "title": "%command.securityTestCas%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestChain",
+                "title": "%command.securityTestChain%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityCommon",
+                "title": "%command.securityCommon%",
                 "category": "Tapline",
                 "icon": "$(shield)"
             },
@@ -308,10 +392,45 @@
                 "icon": "$(comment)"
             },
             {
-                "command": "tapline.toggleMark",
-                "title": "%command.toggleMark%",
+                "command": "tapline.highlight.red",
+                "title": "%command.highlightRed%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.orange",
+                "title": "%command.highlightOrange%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.yellow",
+                "title": "%command.highlightYellow%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.green",
+                "title": "%command.highlightGreen%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.blue",
+                "title": "%command.highlightBlue%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.highlight.purple",
+                "title": "%command.highlightPurple%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.clearHighlight",
+                "title": "%command.clearHighlight%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.sendContext",
+                "title": "%command.sendContext%",
                 "category": "Tapline",
-                "icon": "$(star-full)"
+                "icon": "$(plug)"
             },
             {
                 "command": "tapline.copyResponse",
@@ -331,6 +450,16 @@
                 "title": "%command.settings%",
                 "icon": "$(settings-gear)",
                 "category": "Tapline"
+            }
+        ],
+        "submenus": [
+            {
+                "id": "tapline.highlight",
+                "label": "%command.highlight%"
+            },
+            {
+                "id": "tapline.security",
+                "label": "%command.sendToSecurity%"
             }
         ],
         "menus": {
@@ -473,8 +602,28 @@
                     "group": "1_clear@1"
                 },
                 {
+                    "command": "tapline.clearHostSessions",
+                    "when": "view == tapline.traffic && viewItem == sessionHost",
+                    "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.clearAllSessions",
+                    "when": "view == tapline.traffic && viewItem == sessionRoot",
+                    "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.clearSingleSession",
+                    "when": "view == tapline.traffic && (viewItem == sessionLeaf || viewItem == session)",
+                    "group": "1_clear@1"
+                },
+                {
                     "command": "tapline.replay",
                     "when": "view == tapline.traffic && viewItem == transaction",
+                    "group": "inline@1"
+                },
+                {
+                    "command": "tapline.replay",
+                    "when": "view == tapline.traffic && viewItem == session",
                     "group": "inline@1"
                 },
                 {
@@ -519,7 +668,7 @@
                 },
                 {
                     "command": "tapline.exportHar",
-                    "when": "view == tapline.traffic && viewItem =~ /transaction|host|folder/",
+                    "when": "view == tapline.traffic && viewItem =~ /^(transaction|host|host-target|folder)$/",
                     "group": "3_act@2"
                 },
                 {
@@ -531,6 +680,16 @@
                     "command": "tapline.compose",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "3_act@0"
+                },
+                {
+                    "command": "tapline.createAuthMatrix",
+                    "when": "view == tapline.traffic && viewItem == transaction",
+                    "group": "3_act@5"
+                },
+                {
+                    "command": "tapline.sendToAuthorizer",
+                    "when": "view == tapline.traffic && viewItem == transaction",
+                    "group": "3_act@6"
                 },
                 {
                     "command": "tapline.sendToFuzzer",
@@ -597,6 +756,26 @@
                     "when": "false"
                 },
                 {
+                    "command": "tapline.clearCapturedSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearCapturedSession",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearAllSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearHostSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearSingleSession",
+                    "when": "false"
+                },
+                {
                     "command": "tapline.openText",
                     "when": "false"
                 },
@@ -613,15 +792,51 @@
                     "when": "false"
                 },
                 {
-                    "command": "tapline.toggleMark",
-                    "when": "false"
-                },
-                {
                     "command": "tapline.copyResponse",
                     "when": "false"
                 },
                 {
                     "command": "tapline.sendToFuzzer",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.sendToSessions",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.sendToAuthorizer",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.sendContext",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.clearHighlight",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.red",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.orange",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.yellow",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.green",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.blue",
+                    "when": "false"
+                },
+                {
+                    "command": "tapline.highlight.purple",
                     "when": "false"
                 }
             ],
@@ -642,16 +857,6 @@
                     "group": "2_act@1"
                 },
                 {
-                    "command": "tapline.retryAnalysis",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
-                    "group": "2_act@2"
-                },
-                {
-                    "command": "tapline.compose",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
-                    "group": "2_act@3"
-                },
-                {
                     "command": "tapline.sendToFuzzer",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineCanReplay",
                     "group": "2_act@5"
@@ -660,6 +865,56 @@
                     "command": "tapline.bypass403",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
                     "group": "2_act@6"
+                },
+                {
+                    "submenu": "tapline.security",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestJwt",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthJwt",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestOauth2",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthOauth2",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestSaml",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthSaml",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestWsfed",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthWsfed",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestCas",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthCas",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestChain",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthChain",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.sendContext",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@7"
+                },
+                {
+                    "command": "tapline.sendToSessions",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@8"
+                },
+                {
+                    "command": "tapline.sendToAuthorizer",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "2_act@9"
                 },
                 {
                     "command": "tapline.openText",
@@ -682,11 +937,6 @@
                     "group": "3_copy@3"
                 },
                 {
-                    "command": "tapline.toggleMark",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
-                    "group": "4_mark@1"
-                },
-                {
                     "command": "tapline.editNote",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "4_mark@2"
@@ -697,9 +947,74 @@
                     "group": "4_mark@3"
                 },
                 {
+                    "submenu": "tapline.highlight",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
+                    "group": "4_mark@4"
+                },
+                {
                     "command": "tapline.delete",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
                     "group": "5_delete@1"
+                }
+            ],
+            "tapline.highlight": [
+                {
+                    "command": "tapline.highlight.red",
+                    "group": "1_color@1"
+                },
+                {
+                    "command": "tapline.highlight.orange",
+                    "group": "1_color@2"
+                },
+                {
+                    "command": "tapline.highlight.yellow",
+                    "group": "1_color@3"
+                },
+                {
+                    "command": "tapline.highlight.green",
+                    "group": "1_color@4"
+                },
+                {
+                    "command": "tapline.highlight.blue",
+                    "group": "1_color@5"
+                },
+                {
+                    "command": "tapline.highlight.purple",
+                    "group": "1_color@6"
+                },
+                {
+                    "command": "tapline.clearHighlight",
+                    "group": "2_clear@1"
+                }
+            ],
+            "tapline.security": [
+                {
+                    "command": "tapline.securityTestJwt",
+                    "group": "1_auth@1"
+                },
+                {
+                    "command": "tapline.securityTestOauth2",
+                    "group": "1_auth@2"
+                },
+                {
+                    "command": "tapline.securityTestSaml",
+                    "group": "1_auth@3"
+                },
+                {
+                    "command": "tapline.securityTestWsfed",
+                    "group": "1_auth@4"
+                },
+                {
+                    "command": "tapline.securityTestCas",
+                    "group": "1_auth@5"
+                },
+                {
+                    "command": "tapline.securityTestChain",
+                    "group": "1_auth@6"
+                },
+                {
+                    "command": "tapline.securityCommon",
+                    "group": "1_auth@7"
                 }
             ]
         }
@@ -711,11 +1026,14 @@
         "watch": "node esbuild.mjs --watch",
         "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/webview/tsconfig.json",
         "test": "vitest run",
+        "depcheck": "depcheck",
+        "knip": "knip",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "package": "node scripts/package.mjs",
         "package:all": "node scripts/package.mjs --all",
-        "test:e2e": "node scripts/e2e.mjs"
+        "test:e2e": "node scripts/e2e.mjs",
+        "prune": "ts-prune"
     },
     "devDependencies": {
         "@modelcontextprotocol/sdk": "^1.30.0",
@@ -730,14 +1048,18 @@
         "@vscode/test-electron": "^3.1.0",
         "@vscode/vsce": "^4.1.1",
         "curlconverter": "^4.12.0",
+        "depcheck": "^1.4.7",
         "esbuild": "^0.25.0",
+        "knip": "^6.55.0",
         "node-forge": "^1.3.1",
         "prettier": "^3.6.0",
         "protobufjs": "^8.8.0",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
+        "ts-prune": "^0.10.3",
         "typescript": "^5.9.0",
         "vitest": "^4.0.0",
+        "web-tree-sitter": "^0.24.7",
         "zod": "^4.6.5"
     },
     "l10n": "./l10n",

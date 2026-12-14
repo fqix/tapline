@@ -1,0 +1,16 @@
+{
+    "$schema": "https://unpkg.com/knip@6/schema.json",
+    "entry": [
+        "src/e2e/**/*.ts",
+        "src/test/**/*.test.ts",
+        "src/webview/**/*.test.ts",
+        "scripts/**/*.mjs"
+    ],
+    "ignore": ["third_party/**", "examples/**"],
+    "ignoreDependencies": ["@vscode/test-electron"],
+    "ignoreBinaries": ["keytool"],
+    "rules": {
+        "exports": "warn",
+        "types": "warn"
+    }
+}

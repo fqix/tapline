@@ -101,6 +101,7 @@ describe('capture agent client lifecycle', () => {
             extension: { packageJSON: { version: '0.10.0' } },
             extensionPath: directory,
             globalStorageUri: { fsPath: directory },
+            globalState: { get: () => undefined, update: async () => {} },
             subscriptions: []
         } as unknown as vscode.ExtensionContext)
     })
@@ -128,6 +129,7 @@ describe('capture agent client lifecycle', () => {
             extension: { packageJSON: { version: '0.10.0' } },
             extensionPath: directory,
             globalStorageUri: { fsPath: directory },
+            globalState: { get: () => undefined, update: async () => {} },
             subscriptions: []
         } as unknown as vscode.ExtensionContext
         client = new AgentClient(context)
@@ -480,5 +482,39 @@ describe('capture agent client lifecycle', () => {
         await client.connect()
         expect(client.connected).toBe(true)
         expect(requests.filter((method) => method === 'hello')).toHaveLength(2)
+    })
+
+    it('clears requests sent to Sessions from the persisted cache', async () => {
+        const updates: [string, unknown][] = []
+        client.dispose()
+        client = new AgentClient({
+            extension: { packageJSON: { version: '0.10.0' } },
+            extensionPath: directory,
+            globalStorageUri: { fsPath: directory },
+            globalState: {
+                get: () => undefined,
+                update: async (key: string, value: unknown) => {
+                    updates.push([key, value])
+                }
+            },
+            subscriptions: []
+        } as unknown as vscode.ExtensionContext)
+        await client.sendToSessions({ id: 't1', host: 'api.example.com' } as never)
+        await client.sendToSessions({ id: 't2', host: 'static.example.com' } as never)
+        expect(client.sessionEntries()).toHaveLength(2)
+        await client.removeSessionEntry('api.example.com#1')
+        expect(client.sessionEntries()).toEqual([
+            {
+                id: 'static.example.com#1',
+                host: 'static.example.com',
+                label: '#1',
+                transactionId: 't2'
+            }
+        ])
+        await client.clearSessionEntriesForHost('static.example.com')
+        expect(client.sessionEntries()).toEqual([])
+        expect(updates.at(-1)).toEqual(['tapline.sessionEntries', []])
+        await client.clearSessionEntries()
+        expect(updates).toHaveLength(4)
     })
 })

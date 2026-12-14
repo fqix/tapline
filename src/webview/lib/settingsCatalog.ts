@@ -6,6 +6,8 @@ export const settingsCategories = [
     { id: 'capture', en: 'Capture & HTTPS', zh: '抓包与 HTTPS' },
     { id: 'environment', en: 'Terminal & Debug', zh: '终端与调试' },
     { id: 'filters', en: 'Filters', zh: '过滤' },
+    { id: 'security', en: 'Security tests', zh: '安全测试' },
+    { id: 'oob', en: 'Out-of-band (OOB)', zh: '带外检测 (OOB)' },
     { id: 'mcp', en: 'MCP', zh: 'MCP' },
     { id: 'grpc', en: 'gRPC', zh: 'gRPC' }
 ] as const
@@ -34,6 +36,11 @@ export const settingsCatalog: Record<
     },
     maxEntries: { category: 'capture', en: 'Request limit', zh: '请求数量上限' },
     maxBodyKiB: { category: 'capture', en: 'Body size limit (KiB)', zh: '正文大小上限（KiB）' },
+    maxDecodedBodyKiB: {
+        category: 'capture',
+        en: 'Decoded body size limit (KiB)',
+        zh: '解码正文大小上限（KiB）'
+    },
     'terminal.profiles': {
         category: 'environment',
         en: 'Environment variables for new terminals',
@@ -77,7 +84,11 @@ export const settingsCatalog: Record<
         zh: '本地 LLM API 地址'
     },
     'grpc.protoFiles': { category: 'grpc', en: 'Protobuf schemas', zh: 'Protobuf 文件' },
+    'oob.enabled': { category: 'oob', en: 'Enable OOB', zh: '启用 OOB' },
+    'oob.autoStart': { category: 'oob', en: 'Start on startup', zh: '启动时自动开始' },
+    'oob.server': { category: 'oob', en: 'Interactsh server', zh: 'Interactsh 服务器' },
     targets: { category: 'filters', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
+    sessions: { category: 'capture', en: 'Sessions', zh: '会话' },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),

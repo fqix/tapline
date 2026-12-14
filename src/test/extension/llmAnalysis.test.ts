@@ -7,13 +7,13 @@ const transaction = {
     sequence: 1,
     timestamp: 1,
     method: 'GET',
-    url: 'https://example.com/?id=1',
+    url: 'https://example.com/?id=1&access_token=secret-token',
     host: 'example.com',
-    path: '/?id=1',
+    path: '/?id=1&access_token=secret-token',
     scheme: 'https',
     client: 'test',
-    requestHeaders: { authorization: 'Bearer secret' },
-    responseHeaders: { 'content-type': 'text/plain' },
+    requestHeaders: { authorization: 'Bearer secret', cookie: 'session=abc', 'x-trace': 'keep-me' },
+    responseHeaders: { 'content-type': 'text/plain', 'set-cookie': 'sid=xyz' },
     requestBody: 'request body',
     responseBody: 'response body',
     requestBinary: false,
@@ -89,7 +89,15 @@ describe('local LLM traffic analysis', () => {
             }
         })
         const supplied = JSON.parse(body.messages[1].content)
-        expect(supplied.transaction.requestHeaders.authorization).toBe('Bearer secret')
+        // Header and query names survive for the analysis; auth values do not leave.
+        expect(supplied.transaction.requestHeaders).toEqual({
+            authorization: '[redacted]',
+            cookie: '[redacted]',
+            'x-trace': 'keep-me'
+        })
+        expect(supplied.transaction.responseHeaders['set-cookie']).toBe('[redacted]')
+        expect(supplied.transaction.url).toContain('id=1')
+        expect(supplied.transaction.url).not.toContain('secret-token')
         expect(supplied.transaction.requestBody).toBeUndefined()
         expect(result.findings[0]).toMatchObject({
             severity: 'high',

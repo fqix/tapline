@@ -206,18 +206,19 @@ describeCore.each([false, true])('websocket relay (TLS: %s)', (secure) => {
             const t = await settled(engine, (t) => t.path === '/socket')
             expect(t.status).toBe(101)
             // Both directions interleave freely; only the per-direction order is fixed.
+            // Shrinking maxBodyBytes to 2 above evicted older frames per direction, so
+            // only the oversized frame and the empty ones after it remain retained.
+            expect(t.framesTruncated).toBe(true)
             expect(
                 t.frames
                     .filter((f) => f.direction === 'send')
-                    .slice(0, 3)
                     .map((f) => f.data)
-            ).toEqual(['one', 'two', 'one'])
+            ).toEqual(['ov', '', ''])
             expect(
                 t.frames
                     .filter((f) => f.direction === 'receive')
-                    .slice(0, 3)
                     .map((f) => f.data)
-            ).toEqual(['echo:one', 'echo:two', 'echo:one'])
+            ).toEqual(['ec', 'echo:', 'echo:'])
             expect(t.state, t.error).toBe('completed')
             await expect(engine.resendFrame(t.id, original.id)).rejects.toThrow('closed')
         } finally {

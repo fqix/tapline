@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer, type TrafficSource } from '../../agent/mcp/server'
-import { applyRuleChange, type AgentState, type Rule, type Transaction } from '../../shared/model'
+import {
+    applyRuleChange,
+    type AgentState,
+    type RequestContext,
+    type Rule,
+    type Transaction
+} from '../../shared/model'
 
 const make = (sequence: number, url: string, extra: Partial<Transaction> = {}): Transaction => {
     const u = new URL(url)
@@ -39,7 +45,8 @@ function fakeAgent(
     items: Transaction[],
     requestLimit?: number,
     initialRules: Rule[] = [],
-    ruleChanges = true
+    ruleChanges = true,
+    contexts: RequestContext[] = []
 ) {
     const calls: unknown[] = []
     let rules = initialRules
@@ -54,6 +61,7 @@ function fakeAgent(
     }
     const agent = {
         transactions: new Map(items.map((t) => [t.id, t])),
+        contexts,
         ...(requestLimit === undefined ? {} : { requestLimit }),
         ruleChanges,
         state: () => state,
@@ -139,6 +147,7 @@ describe('MCP server', () => {
             'delete_rules',
             'export_har',
             'get_body',
+            'get_context',
             'get_request',
             'list_requests',
             'list_rules',
@@ -221,6 +230,47 @@ describe('MCP server', () => {
         expect(window.data.text).toHaveLength(10)
         const missing = await tool('get_request', { id: 'nope' })
         expect(missing.isError).toBe(true)
+    })
+
+    it('returns a request group as an ordered flow with annotations', async () => {
+        const login = make(10, 'https://shop.example.com/login', {
+            method: 'POST',
+            note: 'gets the session cookie',
+            color: 'red'
+        })
+        const checkout = make(11, 'https://shop.example.com/checkout', { method: 'POST' })
+        const { tool } = await connect(
+            fakeAgent([login, checkout], undefined, [], true, [
+                {
+                    id: 'ctx1',
+                    name: 'Checkout flow',
+                    createdAt: 1_700_000_100_000,
+                    ids: ['t10', 't11']
+                }
+            ]).agent
+        )
+        const list = await tool('get_context')
+        expect(list.data).toEqual({
+            total: 1,
+            contexts: [
+                {
+                    id: 'ctx1',
+                    name: 'Checkout flow',
+                    createdAt: '2023-11-14T22:15:00.000Z',
+                    requests: 2
+                }
+            ]
+        })
+        const flow = await tool('get_context', { id: 'ctx1' })
+        expect(flow.data.steps.map((step: { id: string }) => step.id)).toEqual(['t10', 't11'])
+        expect(flow.data.steps[0]).toMatchObject({
+            step: 1,
+            method: 'POST',
+            note: 'gets the session cookie',
+            color: 'red'
+        })
+        expect(flow.data.steps[1].step).toBe(2)
+        expect((await tool('get_context', { id: 'nope' })).isError).toBe(true)
     })
 
     it('searches urls, headers and bodies', async () => {

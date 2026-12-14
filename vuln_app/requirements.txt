@@ -1,0 +1,4 @@
+flask
+pyjwt
+authlib
+requests

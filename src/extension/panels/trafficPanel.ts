@@ -8,12 +8,14 @@ import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from 
 import type { AgentClient } from '../client'
 import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import { bypassVariants } from '../../shared/bypass'
+import { securityVariants, type AuthModule } from '../../shared/security'
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
 import { isTargetRequest } from '../../shared/targets'
 import type {
     BreakpointEdit,
     ComposeRequest,
     Rule,
+    Session,
     TrafficAnalysis,
     Transaction
 } from '../../shared/model'
@@ -23,9 +25,13 @@ import {
     toRow,
     type ComposeDraft,
     type HostMessage,
+    type MatrixCell,
+    type MatrixSpec,
     type Pane,
     type PanelMessage
 } from '../../webview/types/messages'
+import { oob } from '../oob'
+import { HighlightColor } from '../../shared/model'
 
 /** `within` contains `path`, following symlinks so a link cannot lead out of it. */
 async function contains(within: string, path: string): Promise<boolean> {
@@ -61,10 +67,11 @@ export async function readWorkspaceFile(name: string): Promise<Buffer | undefine
 export interface PanelActions {
     compareOriginal(id: string): Promise<void>
     editNote(id: string): Promise<void>
-    toggleMark(id: string): Promise<void>
     copyResponse(id: string): Promise<void>
     compare(ids: string[]): Promise<void>
     copyCurl(ids: string[]): Promise<void>
+    /** Group the selected requests as one ordered flow for MCP clients. */
+    sendContext(ids: string[]): Promise<void>
     replay(id: string): Promise<Transaction>
     compose(request: ComposeRequest): Promise<Transaction>
     /** Fuzzed requests are sent without a progress notification per payload. */
@@ -76,6 +83,8 @@ export interface PanelActions {
     saveRules(rules: Rule[]): Promise<void>
     resume(id: string, edit: BreakpointEdit): Promise<void>
     abort(id: string): Promise<void>
+    saveSessions(sessions: Session[]): Promise<void>
+    composeWithSession(session: Session | undefined, request: ComposeRequest): Promise<Transaction>
 }
 
 /**
@@ -111,6 +120,9 @@ export class TrafficPanel implements vscode.Disposable {
         { analyzing?: boolean; error?: string; result?: TrafficAnalysis }
     >()
     private analyzing = false
+
+    /** OOB endpoint owned by this window; the settings panel drives it too. */
+    private readonly oobChanges = oob.onDidChange(() => this.postOob())
 
     constructor(
         private context: vscode.ExtensionContext,
@@ -151,6 +163,7 @@ export class TrafficPanel implements vscode.Disposable {
                 if (change.affectsConfiguration('tapline.rules')) this.postRules()
                 if (change.affectsConfiguration('tapline.filter')) this.postNoise()
                 if (change.affectsConfiguration('tapline.targets')) this.postTargets()
+                if (change.affectsConfiguration('tapline.sessions')) this.postSessions()
                 if (
                     change.affectsConfiguration('tapline.mcp.enabled') ||
                     change.affectsConfiguration('tapline.mcp.analysisTrigger') ||
@@ -160,7 +173,8 @@ export class TrafficPanel implements vscode.Disposable {
                     change.affectsConfiguration('tapline.targets')
                 )
                     this.analyzeExisting()
-            })
+            }),
+            this.oobChanges
         )
     }
 
@@ -170,7 +184,7 @@ export class TrafficPanel implements vscode.Disposable {
         this.post({ type: 'pane', pane, draft })
     }
 
-    /** Open (Re)Play with a captured request prefilled as the fuzz base. */
+    /** Open Fuzz with a captured request prefilled as the fuzz base. */
     showFuzzer(draft?: ComposeDraft) {
         this.ensure()
         if (!this.fuzzRun)
@@ -195,12 +209,37 @@ export class TrafficPanel implements vscode.Disposable {
         })
     }
 
+    /** Run module-specific auth/security probes against a captured request. */
+    runSecurityTest(request: ComposeRequest, module: AuthModule) {
+        if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
+        const run = startFuzz({
+            lists: [],
+            targets: [],
+            request,
+            variants: securityVariants(request, module),
+            send: (next) => this.actions.fuzz(next),
+            report: (status) => this.post({ type: 'fuzzStatus', ...status })
+        })
+        this.fuzzRun = run
+        void run.finished.finally(() => {
+            if (this.fuzzRun === run) this.fuzzRun = undefined
+        })
+    }
+
     private postRules() {
         this.post({ type: 'rules', rules: this.client.rules() })
     }
 
+    private postOob() {
+        this.post({ type: 'oobState', oob: oob.state })
+    }
+
     private postTargets() {
         this.post({ type: 'targets', targets: preferences.get<string[]>('targets', []) })
+    }
+
+    private postSessions() {
+        this.post({ type: 'sessions', sessions: this.client.sessions() })
     }
 
     /** Which noise patterns are hidden. */
@@ -250,6 +289,20 @@ export class TrafficPanel implements vscode.Disposable {
         this.postDetail()
     }
 
+    /**
+     * Focus one request and open the Auth Matrix pane for it, scoped to its host.
+     */
+    openAuthMatrix(id: string) {
+        this.focus(id)
+        this.post({ type: 'openAuthMatrix', id })
+    }
+
+    /** Focus one request and open the Authorizer pane for it (anonymous baseline always runs). */
+    openAuthorizer(id: string) {
+        this.focus(id)
+        this.post({ type: 'openAuthorizer', id })
+    }
+
     /** Filter the table to one host and show its overview. */
     showHost(host: string, column = vscode.ViewColumn.Active) {
         this.ensure(column)
@@ -281,6 +334,7 @@ export class TrafficPanel implements vscode.Disposable {
             reset: true
         })
         this.postDetail()
+        this.postOob()
     }
 
     private analyzeExisting() {
@@ -304,8 +358,8 @@ export class TrafficPanel implements vscode.Disposable {
         this.enqueueAnalysis(transaction, true)
     }
 
-    retryAnalysis(id: string) {
-        this.analyze(id)
+    retryAnalysis(id = this.selected) {
+        if (id) this.analyze(id)
     }
 
     private analysisConfig() {
@@ -556,7 +610,7 @@ export class TrafficPanel implements vscode.Disposable {
         try {
             switch (message.type) {
                 case 'openSettings':
-                    await vscode.commands.executeCommand('tapline.settings')
+                    await vscode.commands.executeCommand('tapline.settings', message.draft)
                     return
                 case 'ready': {
                     this.ready = true
@@ -564,6 +618,7 @@ export class TrafficPanel implements vscode.Disposable {
                     this.postRules()
                     this.postNoise()
                     this.postTargets()
+                    this.postSessions()
                     this.postFuzzFiles()
                     const queued = this.queued
                     this.queued = []
@@ -576,13 +631,14 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 case 'compareOriginal':
                 case 'editNote':
-                case 'toggleMark':
                 case 'copyResponse':
                     return await this.actions[message.type](message.id)
                 case 'compare':
                     return await this.actions.compare(message.ids)
                 case 'copyCurl':
                     return this.actions.copyCurl(message.ids)
+                case 'sendContext':
+                    return this.actions.sendContext(message.ids)
                 case 'replay': {
                     const replayed = await this.actions.replay(message.id)
                     this.focus(replayed.id)
@@ -625,46 +681,32 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 }
                 case 'readFuzzList': {
-                    let list = this.fuzzLists.get(message.path)
-                    if (!list) {
-                        const builtin = DEFAULT_WORDLISTS.find((l) => l.path === message.path)
-                        list = builtin
-                            ? {
-                                  path: builtin.path,
-                                  lines: builtin.words.length,
-                                  words: builtin.words
-                              }
-                            : await loadWordlist(message.path)
-                        this.fuzzLists.set(list.path, list)
-                    }
+                    // Only dialog-picked lists (and built-ins) are cached here; never read a
+                    // path the webview names, or it could pull any local file into the panel.
+                    const list = this.fuzzLists.get(message.path)
+                    if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', message.path))
                     this.post({ type: 'fuzzList', path: list.path, words: list.words })
                     return
                 }
                 case 'startFuzz': {
                     if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
-                    const lists = await Promise.all(
-                        message.start.files.map(async (path) => {
-                            let list = this.fuzzLists.get(path)
-                            if (!list) {
-                                list = await loadWordlist(path)
-                                this.fuzzLists.set(path, list)
-                            }
-                            const edited = message.start.words?.[path]
-                            return edited
-                                ? {
-                                      ...list,
-                                      words: edited.slice(0, MAX_LINES),
-                                      lines: Math.min(edited.length, MAX_LINES)
-                                  }
-                                : list
-                        })
-                    )
+                    const path = message.start.file
+                    let list = this.fuzzLists.get(path)
+                    if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', path))
+                    const edited = message.start.words?.[path]
+                    if (edited)
+                        list = {
+                            ...list,
+                            words: edited.slice(0, MAX_LINES),
+                            lines: Math.min(edited.length, MAX_LINES)
+                        }
                     const run = startFuzz({
-                        lists,
+                        lists: [list],
                         targets: message.start.targets,
                         request: message.start.request,
                         delayMs: message.start.delayMs,
                         calibrate: message.start.calibrate,
+                        oobUrl: oob.url,
                         send: (request) => this.actions.fuzz(request),
                         report: (status) => this.post({ type: 'fuzzStatus', ...status })
                     })
@@ -699,6 +741,73 @@ export class TrafficPanel implements vscode.Disposable {
                     return preferences.update('targets', message.targets)
                 case 'saveRules':
                     return this.actions.saveRules(message.rules)
+                case 'saveSessions':
+                    return this.actions.saveSessions(message.sessions)
+                case 'matrix': {
+                    const base = message.spec.request
+                    // The original response body, for the per-clone body comparison.
+                    const original = base.replayOf
+                        ? this.client.transactions.get(base.replayOf)
+                        : undefined
+                    const originalBody = original?.responseBody
+                    // A session is never sent twice in one run; each (session, method)
+                    // clone runs in parallel with the others.
+                    const sessionIds = [...new Set(message.spec.sessions)]
+                    const methodList = [...new Set(message.spec.methods)]
+                    const jobs: Promise<MatrixCell>[] = []
+                    for (const sessionId of sessionIds) {
+                        const session =
+                            sessionId === undefined
+                                ? undefined
+                                : this.client.sessions().find((s) => s.id === sessionId)
+                        if (sessionId !== undefined && !session) {
+                            for (const method of methodList)
+                                jobs.push(
+                                    Promise.resolve({
+                                        session: sessionId,
+                                        method,
+                                        error: vscode.l10n.t('Unknown session')
+                                    } satisfies MatrixCell)
+                                )
+                            continue
+                        }
+                        for (const method of methodList) {
+                            jobs.push(
+                                (async () => {
+                                    try {
+                                        const sent = await this.actions.composeWithSession(
+                                            session,
+                                            { ...base, method }
+                                        )
+                                        return {
+                                            session: sessionId,
+                                            method,
+                                            status: sent.status,
+                                            duration: sent.duration,
+                                            bodySize: sent.responseBytes,
+                                            transactionId: sent.id,
+                                            bodySame:
+                                                original !== undefined
+                                                    ? sent.responseBody === originalBody
+                                                    : undefined
+                                        } satisfies MatrixCell
+                                    } catch (caught) {
+                                        return {
+                                            session: sessionId,
+                                            method,
+                                            error:
+                                                caught instanceof Error
+                                                    ? caught.message
+                                                    : String(caught)
+                                        } satisfies MatrixCell
+                                    }
+                                })()
+                            )
+                        }
+                    }
+                    this.post({ type: 'matrixResult', results: await Promise.all(jobs) })
+                    return
+                }
                 case 'resume':
                     return this.actions.resume(message.id, message.edit)
                 case 'abort':
@@ -741,6 +850,15 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 case 'delete':
                     return this.actions.delete(message.ids)
+                case 'setColor':
+                    return this.handleSetColor(message.ids, message.color)
+                case 'clearColor':
+                    return this.handleClearColor(message.ids)
+                case 'oobStart':
+                    return oob.start()
+                case 'oobStop':
+                    oob.stop()
+                    return
             }
         } catch (error) {
             void vscode.window.showErrorMessage(
@@ -782,6 +900,18 @@ export class TrafficPanel implements vscode.Disposable {
         this.panel?.dispose()
         for (const d of this.disposables) d.dispose()
     }
+
+    /** Set highlight color on multiple transactions. */
+    private async handleSetColor(ids: string[], color: HighlightColor): Promise<void> {
+        await Promise.all(ids.map((id) => this.client.call('annotate', { transaction: id, color })))
+    }
+
+    /** Clear highlight color on multiple transactions. */
+    private async handleClearColor(ids: string[]): Promise<void> {
+        await Promise.all(
+            ids.map((id) => this.client.call('annotate', { transaction: id, color: null }))
+        )
+    }
 }
 
 /** Localised strings handed to the webview; keys match `t()` calls in src/webview. */
@@ -790,8 +920,6 @@ function panelStrings(): Record<string, string> {
         compareOriginal: vscode.l10n.t('Compare with Original Request'),
         editNote: vscode.l10n.t('Edit Request Note'),
         note: vscode.l10n.t('Request Note'),
-        mark: vscode.l10n.t('Mark Request'),
-        unmark: vscode.l10n.t('Unmark Request'),
         copyResponse: vscode.l10n.t('Copy Response Body'),
         copyResponseBase64: vscode.l10n.t('Copy Response Body as Base64'),
         compare: vscode.l10n.t('Compare Requests'),
@@ -960,7 +1088,7 @@ function panelStrings(): Record<string, string> {
         continue: vscode.l10n.t('Continue'),
         abort: vscode.l10n.t('Abort'),
         binaryNotEditable: vscode.l10n.t('binary body is forwarded unchanged'),
-        composer: vscode.l10n.t('(Re)Play'),
+        composer: vscode.l10n.t('Fuzz'),
         composeClear: vscode.l10n.t('Clear'),
         composeInvalidUrl: vscode.l10n.t('Enter an http:// or https:// URL'),
         send: vscode.l10n.t('Send'),
@@ -1022,8 +1150,8 @@ function panelStrings(): Record<string, string> {
         fuzz: vscode.l10n.t('Fuzz'),
         fuzzWordlists: vscode.l10n.t('Wordlists'),
         fuzzAddFiles: vscode.l10n.t('Add files…'),
-        fuzzCheckAll: vscode.l10n.t('Check all'),
-        fuzzUncheckAll: vscode.l10n.t('Uncheck all'),
+        fuzzSuggest: vscode.l10n.t('Suggested insertions'),
+        fuzzNoSuggestions: vscode.l10n.t('No unmarked values left for this wordlist'),
         fuzzNoFiles: vscode.l10n.t('No wordlists added yet'),
         fuzzLines: vscode.l10n.t('payloads'),
         fuzzPickList: vscode.l10n.t('Select a wordlist to view or edit its payloads'),
@@ -1042,7 +1170,7 @@ function panelStrings(): Record<string, string> {
         fuzzResults: vscode.l10n.t('Results'),
         fuzzNoResults: vscode.l10n.t('No payloads sent yet'),
         fuzzInvalidUrl: vscode.l10n.t('Enter an http:// or https:// URL'),
-        fuzzMissing: vscode.l10n.t('Select at least one fuzz target and add a wordlist'),
+        fuzzMissing: vscode.l10n.t('Select a fuzz target and a wordlist'),
         fuzzDelay: vscode.l10n.t('Delay'),
         fuzzCalibrate: vscode.l10n.t('Auto-calibrate'),
         fuzzCalibrateHint: vscode.l10n.t(
@@ -1151,7 +1279,64 @@ function panelStrings(): Record<string, string> {
         selectedCount: vscode.l10n.t('{0} selected'),
         clearSelection: vscode.l10n.t('Clear selection'),
         exportHar: vscode.l10n.t('Export HAR'),
+        sendContext: vscode.l10n.t('Send to MCP'),
         pausedCount: vscode.l10n.t('{0} paused'),
-        showPaused: vscode.l10n.t('Show paused requests')
+        showPaused: vscode.l10n.t('Show paused requests'),
+        sessions: vscode.l10n.t('Sessions'),
+        session: vscode.l10n.t('Session'),
+        privilegeHigh: vscode.l10n.t('High privilege'),
+        privilegeLow: vscode.l10n.t('Low privilege'),
+        privilegeNone: vscode.l10n.t('No session'),
+        highlight: vscode.l10n.t('Highlight'),
+        clearHighlight: vscode.l10n.t('Clear highlight'),
+        show: vscode.l10n.t('Show'),
+        hide: vscode.l10n.t('Hide'),
+        oob: vscode.l10n.t('Out-of-Band (OOB)'),
+        oobHint: vscode.l10n.t('Detect blind SSRF and XXE via interactsh callbacks'),
+        oobStartPolling: vscode.l10n.t('Start OOB'),
+        oobStopPolling: vscode.l10n.t('Stop OOB'),
+        oobEndpoint: vscode.l10n.t('Endpoint'),
+        oobStoppedHint: vscode.l10n.t('OOB is stopped. Start it here or in Settings.'),
+        oobPlaceholderHint: vscode.l10n.t(
+            'Fuzz payloads replace {{OUT-OF-BAND}} with this hostname.'
+        ),
+        oobInteractions: vscode.l10n.t('Interactions'),
+        oobEmpty: vscode.l10n.t(
+            'No callbacks yet. Start OOB and use {{OUT-OF-BAND}} in a payload.'
+        ),
+        matrix: vscode.l10n.t('Matrix'),
+        authMatrix: vscode.l10n.t('Auth Matrix'),
+        authMatrixHint: vscode.l10n.t(
+            'Resend this request with each selected session and compare the responses'
+        ),
+        authMatrixNeedSessions: vscode.l10n.t('Select at least two sessions for this host'),
+        authMatrixNoSessions: vscode.l10n.t(
+            'Fewer than two sessions match this host. Define at least two sessions for it in Settings.'
+        ),
+        matrixHint: vscode.l10n.t(
+            'Replay one request across sessions and methods to compare responses'
+        ),
+        authorizer: vscode.l10n.t('Authorizer'),
+        authorizerHint: vscode.l10n.t(
+            'Replay this request anonymously and with each selected session, then compare the responses'
+        ),
+        authorizerNeedSession: vscode.l10n.t('Select at least one session'),
+        authorizerNoSessions: vscode.l10n.t(
+            'No sessions belong to this subdomain. Define at least one session for it in Settings.'
+        ),
+        anonymous: vscode.l10n.t('Anonymous'),
+        matchesAnonymous: vscode.l10n.t('Matches anonymous'),
+        identicalResponse: vscode.l10n.t('Identical to another session'),
+        noSession: vscode.l10n.t('No session (unauthenticated)'),
+        runMatrix: vscode.l10n.t('Run matrix'),
+        running: vscode.l10n.t('Running…'),
+        matrixRunning: vscode.l10n.t('Matrix running, results appear below'),
+        requestUrl: vscode.l10n.t('Request URL'),
+        statusCode: vscode.l10n.t('Status Code'),
+        responseSize: vscode.l10n.t('Response Size'),
+        responseTime: vscode.l10n.t('Response Time'),
+        bodyMatch: vscode.l10n.t('Body match'),
+        bodySame: vscode.l10n.t('identical'),
+        bodyDifferent: vscode.l10n.t('different')
     }
 }

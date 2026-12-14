@@ -21,8 +21,8 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
 ## 功能
 
 - **流量面板** — 侧边栏是 _结构_ 树（主机 → 路径 → 请求），编辑区只有一个面板：可排序、
-  虚拟滚动的 _序列_ 表格（状态码/方法快捷筛选、按主机查看、多选、可调列宽），详情放在
-  下方或右侧。
+  虚拟滚动的 _序列_ 表格（状态码/方法快捷筛选、按主机查看、多选、右键高亮颜色、可调列宽），
+  详情放在下方或右侧。
 - **详情** — 请求与响应并排：带时序瀑布图的概览、Raw、参数（Query、Cookie、表单、
   multipart）、Headers 与 Trailers，正文支持 JSON 树 / XML / 文本 / 十六进制 / 图片并可
   在正文中查找。gzip、deflate、br、zstd 正文自动解码。请求头中的 JWT 会解码出注册声明，
@@ -33,7 +33,7 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
   `.proto` 解出字段名，没有 schema 时按字段编号解码；`grpc-status` 决定行的颜色。
 - **过滤语法** — 支持 `status:5xx`、`method:post`、`host:api.*`、`path:/v1`、
   `type:json`、`type:js`、`proto:h2`、`size>10k`、`dur>500`、`ip:10.0.`、`body:"not found"`、
-  `header:x-id=1`、`rule:any`、`param:ssrf` 以及 `-status:2xx` 这样的取反；普通词匹配 URL、方法或
+  `header:x-id=1`、`rule:any`、`param:ssrf`、`color:red` 以及 `-status:2xx` 这样的取反；普通词匹配 URL、方法或
   状态码。快捷标签支持一键过滤状态码（2xx/3xx/4xx/5xx/errors）、媒体类型（JSON、JS、HTML）及 WebSocket。_统计_ 按主机汇总当前过滤出的请求。
 - **目标** — 工具栏的目标按钮会为匹配所选域名/子域名或文件扩展名的请求显示目标标记，其他请求仍然可见。
 - **规则** — 断点、改写、映射到本地、映射到远程、拦截、限速和故障注入，可按 URL、方法、
@@ -210,7 +210,7 @@ Tapline 使用 Go TLS，无法保证与 Charles 对异常证书的接受范围�
 只要有窗口加载了 Tapline，抓包代理就在 `http://127.0.0.1:3607/mcp` 提供
 [MCP](https://modelcontextprotocol.io) 端点（Streamable HTTP，仅监听本地回环，无额外
 进程）。工具：`list_sessions`、`status`、`list_requests`、`search`、`get_request`、
-`get_body`、`replay`、`send`、`export_har`、`start_capture`、`stop_capture`、
+`get_body`、`get_context`、`replay`、`send`、`export_har`、`start_capture`、`stop_capture`、
 `set_recording`、`clear`、`delete`、`list_rules`、`create_rule`、`update_rule`、
 `delete_rules`、`resume_request`、`abort_request`；资源
 `tapline://sessions/{sessionId}/requests/{id}`。
@@ -227,8 +227,12 @@ Tapline 使用 Go TLS，无法保证与 Charles 对异常证书的接受范围�
 请求一旦被断点拦住也会立即返回。`resume_request` 让它继续，并可修改方法、URL、状态码、
 请求头或正文，`abort_request` 则使它失败；这两个工具不受上述设置限制。
 
+在表格中多选请求后使用 **Tapline: 发送到 MCP**（工具栏、右键菜单或命令）会把它们按抓取
+顺序保存为一组；`get_context` 列出所有分组，并按编号返回某组请求的备注、高亮颜色、请求头、
+正文和 cURL，助手因此能把 登录 → 购物车 → 结算 这样的流程当作整体分析。
+
 _Tapline: 配置 MCP 服务器…_ 提供一键安装到 Cursor、复制 URL、`mcp.json` 片段或
-`claude mcp add` 命令。
+`claude mcp add` 命令。**Tapline 设置 → MCP** 中也有同一对话框的入口，并显示当前生效的端点。
 
 在 **Tapline 设置 → MCP** 中，**每次 MCP 分析的请求数**用于设置每次 `list_requests`
 调用最多返回的最新请求数（默认 **15**，可设为 1 到 500），同时限制自动分析并发数。
@@ -247,7 +251,7 @@ llama serve -hf King3Djbl/nexus-security-GGUF:Q4_K_M
 在 **Tapline 设置 → MCP** 中，将 **本地 LLM API 地址**设为
 `http://127.0.0.1:9931/v1`，然后选择 **MCP 分析模式**和**分析内容**：
 
-- **自动**会在每个请求完成后自动发送；**手动**仅在请求右键菜单中选择**使用 MCP 分析**时发送。自动模式下也可以手动分析；**启用 MCP 服务**关闭时不会进行分析。
+- **自动**会在每个请求完成后自动发送；**手动**仅在命令面板对选中行执行**使用 MCP 分析**时发送。自动模式下也可以手动分析；**启用 MCP 服务**关闭时不会进行分析。
 - **关闭**：禁用分析（默认）。
 - **元数据和请求头**：发送 URL、状态和请求/响应头。
 - **完整请求和响应**：还会发送已捕获的文本正文（每个正文最多 12,000 个字符）；不会发送二进制正文。
@@ -316,6 +320,142 @@ Browser_ 读取系统证书库，不受影响。可用以下命令核对指纹�
 ```sh
 openssl x509 -in <证书路径> -noout -fingerprint -sha256
 ```
+
+## 身份验证安全测试
+
+上下文相关测试目录（src/webview/lib/authTests.ts）：仅显示适用于当前请求的测试，
+应用测试会把编辑器草稿改写为对应的探测请求（例如设置 `alg:none`、遍历 `redirect_uri`、
+删除 SAML 的 `<Signature>`）。可在“设置 → 安全测试”（位于“过滤”下方）启用或停用单个测试；所有测试默认启用。重放与观测类探测（重用授权码、ticket、`jti` 或 refresh token、
+时序比较与响应缓存检查）原样重发请求——重复提交本身就是探测。这类结构性探测使用占位符
+攻击者值（`https://attacker.example` 等）：发送前请替换为你自己控制的基础设施。
+
+### 模块 1 — auth::jwt (JWT)
+
+- 1.1 alg:none acceptance
+- 1.2 RS256->HS256 confusion via public key
+- 1.3 ES256/PS256->HS256 confusion
+- 1.4 jku remote JWKS trust
+- 1.5 x5u remote cert trust
+- 1.6 kid path traversal / injection
+- 1.7 kid pointing to known file
+- 1.8 stripped signature with altered claims
+- 1.9 aud not validated
+- 1.10 iss not validated
+- 1.11 exp/nbf ignored
+- 1.12 token without exp accepted
+- 1.13 jti replay
+- 1.14 weak HS256 secret
+- 1.15 token accepted in query/cookie
+- 1.16 typ confusion
+- 1.17 nested JWT
+
+### 模块 2 — auth::oauth2_oidc (OAuth 2.0 / OIDC)
+
+- 2.1 redirect_uri path traversal
+- 2.2 redirect_uri deceptive subdomain
+- 2.3 redirect_uri scheme/port change
+- 2.4 redirect_uri param pollution
+- 2.5 redirect_uri loose matching
+- 2.6 reusable authorization code
+- 2.7 long-lived authorization code
+- 2.8 code used with other client_id
+- 2.9 code used with other redirect_uri
+- 2.10 code used by other user
+- 2.11 missing PKCE on public client
+- 2.12 weak PKCE method
+- 2.13 PKCE downgrade
+- 2.14 missing state (login CSRF)
+- 2.15 predictable/reusable state
+- 2.16 missing nonce
+- 2.17 id_token aud/azp mismatch
+- 2.18 id_token alg:none
+- 2.19 scope elevation
+- 2.20 scope not validated on resource
+- 2.21 implicit flow enabled
+- 2.22 response_mode leak
+- 2.23 client auth none accepted
+- 2.24 client_secret in URL
+- 2.25 no refresh token rotation
+- 2.26 refresh token after revocation
+- 2.27 refresh token reuse detection
+- 2.28 open redirect post_logout
+- 2.29 prompt=none without session
+- 2.30 max_age/auth_time ignored
+- 2.31 open DCR
+- 2.32 untrusted request/request_uri
+
+### 模块 3 — auth::saml (SAML 2.0)
+
+- 3.1 unsigned assertion accepted
+- 3.2 XSW1
+- 3.3 XSW2
+- 3.4 XSW3-XSW8 variants
+- 3.5 comment injection in canonicalization
+- 3.6 namespace confusion
+- 3.7 signature on Response vs Assertion
+- 3.8 NotOnOrAfter/NotBefore ignored
+- 3.9 SAMLResponse replay
+- 3.10 Recipient/Destination not validated
+- 3.11 InResponseTo not validated
+- 3.12 Audience not validated
+- 3.13 Issuer not allowlisted
+- 3.14 XXE
+- 3.15 billion laughs
+- 3.16 AuthnRequest redirect to attacker IdP
+- 3.17 RelayState open redirect
+- 3.18 weak signature algorithm
+- 3.19 attacker KeyInfo trusted
+- 3.20 IdP/SP confusion
+
+### 模块 4 — auth::wsfed (WS-Federation)
+
+- 4.1 wresult tampering
+- 4.2 wctx not bound
+- 4.3 wreply open redirect
+- 4.4 wreply traversal/subdomain
+- 4.5 unsigned/wrapped assertion in wresult
+- 4.6 insecure deserialization
+- 4.7 wctx leaked in cookie
+- 4.8 logout CSRF
+- 4.9 wtrealm/wreply not allowlisted
+- 4.10 wfresh/wauth ignored
+
+### 模块 5 — auth::cas (CAS)
+
+- 5.1 service ticket replay
+- 5.2 long-lived ticket
+- 5.3 login CSRF
+- 5.4 service path traversal
+- 5.5 service origin change
+- 5.6 pgtUrl SSRF
+- 5.7 ticket path traversal
+- 5.8 renew ignored
+- 5.9 gateway leaks auth
+- 5.10 ticket validation without TLS
+
+### 模块 6 — auth::chain （SSO 链）
+
+- 6.1 aud not validated across services
+- 6.2 ID token used as access token
+- 6.3 SAML assertion as OIDC token
+- 6.4 AuthnRequest to OIDC endpoint
+- 6.5 cross-tenant token acceptance
+- 6.6 role escalation via act/may_act
+- 6.7 subject confusion across protocols
+- 6.8 logout not propagated
+- 6.9 insecure SSO cookies
+- 6.10 token exchange type confusion
+
+### 模块 7 — auth::common （横切）
+
+- 7.1 non-constant-time signature compare
+- 7.2 case-insensitive token validation
+- 7.3 duplicate Authorization headers
+- 7.4 token accepted in multiple transports
+- 7.5 token existence enumeration
+- 7.6 CORS \* with credentials
+- 7.7 cached token responses
+- 7.8 tokens in logs/Referer
 
 ## 发版
 

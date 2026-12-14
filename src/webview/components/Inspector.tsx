@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatHttpVersion, toCurl, type Transaction } from '../../shared/model'
+import { formatHttpVersion, toCurl, type Session, type Transaction } from '../../shared/model'
 import { t } from '../lib/i18n'
 import { saveState, state, vscode } from '../lib/vscode'
-import { composeDraft, type ComposeDraft } from '../types/messages'
+import {
+    composeDraft,
+    type ComposeDraft,
+    type MatrixCell,
+    type MatrixSpec
+} from '../types/messages'
+import { composeRequest } from './Composer'
 import { Editor, headersToText, textToHeaders, type EditorValue } from './Editor'
 import { Frames, ServerEvents } from './Frames'
 import { IconButton } from './IconButton'
+import { Matrix } from './Matrix'
 import { MessagePane } from './MessagePane'
 import { MessageView } from './MessageView'
 import { Overview } from './Overview'
@@ -97,12 +104,18 @@ export function Inspector({
     x,
     onFocus,
     onCompose,
-    onFuzz
+    onFuzz,
+    sessions,
+    matrixResults,
+    runMatrix
 }: {
     x: Transaction
     onFocus(id: string): void
     onCompose(draft: ComposeDraft): void
     onFuzz(draft: ComposeDraft): void
+    sessions: Session[]
+    matrixResults: MatrixCell[]
+    runMatrix(spec: MatrixSpec): void
 }) {
     const [tab, setTab] = useState<Tab>(() => (state().tab as Tab) ?? 'overview')
     const choose = (next: Tab) => {
@@ -126,6 +139,8 @@ export function Inspector({
     ]
     const active = tabs.includes(tab) ? tab : 'overview'
     const replayable = x.scheme !== 'connect' && !websocket && !x.requestBinary
+    const [showMatrix, setShowMatrix] = useState(false)
+    useEffect(() => setShowMatrix(false), [x.id])
     return (
         <div className={`inspector mode-${mode}`} ref={container}>
             <header className="inspector-head">
@@ -147,12 +162,6 @@ export function Inspector({
                     {x.url}
                 </button>
                 <span className="actions">
-                    <IconButton
-                        icon={x.marked ? 'star-full' : 'star-empty'}
-                        title={t(x.marked ? 'unmark' : 'mark')}
-                        active={!!x.marked}
-                        onClick={() => vscode.postMessage({ type: 'toggleMark', id: x.id })}
-                    />
                     <IconButton
                         icon="comment"
                         title={t('editNote')}
@@ -194,6 +203,14 @@ export function Inspector({
                     )}
                     {replayable && (
                         <IconButton
+                            icon="comparison"
+                            title={t('authMatrix')}
+                            active={showMatrix}
+                            onClick={() => setShowMatrix((open) => !open)}
+                        />
+                    )}
+                    {replayable && (
+                        <IconButton
                             icon="run-all"
                             title={t('fuzz')}
                             onClick={() => onFuzz(composeDraft(x))}
@@ -216,7 +233,17 @@ export function Inspector({
                     />
                 </span>
             </header>
-            {mode === 'split' && (
+            {showMatrix && replayable && (
+                <Matrix
+                    request={composeRequest(composeDraft(x))}
+                    sessions={sessions}
+                    matrixResults={matrixResults}
+                    runMatrix={runMatrix}
+                    onClose={() => setShowMatrix(false)}
+                    host={x.host}
+                />
+            )}
+            {!showMatrix && mode === 'split' && (
                 <div className="inspector-body split-body">
                     {x.paused && <BreakpointBar x={x} />}
                     <SplitPane
@@ -228,7 +255,7 @@ export function Inspector({
                     />
                 </div>
             )}
-            {mode === 'tabs' && (
+            {!showMatrix && mode === 'tabs' && (
                 <nav className="tabs" role="tablist">
                     {tabs.map((name) => (
                         <button
@@ -250,7 +277,7 @@ export function Inspector({
                     ))}
                 </nav>
             )}
-            {mode === 'tabs' && (
+            {!showMatrix && mode === 'tabs' && (
                 <div className="inspector-body">
                     {x.paused && <BreakpointBar x={x} />}
                     {active === 'overview' && <Overview x={x} onFocus={onFocus} />}

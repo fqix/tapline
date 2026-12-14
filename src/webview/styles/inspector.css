@@ -1014,9 +1014,6 @@ table.stats td.seq {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-.request-mark {
-    color: var(--vscode-editorWarning-foreground);
-}
 
 .json-body {
     border: 1px solid var(--border-faint);
@@ -1277,8 +1274,17 @@ table.stats td.seq {
 .fuzz-item + .fuzz-item {
     border-top: 1px solid var(--border-faint);
 }
-.fuzz-item input[type='checkbox'] {
+.fuzz-item input[type='checkbox'],
+.fuzz-item input[type='radio'] {
     flex: none;
+}
+.fuzz-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.fuzz-suggestions .button {
+    height: 22px;
 }
 .fuzz-item .status {
     flex: none;
@@ -1345,6 +1351,21 @@ table.stats td.seq {
 }
 .fuzz-note {
     margin: 0;
+}
+.fuzz-oob-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: var(--font-size-small);
+}
+.oob-create-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
 }
 .fuzz-markers {
     width: 100%;
@@ -1460,4 +1481,42 @@ table.stats td.seq {
     color: var(--vscode-descriptionForeground);
     font-size: var(--font-size-small);
     max-width: 260px;
+}
+
+/* ---- authorizer results matrix ---- */
+.authorizer-table {
+    display: grid;
+    gap: 1px;
+    margin-top: 12px;
+    overflow-x: auto;
+    background: var(--border-faint);
+}
+.authorizer-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    background: var(--vscode-editorBackground);
+    min-width: 0;
+}
+.authorizer-head {
+    font-weight: 600;
+}
+.authorizer-row-label {
+    color: var(--vscode-descriptionForeground);
+}
+.authorizer-session {
+    overflow-wrap: anywhere;
+}
+.authorizer-flag {
+    font-size: var(--font-size-small);
+    font-weight: 600;
+}
+.authorizer-match {
+    color: var(--vscode-errorForeground);
+    background: var(--vscode-inputValidation-errorBackground);
+}
+.authorizer-identical {
+    color: var(--vscode-editorWarning-foreground);
+    background: var(--vscode-inputValidation-warningBackground);
 }

@@ -1,9 +1,24 @@
 import { SettingsPanel, synchronizeVSCodeProxy, updateVSCodeProxy } from './panels/settingsPanel'
 import { preferences } from './preferences'
+import { oob } from './oob'
+import { applyOobToken } from './fuzzing'
+import { startFuzz } from './fuzzing'
+import { securityVariants, type AuthModule } from '../shared/security'
 import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { toCurl, toHAR, type ComposeRequest, type Transaction } from '../shared/model'
+import {
+    clearAllSessions,
+    clearHostSessions,
+    clearSession,
+    highlightColors,
+    toCurl,
+    toHAR,
+    type ComposeRequest,
+    type HighlightColor,
+    type Session,
+    type Transaction
+} from '../shared/model'
 import { AgentClient } from './client'
 import { ComparisonDocuments } from './providers/comparisonDocuments'
 import { TransactionDocuments } from './providers/transactionDocuments'
@@ -13,7 +28,7 @@ import { CertificateTrust } from './environment/certificateTrust'
 import { ProtoIndex } from './environment/protoIndex'
 import { TrafficView, type TrafficNode } from './views/trafficView'
 import { TrafficPanel, type PanelActions } from './panels/trafficPanel'
-import { composeDraft } from '../webview/types/messages'
+import { composeDraft, type ComposeDraft } from '../webview/types/messages'
 import { configureMcp } from './commands/mcp'
 
 let client: AgentClient | undefined
@@ -76,7 +91,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
                 location: vscode.ProgressLocation.Notification,
                 title: vscode.l10n.t('Sending {0} {1}', request.method, request.url)
             },
-            () => client!.compose(request)
+            () => client!.compose(applyOobToken(client!.mergeSessionHeaders(request), oob.url))
         )
     /** Hosts whose every captured request is in `ids`; they vanish when those are deleted. */
     const clearedHosts = (ids: string[]) => {
@@ -158,8 +173,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         })
         if (note !== undefined) await client!.call('annotate', { transaction: id, note })
     }
-    const toggleMark = async (id: string) => {
-        await client!.call('annotate', { transaction: id, marked: !byId(id).marked })
+    /** Apply one highlight colour to every selected request; null clears it. */
+    const highlight = async (ids: string[], color: HighlightColor | null) => {
+        await Promise.all(ids.map((id) => client!.call('annotate', { transaction: id, color })))
+    }
+    /**
+     * Hand the selection to the MCP endpoint as one ordered flow. MCP is pull-only, so
+     * the group is stored for `get_context`; the notification offers the prompt to paste.
+     */
+    const sendContext = async (ids: string[]) => {
+        const context = await client!.call('context', { ids })
+        const copy = vscode.l10n.t('Copy request for the AI client')
+        const choice = await vscode.window.showInformationMessage(
+            vscode.l10n.t('{0} requests grouped as {1} for MCP.', context.ids.length, context.name),
+            copy
+        )
+        if (choice === copy)
+            await vscode.env.clipboard.writeText(
+                `Use the Tapline MCP tool get_context with id "${context.id}". ` +
+                    `Those ${context.ids.length} captured requests are one ordered flow; analyse them as a sequence.`
+            )
     }
     const copyResponse = async (id: string) => {
         const t = byId(id)
@@ -178,13 +211,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     const actions: PanelActions = {
         compareOriginal,
         editNote,
-        toggleMark,
         copyResponse,
         compare,
         copyCurl: async (ids) => {
             await vscode.env.clipboard.writeText(ids.map((id) => toCurl(byId(id))).join('\n\n'))
             void vscode.window.showInformationMessage(vscode.l10n.t('cURL command copied'))
         },
+        sendContext,
         replay: (id) => replay(byId(id)),
         compose,
         fuzz: (request) => client!.compose(request),
@@ -215,13 +248,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         },
         exportHar: (ids) => exportHar(ids.map(byId)),
         saveRules: (rules) => client!.saveRules(rules),
+        saveSessions: (sessions) => client!.setSessions(sessions),
         resume: (id, edit) => client!.resume(id, edit),
-        abort: (id) => client!.abort(id)
+        abort: (id) => client!.abort(id),
+        composeWithSession: (session, request) => client!.composeWithSession(session, request)
     }
     const panel = new TrafficPanel(context, client, actions)
     context.subscriptions.push(
         view.view.onDidChangeSelection((event) => {
             if (!event.selection.length) panel.clearHost()
+        }),
+        preferences.onDidChange((change) => {
+            if (
+                change.affectsConfiguration('tapline.oob.enabled') &&
+                !preferences.get<boolean>('oob.enabled', false)
+            )
+                oob.stop()
         })
     )
     const settingsPanel = new SettingsPanel(context, client)
@@ -242,6 +284,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         protos,
         panel,
         settingsPanel,
+        { dispose: () => oob.stop() },
         status
     )
 
@@ -417,6 +460,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         await pick?.run()
     })
     command('tapline.open', (node?: TrafficNode) => {
+        if (node?.kind === 'sessionEntry') {
+            if (client!.transactions.has(node.transactionId)) panel.focus(node.transactionId)
+            return
+        }
         const t = one(node)
         if (t) panel.focus(t.id)
     })
@@ -429,13 +476,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     for (const [name, action] of Object.entries({
         compareOriginal,
         editNote,
-        toggleMark,
         copyResponse
     }))
         command(`tapline.${name}`, async (context?: { id?: string }) => {
             const id = context?.id ?? one()?.id
             if (id) await action(id)
         })
+    // One command per colour, from the highlight submenu of the request context menu.
+    for (const color of highlightColors)
+        command(`tapline.highlight.${color}`, (context?: { ids?: string[] }) =>
+            highlight(context?.ids ?? [], color)
+        )
+    command('tapline.clearHighlight', (context?: { ids?: string[] }) =>
+        highlight(context?.ids ?? [], null)
+    )
+    command('tapline.sendContext', async (context?: { ids?: string[] }) => {
+        if (context?.ids?.length) await sendContext(context.ids)
+    })
     command('tapline.compare', async (context?: { ids?: string[] }) => {
         if (Array.isArray(context?.ids)) return compare(context.ids)
         const picks = [...client!.transactions.values()]
@@ -477,12 +534,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         if (t) await vscode.env.clipboard.writeText(t.url)
     })
     command('tapline.replay', async (node?: TrafficNode) => {
+        if (node?.kind === 'session') {
+            const session = client!.sessions().find((s) => s.id === node.id)
+            const origin = session?.requestOriginalId
+                ? client!.transactions.get(session.requestOriginalId)
+                : undefined
+            if (
+                session &&
+                origin &&
+                origin.scheme !== 'connect' &&
+                !origin.frames.length &&
+                origin.status !== 101 &&
+                !origin.requestBinary
+            ) {
+                const sent = await client!.composeWithSession(session, {
+                    url: origin.url,
+                    method: origin.method,
+                    headers: origin.requestHeaders,
+                    body: origin.requestBody,
+                    replayOf: origin.id
+                })
+                panel.focus(sent.id)
+                return
+            }
+        }
         const t = one(node)
         if (t) panel.focus((await replay(t)).id)
     })
-    command('tapline.retryAnalysis', (context?: { id?: string }) => {
-        if (context?.id) panel.retryAnalysis(context.id)
-    })
+    // No context menu entry: re-analysis runs from the Command Palette on the current row.
+    command('tapline.retryAnalysis', (context?: { id?: string }) =>
+        panel.retryAnalysis(context?.id)
+    )
     command('tapline.openSequence', () => panel.show())
     command('tapline.delete', async (node?: TrafficNode | { id?: string; ids?: string[] }) => {
         const ids =
@@ -518,14 +600,71 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         await preferences.update('targets', targets)
     })
     command('tapline.unsetAllTargets', () => preferences.update('targets', []))
+    // Session clearing only drops session data (definitions plus entries sent
+    // to Sessions); captured requests are independent and never touched here.
+    const dropAllSessions = async () => {
+        await client!.clearSessionEntries()
+        await client!.setSessions(clearAllSessions())
+        view.refresh()
+    }
+    const dropHostSessions = async (host: string) => {
+        await client!.clearSessionEntriesForHost(host)
+        await client!.setSessions(clearHostSessions(client!.sessions(), host))
+        view.refresh()
+    }
+    const dropSingleSession = async (node?: TrafficNode) => {
+        const target = view.nodeForCommand(node)
+        if (!target) return
+        if (target.kind === 'sessionEntry') await client!.removeSessionEntry(target.id)
+        else if (target.kind === 'session')
+            await client!.setSessions(clearSession(client!.sessions(), target.id))
+        else return
+        view.refresh()
+    }
+    // Hosts section: these delete captured traffic, like `tapline.clear`.
     command('tapline.clearCapturedHosts', clearAllTraffic)
     command('tapline.clearCapturedHost', async (node?: TrafficNode) => {
-        if (node?.kind !== 'host') return
-        await actions.delete(view.forHost(node.host).map((t) => t.id))
+        const target = view.nodeForCommand(node)
+        if (target?.kind !== 'host') return
+        await actions.delete(view.forHost(target.host).map((t) => t.id))
     })
+    // Sessions section: session data only, captured requests survive.
+    command('tapline.clearAllSessions', dropAllSessions)
+    command('tapline.clearCapturedSessions', dropAllSessions)
+    command('tapline.clearHostSessions', async (node?: TrafficNode) => {
+        const target = view.nodeForCommand(node)
+        if (!target || (target.kind !== 'sessionHost' && target.kind !== 'host')) return
+        await dropHostSessions(target.host)
+    })
+    command('tapline.clearSingleSession', dropSingleSession)
+    command('tapline.clearCapturedSession', dropSingleSession)
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
+    })
+    command('tapline.createAuthMatrix', async (node?: TrafficNode) => {
+        const t = one(node)
+        if (t) await panel.openAuthMatrix(t.id)
+    })
+    command('tapline.sendToAuthorizer', async (node?: TrafficNode) => {
+        const t = one(node)
+        if (t) await panel.openAuthorizer(t.id)
+    })
+    command('tapline.sendToSessions', async (node?: TrafficNode | { ids?: string[] }) => {
+        const ids =
+            node && 'ids' in node && Array.isArray(node.ids) && node.ids.length
+                ? node.ids
+                : view.selected(node as TrafficNode).map((t) => t.id)
+        let last
+        for (const id of ids) {
+            const t = client!.transactions.get(id)
+            if (t) last = await client!.sendToSessions(t)
+        }
+        if (last)
+            await view.view.reveal?.(
+                { kind: 'sessionEntry', ...last },
+                { expand: true, focus: false }
+            )
     })
     command('tapline.sendToFuzzer', (node?: TrafficNode) => {
         const t = one(node)
@@ -546,7 +685,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             replayOf: t.id
         })
     })
-    command('tapline.settings', () => settingsPanel.show())
+    command('tapline.securityTestJwt', (node?: TrafficNode) => runSecurityTest(node, 'auth::jwt'))
+    command('tapline.securityTestOauth2', (node?: TrafficNode) =>
+        runSecurityTest(node, 'auth::oauth2_oidc')
+    )
+    command('tapline.securityTestSaml', (node?: TrafficNode) => runSecurityTest(node, 'auth::saml'))
+    command('tapline.securityTestWsfed', (node?: TrafficNode) =>
+        runSecurityTest(node, 'auth::wsfed')
+    )
+    command('tapline.securityTestCas', (node?: TrafficNode) => runSecurityTest(node, 'auth::cas'))
+    command('tapline.securityTestChain', (node?: TrafficNode) =>
+        runSecurityTest(node, 'auth::chain')
+    )
+    command('tapline.securityCommon', (node?: TrafficNode) => runSecurityTest(node, 'auth::common'))
+    command('tapline.settings', (draft?: ComposeDraft) => settingsPanel.show(draft))
     command('tapline.rules', () => panel.showPane('rules'))
     command('tapline.stats', () => panel.showPane('stats'))
     command('tapline.addBreakpoint', async (node?: TrafficNode) => {
@@ -607,11 +759,36 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         .then(() =>
             preferences.get<boolean>('autoStart', false) ? startCapture(false) : undefined
         )
+        .then(() =>
+            preferences.get<boolean>('oob.enabled', false) &&
+            preferences.get<boolean>('oob.autoStart', false)
+                ? oob.start().catch((error) => client!.output.warn(String(error)))
+                : undefined
+        )
         .catch((error) => client!.output.error(String(error)))
+
+    const runSecurityTest = (node?: TrafficNode, module: AuthModule = 'auth::common') => {
+        const t = one(node)
+        if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
+            throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))
+        panel.showFuzzer(composeDraft(t))
+        panel.runSecurityTest(
+            {
+                url: t.url,
+                method: t.method,
+                headers: t.requestHeaders,
+                body: t.requestBody,
+                replayOf: t.id
+            },
+            module
+        )
+    }
+
     return { client, setVSCodeProxy: (enabled) => updateVSCodeProxy(client!, enabled) }
 }
 
 export async function deactivate() {
+    oob.stop()
     if (client)
         await synchronizeVSCodeProxy(client, true).catch((error) =>
             client?.output.warn(String(error))

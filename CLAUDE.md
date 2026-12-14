@@ -23,7 +23,7 @@ npm run typecheck         # two tsc projects: root (node) and src/webview (DOM)
 npm run format:check      # prettier; `npm run format` to fix
 npm test                  # vitest: unit + integration against the built core
 npm run core:test         # go test -race, vet and govulncheck (patched sing-box + engine)
-npm run test:e2e          # real VS Code (mocha tdd); needs `build` and `core:build` first
+npm run test:e2e          # real VS Code (mocha tdd); needs `core:build` first (builds the extension itself)
 npm run package           # VSIX for this platform (`package:all` for all six)
 ```
 

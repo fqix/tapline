@@ -5,6 +5,83 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The request context menu no longer lists _Common Auth Tests_ between _Send to Fuzzer_ and
+  _Send to Security_; it remains under _Send to Security_, renamed to _Test Commons_.
+
+### Added
+
+- **Settings → Out-of-band (OOB)**: enable or disable the interactsh endpoint, start it
+  with VS Code, start/stop it on demand and copy its hostname. In fuzz wordlists,
+  `{{OUT-OF-BAND}}` is replaced with that hostname. The OOB pane under the Composer now
+  only shows the endpoint and its callbacks.
+- **Send to Sessions** in the request table context menu adds a captured request to the
+  **Sessions** entry in the sidebar tree as `Sessions → host → #n`, numbered per host in send
+  order. Clicking a `#n` leaf selects the original request in the table and shows it in the
+  inspector. Sessions are no longer derived automatically when a row is clicked; stored
+  sessions still merge their auth headers, cookies and token query parameters into matching
+  captured and replayed requests, and can be replayed from their inline action. The old
+  Sessions tab and its add/edit form are gone; Matrix and OOB moved under the Composer.
+- **Send to Authorizer** in the request context menu (sidebar tree and traffic table):
+  pick at least one session belonging to the request's subdomain (Anonymous always runs
+  implicitly, its auth stripped) and compare the responses side by side — Anonymous as
+  column 1, then each session's status, length and time. A session returning the same
+  status and length as Anonymous, or the same response as another session, is flagged.
+- **Auth Matrix** on a clicked request (comparison icon in the inspector header, or
+  **Create Auth Matrix** in the request's context menu): pick at least two sessions in
+  scope of the request's host via checkboxes and run the matrix; the same request is
+  resent with each session's auth method only (existing auth is replaced), the clones are
+  sent in parallel, and the results table shows, per selected session, the status code,
+  response size, response time and whether the response body matches the original. Hosts under **Sessions**
+  that are subdomains of a configured target now get the same target highlight as in Hosts.
+  Sessions are deduplicated by id and by auth fingerprint (on save, on read and in the tree),
+  sending a request to Sessions twice no longer duplicates its entry, and only auth headers,
+  auth cookies and auth query parameters (tokens, JWT, API keys, ...) are ever applied from a
+  session — the unauthenticated matrix row sends no auth at all.
+- Sessions in the sidebar tree can be cleared from the context menu: **Clear all sessions** on
+  the Sessions heading, **Clear sessions in this host** on a host under Sessions and **Clear this
+  session** on a `#n` entry or session only remove session data (definitions and entries sent to
+  Sessions); captured requests under Hosts are independent and kept. Clearing under Hosts still
+  deletes captured traffic.
+- **Settings → Security tests** tab (below _Filters_): the auth security test catalog grouped
+  by module (1–7) with a master checkbox per module and one checkbox per submodule
+  (1.1, 1.5, 7.1, …). Every test starts enabled; uncheck to disable it, and disabled tests are
+  left out of the applicable-test catalog.
+- The Security tests tab now filters by the selected request: `detectAuthMechanisms` inspects
+  its headers, URL and body (JWT, SAML, OAuth2/OIDC, WS-Federation, CAS markers) and only
+  the tests of the detected modules are listed, with `auth::common` always shown. When no
+  specific mechanism is detected, the tab notes "No specific auth mechanism detected.
+  Showing common tests.".
+- Complete auth security test catalog (`authTests.ts`): all 107 probes across the JWT,
+  OAuth2/OIDC, SAML, WS-Federation, CAS, SSO-chain and cross-cutting modules now have a
+  concrete draft mutation (or, for replay/observation probes, an unchanged resend) and a
+  per-test applicability check, and are listed under _Auth Security Tests_ in the README.
+- Highlight captured requests from the context menu (six colours, plus clear) and filter
+  them with `color:red` (or `-color:none` for unhighlighted requests) in the filter box.
+- Send a manual selection to the MCP endpoint as one ordered context group. The new
+  `get_context` tool lists the groups and returns a group's requests in capture order with
+  their notes, highlights, headers, bodies and cURL, so an assistant can reason about the
+  flow as a whole.
+- **Tapline Settings → MCP** shows the endpoint the agent currently serves and opens the
+  same _Configure MCP Server…_ dialog as the command, instead of leaving the install and
+  copy actions only in the palette.
+
+### Security
+
+- The shared agent's Unix socket is now owner-only (`0600`); previously any local user
+  process that could reach it could register as a window session and drive capture.
+- Fuzz wordlists can only be read after being picked in the file dialog (or built-ins);
+  a wordlist path sent by the panel is never opened from disk directly.
+- Automatic traffic analysis redacts auth header values, cookies and auth query
+  parameters before anything is sent to the configured LLM endpoint; names are kept.
+- Retained WebSocket frames are now capped by total bytes as well as count, so one long
+  connection cannot hold hundreds of times the body-retention limit in memory.
+
+- Build the core with Go 1.27.5 and `golang.org/x/net` 0.64.0 (plus matching
+  `x/crypto`, `x/sys`, `x/term` and `x/text`), fixing the reachable standard library and
+  HTTP/2 advisories govulncheck reports.
+
 ## [0.15.0]
 
 ### Added
@@ -55,7 +132,7 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
-- Fuzzing in (Re)Play: mark `$FUZZ$` positions in the URL, headers or body, load local
+- Fuzzing in Fuzz: mark `$FUZZ$` positions in the URL, headers or body, load local
   wordlists and send one request per payload with live progress and a stop control.
   _Send to Fuzzer_ is available from the traffic views, context menus and inspector.
 - Highlight suspicious parameter names (SSRF, SQLi, XSS, LFI, open redirect, RCE) in the
@@ -65,7 +142,7 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Changed
 
-- The composer is now (Re)Play, and selecting a row in the traffic table prefills it.
+- The composer is now Fuzz, and selecting a row in the traffic table prefills it.
 - Upgrade bundled sing-box core from 1.14.3 to 1.14.4 and align the inspection
   engine's QUIC dependency with upstream.
 

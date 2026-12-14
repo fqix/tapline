@@ -1,13 +1,26 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../../shared/model'
+import { nextSessionEntry } from '../../shared/model'
 import type { TrustStatus } from '../../extension/environment/systemTrust'
 
-const preferenceState = vi.hoisted(() => ({ targets: [] as string[] }))
+const preferenceState = vi.hoisted(() => ({
+    targets: [] as string[],
+    listeners: new Set<(change: { affectsConfiguration(section: string): boolean }) => void>()
+}))
 vi.mock('../../extension/preferences', () => ({
     preferences: {
         get: (key: string, fallback: unknown) =>
             key === 'targets' ? preferenceState.targets : fallback,
-        onDidChange: () => ({ dispose() {} })
+        onDidChange: (
+            listener: (change: { affectsConfiguration(section: string): boolean }) => void
+        ) => {
+            preferenceState.listeners.add(listener)
+            return {
+                dispose() {
+                    preferenceState.listeners.delete(listener)
+                }
+            }
+        }
     }
 }))
 vi.mock('vscode', () => import('../helpers/vscodeMock'))
@@ -69,7 +82,8 @@ describe('TrafficView structure mode', () => {
         expect(hosts).toEqual([
             { kind: 'mainScreen' },
             { kind: 'targetGroup' },
-            { kind: 'hostDivider' }
+            { kind: 'hostDivider' },
+            { kind: 'sessionsDivider' }
         ])
         const capturedHosts = view.getChildren(hosts[2])
         expect(capturedHosts).toEqual([
@@ -110,6 +124,173 @@ describe('TrafficView structure mode', () => {
         ).toBe('users')
     })
 
+    it('shows derived sessions collapsed, with their hosts as children and unique tree IDs', () => {
+        const derived = {
+            id: 'derived-api.example.com',
+            name: 'api.example.com',
+            hostPatterns: ['api.example.com'],
+            headers: { Authorization: 'Bearer secret', Cookie: 'sid=1' },
+            enabled: true,
+            credentials: {
+                headers: { Authorization: 'Bearer secret' },
+                cookies: { sid: '1' },
+                queryParams: { access_token: 'tok' }
+            },
+            requestOriginalId: 't1',
+            timestamp: 0,
+            method: 'GET',
+            host: 'api.example.com'
+        }
+        const view = new TrafficView({ ...client(items), sessions: () => [derived] } as any)
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).collapsibleState).toBe(1)
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([
+            { kind: 'session', id: 'derived-api.example.com' }
+        ])
+        const item = view.getTreeItem({ kind: 'session', id: 'derived-api.example.com' })
+        expect(item.label).toBe('api.example.com')
+        expect(item.description).toContain('GET')
+        expect((item.tooltip as any).value).toContain('Authorization')
+        expect((item.tooltip as any).value).not.toContain('secret')
+        // Host-based, not URL-based: the host, not the originating request t1 alone.
+        const sessionHosts = view.getChildren({
+            kind: 'session',
+            id: 'derived-api.example.com'
+        })
+        expect(sessionHosts).toEqual([
+            { kind: 'host', host: 'api.example.com', session: 'derived-api.example.com' }
+        ])
+        expect(view.getTreeItem(sessionHosts[0]).id).not.toBe(
+            view.getTreeItem({ kind: 'host', host: 'api.example.com' }).id
+        )
+        expect(view.getParent(sessionHosts[0])).toEqual({
+            kind: 'session',
+            id: 'derived-api.example.com'
+        })
+        expect(
+            view
+                .forSession('derived-api.example.com')
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(['t1', 't2', 't3', 't5'])
+        view.dispose()
+    })
+
+    it('shows requests sent to Sessions as Sessions → host → #n pointing at the original', () => {
+        const entries = [nextSessionEntry([], items[0])]
+        entries.push(nextSessionEntry(entries, items[1]))
+        entries.push(nextSessionEntry(entries, items[3]))
+        // Numbering is incremental per host, and each entry references its transaction.
+        expect(entries).toEqual([
+            { id: 'api.example.com#1', host: 'api.example.com', label: '#1', transactionId: 't1' },
+            { id: 'api.example.com#2', host: 'api.example.com', label: '#2', transactionId: 't2' },
+            {
+                id: 'static.example.com#1',
+                host: 'static.example.com',
+                label: '#1',
+                transactionId: 't4'
+            }
+        ])
+        const view = new TrafficView({ ...client(items), sessionEntries: () => entries } as any)
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).label).toBe('Sessions')
+        const hosts = view.getChildren({ kind: 'sessionsDivider' })
+        expect(hosts).toEqual([
+            { kind: 'sessionHost', host: 'api.example.com' },
+            { kind: 'sessionHost', host: 'static.example.com' }
+        ])
+        expect(view.getTreeItem(hosts[0]).label).toBe('api.example.com')
+        expect(view.getParent(hosts[0])).toEqual({ kind: 'sessionsDivider' })
+        const leaves = view.getChildren(hosts[0])
+        expect(leaves).toEqual([
+            {
+                kind: 'sessionEntry',
+                id: 'api.example.com#1',
+                host: 'api.example.com',
+                label: '#1',
+                transactionId: 't1'
+            },
+            {
+                kind: 'sessionEntry',
+                id: 'api.example.com#2',
+                host: 'api.example.com',
+                label: '#2',
+                transactionId: 't2'
+            }
+        ])
+        const leaf = view.getTreeItem(leaves[0])
+        expect(leaf.label).toBe('#1')
+        expect(leaf.contextValue).toBe('sessionLeaf')
+        expect(view.getTreeItem(hosts[0]).contextValue).toBe('sessionHost')
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).contextValue).toBe('sessionRoot')
+        expect((leaf.command as any).command).toBe('tapline.open')
+        expect((leaf.command as any).arguments).toEqual([leaves[0]])
+        expect(view.getParent(leaves[0])).toEqual({
+            kind: 'sessionHost',
+            host: 'api.example.com'
+        })
+        expect(view.selected(leaves[0]).map((t) => t.id)).toEqual(['t1'])
+        expect(view.getChildren(leaves[0])).toEqual([])
+        view.dispose()
+    })
+
+    it('refreshes the tree when tapline.sessions changes', async () => {
+        vi.useFakeTimers()
+        const view = new TrafficView(client(items))
+        const onChange = vi.fn()
+        view.onDidChangeTreeData(onChange)
+        for (const listener of preferenceState.listeners)
+            listener({ affectsConfiguration: (section) => section === 'tapline.sessions' })
+        vi.advanceTimersByTime(150)
+        expect(onChange).toHaveBeenCalledTimes(1)
+        view.dispose()
+        vi.useRealTimers()
+    })
+
+    it('resolves sessions by host patterns for clearing, not by originating request', () => {
+        const sessions = [
+            {
+                id: 'wild',
+                name: 'wild',
+                hostPatterns: ['*.example.com', '!static.example.com'],
+                headers: {},
+                enabled: true,
+                requestOriginalId: 't4'
+            },
+            {
+                id: 'off',
+                name: 'off',
+                hostPatterns: ['api.example.com'],
+                headers: {},
+                enabled: false
+            }
+        ]
+        const view = new TrafficView({ ...client(items), sessions: () => sessions } as any)
+        const cleared = ['t1', 't2', 't3', 't5']
+        expect(
+            view
+                .forSession('wild')
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(cleared)
+        expect(view.getChildren({ kind: 'session', id: 'wild' })).toEqual([
+            { kind: 'host', host: 'api.example.com', session: 'wild' }
+        ])
+        // Clear all: every enabled session (the disabled one adds nothing, static is excluded).
+        expect(
+            view
+                .forSessions()
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(cleared)
+        expect(
+            view
+                .selected({ kind: 'session', id: 'wild' })
+                .map((t) => t.id)
+                .sort()
+        ).toEqual(cleared)
+        expect(view.forSession('missing')).toEqual([])
+        view.dispose()
+    })
+
     it('marks hosts covered by a target with a distinct icon', () => {
         preferenceState.targets = ['example.com']
         const view = new TrafficView(client(items))
@@ -117,6 +298,40 @@ describe('TrafficView structure mode', () => {
 
         expect(item.contextValue).toBe('host-target')
         expect((item.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
+        view.dispose()
+        preferenceState.targets = []
+    })
+
+    it('highlights target subdomains under Sessions too', () => {
+        preferenceState.targets = ['example.com']
+        const entries = [nextSessionEntry([], items[0])]
+        const derived = {
+            id: 'derived-api.example.com',
+            name: 'api.example.com',
+            host: 'api.example.com',
+            hostPatterns: ['api.example.com'],
+            headers: { Authorization: 'Bearer secret' },
+            enabled: true
+        }
+        const view = new TrafficView({
+            ...client(items),
+            sessionEntries: () => entries,
+            sessions: () => [derived]
+        } as any)
+        // Host bookmarked in Sessions: subdomain of the example.com target.
+        const sessionHost = view.getTreeItem({ kind: 'sessionHost', host: 'api.example.com' })
+        expect(sessionHost.contextValue).toBe('sessionHost')
+        expect((sessionHost.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
+        expect(
+            (
+                (sessionHost.iconPath as InstanceType<typeof mock.ThemeIcon>).color as
+                    { id: string } | undefined
+            )?.id
+        ).toBe('charts.yellow')
+        // The session row itself keeps its menu context but takes the target icon.
+        const session = view.getTreeItem({ kind: 'session', id: 'derived-api.example.com' })
+        expect(session.contextValue).toBe('session')
+        expect((session.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('target')
         view.dispose()
         preferenceState.targets = []
     })
@@ -133,7 +348,7 @@ describe('TrafficView structure mode', () => {
         ])
         expect(view.getTreeItem(root[1]).label).toBe('Targets')
         const capturedHosts = view.getTreeItem(root[2])
-        expect(capturedHosts.label).toBe('Captured hosts')
+        expect(capturedHosts.label).toBe('Hosts')
         expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
         expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
         expect(view.getChildren(root[1])).toEqual([
@@ -166,12 +381,13 @@ describe('TrafficView structure mode', () => {
         expect(root).toEqual([
             { kind: 'mainScreen' },
             { kind: 'targetGroup' },
-            { kind: 'hostDivider' }
+            { kind: 'hostDivider' },
+            { kind: 'sessionsDivider' }
         ])
         expect(view.getTreeItem(root[1]).label).toBe('Targets')
         expect(view.getChildren(root[1])).toEqual([])
         const capturedHosts = view.getTreeItem(root[2])
-        expect(capturedHosts.label).toBe('Captured hosts')
+        expect(capturedHosts.label).toBe('Hosts')
         expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
         expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
         expect(view.getChildren(root[2])).toEqual([])
@@ -273,5 +489,67 @@ describe('TrafficView structure mode', () => {
                 .sort()
         ).toEqual(['t1', 't2', 't5'])
         expect(view.selected({ kind: 'host', host: 'api.example.com' })).toHaveLength(4)
+    })
+
+    it('shows the empty state on the Sessions root when no session definitions exist', () => {
+        const view = new TrafficView(client([]))
+        const sessions = view.getTreeItem({ kind: 'sessionsDivider' })
+        expect(sessions.description).toContain('No sessions captured')
+        view.dispose()
+    })
+
+    it('does not show the Sessions empty state while sent-to-Sessions hosts remain', () => {
+        const entries = [nextSessionEntry([], items[0])]
+        const view = new TrafficView({
+            ...client(items),
+            sessionEntries: () => entries
+        } as any)
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([
+            { kind: 'sessionHost', host: 'api.example.com' }
+        ])
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).description).toBeUndefined()
+        view.dispose()
+    })
+
+    it('has no target, host or session children once the capture state is emptied', () => {
+        preferenceState.targets = ['api.example.com']
+        const entries = [nextSessionEntry([], items[0])]
+        const sessions = [
+            {
+                id: 's1',
+                name: 's1',
+                hostPatterns: ['api.example.com'],
+                headers: {},
+                enabled: true
+            }
+        ]
+        const c = {
+            ...client(items),
+            sessions: () => sessions,
+            sessionEntries: () => entries
+        } as any
+        const view = new TrafficView(c)
+        expect(view.getChildren({ kind: 'targetGroup' })).toEqual([
+            { kind: 'targetToken', token: 'api.example.com' }
+        ])
+        expect(view.getChildren({ kind: 'hostDivider' })).toHaveLength(2)
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toHaveLength(2)
+
+        // Emptying every source leaves no children anywhere under the dividers.
+        c.transactions.clear()
+        entries.length = 0
+        sessions.length = 0
+        preferenceState.targets = []
+        for (const listener of preferenceState.listeners)
+            listener({ affectsConfiguration: (section) => section === 'tapline.targets' })
+
+        expect(view.getChildren({ kind: 'targetGroup' })).toEqual([])
+        expect(view.getChildren({ kind: 'hostDivider' })).toEqual([])
+        expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([])
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).description).toContain(
+            'No sessions captured'
+        )
+        view.dispose()
+        preferenceState.targets = []
     })
 })

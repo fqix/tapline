@@ -4,14 +4,19 @@ import {
     settingsCatalog,
     settingsCategories
 } from '../../webview/lib/settingsCatalog'
-import { preferenceSchema } from '../../shared/preferences'
+import { preferenceSchema, isAuthTestsPreferenceKey } from '../../shared/preferences'
 import { isNoisePatternsPreferenceKey } from '../../shared/noise'
 
 describe('settings navigation and search', () => {
     it('places every editable setting in a valid category', () => {
         expect(Object.keys(settingsCatalog).sort()).toEqual(
             Object.keys(preferenceSchema)
-                .filter((key) => key !== 'rules' && !isNoisePatternsPreferenceKey(key))
+                .filter(
+                    (key) =>
+                        key !== 'rules' &&
+                        !isNoisePatternsPreferenceKey(key) &&
+                        !isAuthTestsPreferenceKey(key)
+                )
                 .sort()
         )
         for (const item of Object.values(settingsCatalog))
@@ -40,5 +45,12 @@ describe('settings navigation and search', () => {
         expect(matchesSetting('mcp.port', 'grpc')).toBe(false)
         expect(matchesSetting('maxEntries', 'limit nonexistent')).toBe(false)
         expect(matchesSetting('maxEntries', '   ')).toBe(true)
+    })
+    it('puts Security tests below Filters and enables every auth test by default', () => {
+        const ids = settingsCategories.map((c) => c.id)
+        expect(ids.indexOf('security')).toBe(ids.indexOf('filters') + 1)
+        expect(preferenceSchema['authTests.enabled'].default).toHaveLength(107)
+        expect(matchesSetting('authTests.enabled', 'Security tests')).toBe(true)
+        expect(matchesSetting('authTests.enabled', '安全测试')).toBe(true)
     })
 })

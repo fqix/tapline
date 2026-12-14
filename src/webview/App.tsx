@@ -3,8 +3,10 @@ import { Composer, emptyDraft } from './components/Composer'
 import { emptyFuzzDraft } from './components/Fuzzer'
 import { HostOverview } from './components/Overview'
 import { Inspector } from './components/Inspector'
+import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
 import { SequenceTable, type SelectOptions } from './components/SequenceTable'
+import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
@@ -22,6 +24,8 @@ import {
 } from './lib/filter'
 import { t } from './lib/i18n'
 import { saveState, state, vscode } from './lib/vscode'
+import { composeRequest } from './components/Composer'
+import { composeDraft } from './types/messages'
 import type { ComposeDraft, Layout } from './types/messages'
 
 export function App() {
@@ -46,9 +50,19 @@ export function App() {
         fuzzTexts,
         editFuzzList,
         fuzzStatus,
+        sessions,
+        matrixResults,
+        runMatrix,
+        authMatrixFor,
+        setAuthMatrixFor,
+        authorizerFor,
+        setAuthorizerFor,
         noise,
         curlImport,
-        setCurlImport
+        setCurlImport,
+        oob,
+        oobStart,
+        oobStop
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -190,6 +204,11 @@ export function App() {
     )
     const paused = useMemo(() => [...rows.values()].filter((r) => r.paused).length, [rows])
     const closePane = () => setPane('inspector')
+    // The Auth Matrix pane opened from a tree context menu shows for that request.
+    const authMatrixDetail =
+        authMatrixFor && detail && detail.id === authMatrixFor ? detail : undefined
+    const authorizerDetail =
+        authorizerFor && detail && detail.id === authorizerFor ? detail : undefined
     const second =
         pane === 'rules' ? (
             <Rules rules={rules} onChange={setRules} onClose={closePane} />
@@ -210,11 +229,60 @@ export function App() {
                 onFuzzText={editFuzzList}
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
+                oobUrl={oob.url}
+                below={
+                    <>
+                        {draft && (
+                            <Matrix
+                                request={composeRequest(draft)}
+                                sessions={sessions}
+                                matrixResults={matrixResults}
+                                runMatrix={runMatrix}
+                                onClose={closePane}
+                            />
+                        )}
+                        <OOB
+                            running={oob.running}
+                            url={oob.url}
+                            interactions={oob.interactions}
+                            onStart={oobStart}
+                            onStop={oobStop}
+                            onClose={closePane}
+                        />
+                    </>
+                }
             />
         ) : pane === 'stats' ? (
             <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
+        ) : authorizerDetail ? (
+            <Matrix
+                request={composeRequest(composeDraft(authorizerDetail))}
+                sessions={sessions}
+                matrixResults={matrixResults}
+                runMatrix={runMatrix}
+                onClose={() => setAuthorizerFor(undefined)}
+                host={authorizerDetail.host}
+                authorizer
+            />
+        ) : authMatrixDetail ? (
+            <Matrix
+                request={composeRequest(composeDraft(authMatrixDetail))}
+                sessions={sessions}
+                matrixResults={matrixResults}
+                runMatrix={runMatrix}
+                onClose={() => setAuthMatrixFor(undefined)}
+                host={authMatrixDetail.host}
+            />
         ) : detail ? (
-            <Inspector x={detail} onFocus={focusRow} onCompose={openRequest} onFuzz={openRequest} />
+            <Inspector
+                x={detail}
+                onFocus={focusRow}
+                onCompose={openRequest}
+                onFuzz={openRequest}
+                sessions={sessions}
+                matrixResults={matrixResults}
+                runMatrix={runMatrix}
+            />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
         ) : filters.host ? (
@@ -237,6 +305,8 @@ export function App() {
                 paused={paused}
                 selection={selection}
                 onClearSelection={() => onSelect(undefined)}
+                oob={oob}
+                authDraft={draft}
             />
             <SplitPane
                 layout={layout}

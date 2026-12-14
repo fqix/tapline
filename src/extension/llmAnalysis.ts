@@ -1,4 +1,10 @@
-import type { FindingSeverity, TrafficAnalysis, TrafficFinding, Transaction } from '../shared/model'
+import {
+    isAuthName,
+    type FindingSeverity,
+    type TrafficAnalysis,
+    type TrafficFinding,
+    type Transaction
+} from '../shared/model'
 
 export type AnalysisMode = 'metadata' | 'full'
 
@@ -60,11 +66,33 @@ async function modelId(base: string, timeoutMs: number): Promise<string> {
     }
 }
 
+/** Header names stay (the analysis may report on them); auth values never leave the machine. */
+function redactedHeaders(headers: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(
+        Object.entries(headers).map(([name, value]) => [
+            name,
+            isAuthName(name) ? '[redacted]' : value
+        ])
+    )
+}
+
+function redactedUrl(url: string): string {
+    try {
+        const parsed = new URL(url)
+        if (parsed.password) parsed.password = '[redacted]'
+        for (const name of [...parsed.searchParams.keys()])
+            if (isAuthName(name)) parsed.searchParams.set(name, '[redacted]')
+        return parsed.toString()
+    } catch {
+        return url
+    }
+}
+
 function requestData(transaction: Transaction, mode: AnalysisMode) {
     const data: Record<string, unknown> = {
         id: transaction.id,
         method: transaction.method,
-        url: transaction.url,
+        url: redactedUrl(transaction.url),
         timestamp: new Date(transaction.timestamp).toISOString(),
         protocol: `${transaction.scheme}${transaction.httpVersion ? ` HTTP/${transaction.httpVersion}` : ''}`,
         status: transaction.status ?? null,
@@ -74,9 +102,9 @@ function requestData(transaction: Transaction, mode: AnalysisMode) {
         responseBytes: transaction.responseBytes,
         truncated: transaction.truncated,
         error: transaction.error ?? null,
-        requestHeaders: transaction.requestHeaders,
-        responseHeaders: transaction.responseHeaders,
-        responseTrailers: transaction.responseTrailers ?? {}
+        requestHeaders: redactedHeaders(transaction.requestHeaders),
+        responseHeaders: redactedHeaders(transaction.responseHeaders),
+        responseTrailers: redactedHeaders(transaction.responseTrailers ?? {})
     }
     if (mode === 'full') {
         data.requestBody = transaction.requestBinary

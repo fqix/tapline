@@ -97,10 +97,15 @@ export const grpcStatusNames = [
 ]
 export const grpcStatusName = (code: number) => grpcStatusNames[code] ?? String(code)
 
+/** Highlight colours a request can carry; the palette is fixed so filters stay simple. */
+export const highlightColors = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'] as const
+export type HighlightColor = (typeof highlightColors)[number]
+
 export interface Transaction {
     /** Session-scoped annotations shared by every window. */
     note?: string
-    marked?: boolean
+    /** Highlight chosen from the request list's context menu. */
+    color?: HighlightColor
     id: string
     sequence: number
     timestamp: number
@@ -151,6 +156,309 @@ export interface Transaction {
     responseEncoding?: string
     /** Upstream endpoint (`ip:port`) the response came from, or the tunnel target. */
     serverAddress?: string
+    /** Session this transaction belongs to, for session-scoped header replacement. */
+    session?: string
+}
+
+/**
+ * An ordered selection of requests the user grouped as one flow and handed to the MCP
+ * endpoint. Order is capture order: POST /login → POST /checkout → GET /orders.
+ */
+export interface RequestContext {
+    id: string
+    name: string
+    createdAt: number
+    /** Transaction ids, in the order the agent stored them. */
+    ids: string[]
+}
+
+/** A named set of headers applied to matching captured (and replayed) requests. */
+export type SessionPrivilege = 'high' | 'low' | 'none'
+
+/** Credentials captured from one request, reused via the session's applied `headers`. */
+export interface SessionCredentials {
+    /** Auth headers (Authorization, X-Api-Key, ...), excluding Cookie. */
+    headers: Headers
+    /** Parsed `Cookie` request header, by cookie name. */
+    cookies: Record<string, string>
+    /** Auth-looking query parameters (token, access_token, ...), by name. */
+    queryParams: Record<string, string>
+}
+
+export interface Session {
+    id: string
+    name: string
+    /** Host patterns (`*` wildcard, `!` exclusion) the session applies to. Empty matches all. */
+    hostPatterns: string[]
+    /** Headers merged into requests belonging to this session (e.g. Authorization). */
+    headers: Headers
+    enabled: boolean
+    /** Privilege level for authorization testing matrix: high, low, or none (unauthenticated). */
+    privilege?: SessionPrivilege
+    /** Set for sessions derived from a captured request instead of typed by hand. */
+    credentials?: SessionCredentials
+    /** Transaction this session was derived from. */
+    requestOriginalId?: string
+    /** Timestamp of the originating request. */
+    timestamp?: number
+    /** Method of the originating request. */
+    method?: string
+    /** Host of the originating request. */
+    host?: string
+}
+
+/** A captured request sent to the Sessions tree with "Send to Sessions". */
+export interface SessionEntry {
+    id: string
+    host: string
+    /** Per-host incremental nick: `#1`, `#2`, ... */
+    label: string
+    /** Reference to the original captured transaction this entry points back to. */
+    transactionId: string
+}
+
+/** The next per-host `#n` entry for a transaction sent to Sessions. */
+export function nextSessionEntry(
+    entries: readonly SessionEntry[],
+    t: Pick<Transaction, 'id' | 'host'>
+): SessionEntry {
+    // Idempotent: sending the same request again must not duplicate its entry.
+    const existing = entries.find((e) => e.transactionId === t.id)
+    if (existing) return existing
+    // Max existing #n + 1, so removing an entry cannot reuse a surviving entry's label.
+    const next =
+        entries
+            .filter((e) => e.host === t.host)
+            .reduce((max, e) => Math.max(max, Number(e.label.replace('#', '')) || 0), 0) + 1
+    const label = `#${next}`
+    return { id: `${t.host}${label}`, host: t.host, label, transactionId: t.id }
+}
+
+const AUTH_NAME =
+    /authorization|proxy-authorization|token|api[-_]?key|auth|session|jwt|secret|signature|credential|cookie/i
+
+/** Whether a header, cookie or query-parameter name carries an auth method (bearer/JWT, API key, ...). */
+export function isAuthName(name: string): boolean {
+    const n = name.toLowerCase()
+    return AUTH_NAME.test(n) || n === 'sid' || n.endsWith('.sid') || n.endsWith('sessid')
+}
+
+export function parseCookies(header: string): Record<string, string> {
+    const cookies: Record<string, string> = {}
+    for (const part of header.split(';')) {
+        const at = part.indexOf('=')
+        if (at <= 0) continue
+        const name = part.slice(0, at).trim()
+        if (name) cookies[name] = part.slice(at + 1).trim()
+    }
+    return cookies
+}
+
+export function formatCookies(cookies: Record<string, string>): string {
+    return Object.entries(cookies)
+        .map(([name, value]) => `${name}=${value}`)
+        .join('; ')
+}
+
+export interface SessionAuth {
+    headers: Headers
+    cookies: Record<string, string>
+    queryParams: Record<string, string>
+}
+
+/** The auth-only view of a session: tokens/keys/cookies travel, other headers never do. */
+export function sessionAuth(session: Session): SessionAuth {
+    const auth: SessionAuth = { headers: {}, cookies: {}, queryParams: {} }
+    const fromHeaders = (headers: Headers) => {
+        for (const [name, value] of Object.entries(headers)) {
+            if (name.toLowerCase() === 'cookie') {
+                for (const [cookie, cookieValue] of Object.entries(parseCookies(value)))
+                    if (isAuthName(cookie)) auth.cookies[cookie] = cookieValue
+            } else if (isAuthName(name)) auth.headers[name] = value
+        }
+    }
+    fromHeaders(session.headers ?? {})
+    if (session.credentials) {
+        fromHeaders(session.credentials.headers)
+        for (const [name, value] of Object.entries(session.credentials.cookies))
+            if (isAuthName(name)) auth.cookies[name] = value
+        for (const [name, value] of Object.entries(session.credentials.queryParams))
+            if (isAuthName(name)) auth.queryParams[name] = value
+    }
+    return auth
+}
+
+/** Stable identity of a session's auth and scope; the same fingerprint is a duplicate session. */
+export function sessionFingerprint(session: Session): string {
+    const auth = sessionAuth(session)
+    const sorted = (record: Record<string, string>) =>
+        Object.entries(record).sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
+    return JSON.stringify({
+        patterns: [...(session.hostPatterns ?? [])].map((p) => p.toLowerCase()).sort(),
+        headers: sorted(auth.headers),
+        cookies: sorted(auth.cookies),
+        query: sorted(auth.queryParams)
+    })
+}
+
+/** Drop sessions whose id or auth fingerprint already appeared; first occurrence wins. */
+export function dedupeSessions(sessions: readonly Session[]): Session[] {
+    const ids = new Set<string>()
+    const fingerprints = new Set<string>()
+    const out: Session[] = []
+    for (const session of sessions) {
+        if (!session) continue
+        const id = session.id?.trim()
+        const fingerprint = sessionFingerprint(session)
+        if ((id && ids.has(id)) || fingerprints.has(fingerprint)) continue
+        if (id) ids.add(id)
+        fingerprints.add(fingerprint)
+        out.push(session)
+    }
+    return out
+}
+
+/** Enabled sessions applying to `host` (empty patterns match all), deduplicated. */
+export function sessionsInScope(sessions: readonly Session[], host: string): Session[] {
+    return dedupeSessions(
+        sessions.filter(
+            (s) => s.enabled && (!s.hostPatterns?.length || isHostIntercepted(s.hostPatterns, host))
+        )
+    )
+}
+
+/** Last two labels of a host, approximately its registrable domain; IPs and short hosts are their own. */
+export function registrableDomain(host: string): string {
+    const h = host.trim().toLowerCase().replace(/\.$/, '')
+    const labels = h.split('.').filter(Boolean)
+    if (labels.length <= 2 || /^\d+$/.test(labels[labels.length - 1] ?? '')) return h
+    return labels.slice(-2).join('.')
+}
+
+/** Whether two hosts sit under the same registrable domain (e.g. `api.` and `app.example.com`). */
+export function sameSubdomain(a: string, b: string): boolean {
+    return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
+/**
+ * Enabled, deduplicated sessions belonging to `host`'s subdomain: captured from a host
+ * under it, scoped to it by pattern, or global (no host and no patterns).
+ */
+export function sessionsForAuthorizer(sessions: readonly Session[], host: string): Session[] {
+    return dedupeSessions(
+        sessions.filter((s) => {
+            if (!s.enabled) return false
+            if (s.host) return sameSubdomain(s.host, host)
+            if (!s.hostPatterns?.length) return true
+            return (
+                isHostIntercepted(s.hostPatterns, host) ||
+                s.hostPatterns.some(
+                    (p) => !p.startsWith('!') && sameSubdomain(p.trim().replace(/^\*\./, ''), host)
+                )
+            )
+        })
+    )
+}
+
+/** The response facts an Authorizer verdict compares. */
+export interface AuthorizerCellLike {
+    status?: number
+    bodySize?: number
+    error?: string
+}
+
+/**
+ * Whether a session's response looks like the anonymous one (same status and length:
+ * the auth check may not be enforced) or like another session's (same data regardless
+ * of identity). Errors never match.
+ */
+export function authorizerFlags(
+    cell: AuthorizerCellLike | undefined,
+    anonymous: AuthorizerCellLike | undefined,
+    peers: readonly AuthorizerCellLike[]
+): { matchesAnonymous: boolean; identicalToPeer: boolean } {
+    const same = (a?: AuthorizerCellLike, b?: AuthorizerCellLike) =>
+        !!a &&
+        !!b &&
+        !a.error &&
+        !b.error &&
+        a.status !== undefined &&
+        a.status === b.status &&
+        a.bodySize !== undefined &&
+        a.bodySize === b.bodySize
+    return {
+        matchesAnonymous: same(cell, anonymous),
+        identicalToPeer: peers.some((peer) => same(cell, peer))
+    }
+}
+
+function cookieHeader(
+    headers: Headers
+): { key: string; cookies: Record<string, string> } | undefined {
+    const key = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+    return key ? { key, cookies: parseCookies(headers[key]) } : undefined
+}
+
+function setCookieHeader(headers: Headers, cookies: Record<string, string>): void {
+    for (const name of Object.keys(headers))
+        if (name.toLowerCase() === 'cookie') delete headers[name]
+    const value = formatCookies(cookies)
+    if (value) headers.Cookie = value
+}
+
+/**
+ * Put a session's auth method on a request. With `replace` the request's own auth is
+ * stripped first, so a matrix cell tests exactly one session (none = unauthenticated);
+ * merging keeps the request's auth and only adds the session's.
+ */
+export function applySessionAuth(
+    request: ComposeRequest,
+    session: Session | undefined,
+    replace = false
+): ComposeRequest {
+    const auth = session ? sessionAuth(session) : undefined
+    if (!replace && !auth) return request
+    const headers: Headers = { ...request.headers }
+    let url = request.url
+    if (replace) {
+        for (const name of Object.keys(headers))
+            if (name.toLowerCase() !== 'cookie' && isAuthName(name)) delete headers[name]
+        const kept: Record<string, string> = {}
+        for (const [name, value] of Object.entries(cookieHeader(headers)?.cookies ?? {}))
+            if (!isAuthName(name)) kept[name] = value
+        setCookieHeader(headers, kept)
+        try {
+            const parsed = new URL(url)
+            for (const name of [...new Set([...parsed.searchParams.keys()])])
+                if (isAuthName(name)) parsed.searchParams.delete(name)
+            url = parsed.toString()
+        } catch {
+            // Keep the original URL; headers below still apply.
+        }
+    }
+    if (!auth) return { ...request, headers, url }
+    for (const [name, value] of Object.entries(auth.headers)) {
+        if (replace) {
+            for (const key of Object.keys(headers))
+                if (key.toLowerCase() === name.toLowerCase()) delete headers[key]
+        } else if (Object.keys(headers).some((k) => k.toLowerCase() === name.toLowerCase())) {
+            continue
+        }
+        headers[name] = value
+    }
+    if (Object.keys(auth.cookies).length)
+        setCookieHeader(headers, { ...(cookieHeader(headers)?.cookies ?? {}), ...auth.cookies })
+    if (Object.keys(auth.queryParams).length) {
+        try {
+            const parsed = new URL(url)
+            for (const [name, value] of Object.entries(auth.queryParams))
+                parsed.searchParams.set(name, value)
+            url = parsed.toString()
+        } catch {
+            // Keep the original URL; headers above still apply.
+        }
+    }
+    return { ...request, headers, url }
 }
 
 // ---- rules ---------------------------------------------------------------
@@ -339,6 +647,8 @@ export interface Settings {
     insecureUpstream: boolean
     maxEntries: number
     maxBodyBytes: number
+    /** Maximum decoded body bytes for compressed (gzip/deflate/br/zstd) responses. */
+    maxDecodedBodyBytes: number
     /** Loopback port of the MCP endpoint; 0 disables it. */
     mcpPort: number
     /** Maximum requests returned by one MCP list_requests call for analysis. */
@@ -358,6 +668,7 @@ export const defaultSettings: Settings = {
     insecureUpstream: true,
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
+    maxDecodedBodyBytes: 64 * 1024 * 1024,
     mcpPort: 3607,
     mcpAnalysisRequestLimit: 15,
     mcpRuleChanges: false,
@@ -625,6 +936,35 @@ export function isHostIntercepted(patterns: readonly string[], host: string): bo
     }
     if (negative.some((p) => matchHost(p, host))) return false
     return positive.some((p) => matchHost(p, host))
+}
+
+/** The enabled session whose host patterns match `host`, or undefined. First match wins. */
+export function sessionForHost(sessions: readonly Session[], host: string): Session | undefined {
+    for (const session of sessions) {
+        if (!session.enabled) continue
+        if (!session.hostPatterns.length) return session
+        if (isHostIntercepted(session.hostPatterns, host)) return session
+    }
+    return undefined
+}
+
+/** A session "belongs" to `host` when its own host matches or its patterns intercept it. */
+const sessionMatchesHost = (s: Session, host: string) =>
+    s.host === host || isHostIntercepted(s.hostPatterns, host)
+
+/** Every session, emptied: only session data is dropped, never requests. */
+export function clearAllSessions(): Session[] {
+    return []
+}
+
+/** Sessions left after removing every session that belongs to `host`. */
+export function clearHostSessions(sessions: readonly Session[], host: string): Session[] {
+    return sessions.filter((s) => !sessionMatchesHost(s, host))
+}
+
+/** Sessions left after removing only the one with the given id. */
+export function clearSession(sessions: readonly Session[], id: string): Session[] {
+    return sessions.filter((s) => s.id !== id)
 }
 
 export function toCurl(

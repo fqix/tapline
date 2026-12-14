@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { build } from 'esbuild'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
 import { X509Certificate, createPublicKey } from 'node:crypto'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -73,6 +73,8 @@ describeCore('shared agent', () => {
 
     it('shares one capture between clients and exits after the last one leaves', async () => {
         const path = pipePath(directory)
+        // The socket admits any session id, so only this user may connect.
+        if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600)
         const a = new TestClient()
         const b = new TestClient()
         await a.connect(path)
@@ -261,6 +263,19 @@ describeCore('shared agent', () => {
             await tool('delete_rules', { ids: [rule.id] })
             await viaProxy(port, `http://127.0.0.1:${origin.port}/held`)
             expect(seen).toEqual(['1', undefined])
+
+            // A manual selection becomes one group, ordered by capture, that MCP can read.
+            const [first, second] = (await tool('list_requests', { url: '/held' })).requests.map(
+                (r: { id: string }) => r.id
+            )
+            const group = await client.call('context', { ids: [second, first] })
+            expect(group.ids).toEqual([first, second])
+            expect((await tool('get_context')).contexts).toMatchObject([
+                { id: group.id, requests: 2 }
+            ])
+            expect(
+                (await tool('get_context', { id: group.id })).steps.map((s: { id: string }) => s.id)
+            ).toEqual([first, second])
         } finally {
             clearInterval(window)
             await mcp.close().catch(() => {})

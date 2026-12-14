@@ -114,7 +114,7 @@ const RowView = memo(function RowView({
         .join('\n\n')}`
     return (
         <div
-            className={`grid-row ${selected ? 'selected' : ''} ${primary ? 'primary' : ''} ${row.state} ${row.paused ? 'paused' : ''} ${row.paramHits?.length ? 'param-hit' : ''} ${target ? 'target-hit' : ''} ${findings.length ? `ai-finding ai-${topFinding?.severity}` : ''}`}
+            className={`grid-row ${selected ? 'selected' : ''} ${primary ? 'primary' : ''} ${row.state} ${row.paused ? 'paused' : ''} ${row.paramHits?.length ? 'param-hit' : ''} ${target ? 'target-hit' : ''} ${row.color ? `hl hl-${row.color}` : ''} ${findings.length ? `ai-finding ai-${topFinding?.severity}` : ''}`}
             role="row"
             aria-selected={selected}
             data-vscode-context={JSON.stringify({
@@ -122,11 +122,17 @@ const RowView = memo(function RowView({
                 webviewSection: 'requests',
                 id: row.id,
                 taplineReplay: !!row.replayOf,
-                taplineMarked: !!row.marked,
                 taplineCanReplay: canReplay,
                 taplineAnalysisFailed: !!row.aiError,
                 taplineDenied: row.status === 401 || row.status === 403,
                 taplineCompareCount: comparisonIds?.length ?? 0,
+                taplineAuthJwt: row.authModules?.includes('auth::jwt'),
+                taplineAuthOauth2: row.authModules?.includes('auth::oauth2_oidc'),
+                taplineAuthSaml: row.authModules?.includes('auth::saml'),
+                taplineAuthWsfed: row.authModules?.includes('auth::wsfed'),
+                taplineAuthCas: row.authModules?.includes('auth::cas'),
+                taplineAuthChain: row.authModules?.includes('auth::chain'),
+                taplineAuthCommon: true,
                 ids:
                     comparisonIds?.length === 2
                         ? comparisonIds
@@ -134,7 +140,12 @@ const RowView = memo(function RowView({
                           ? selectedIds
                           : [row.id]
             })}
-            onClick={(e) => onSelect(row.id, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey })}
+            onClick={(e) =>
+                onSelect(row.id, {
+                    toggle: e.metaKey || e.ctrlKey,
+                    range: e.shiftKey
+                })
+            }
             onContextMenu={() => {
                 if (!selected) {
                     setTimeout(() => onSelect(row.id), 0)
@@ -189,9 +200,6 @@ const RowView = memo(function RowView({
                         title={t('aiAnalysisFailed', row.aiError)}
                     />
                 ) : undefined}
-                {row.marked && (
-                    <span className="codicon codicon-star-full request-mark" title={t('mark')} />
-                )}
                 {row.note && <span className="codicon codicon-comment" title={row.note} />}
                 {row.scheme === 'connect' ? row.path : row.url}
             </span>

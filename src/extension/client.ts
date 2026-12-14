@@ -10,14 +10,20 @@ import { pipePath } from '../agent/paths'
 import type { Message, Request, Responses } from '../agent/protocol'
 import {
     applyRuleChange,
+    applySessionAuth,
+    dedupeSessions,
     defaultSettings,
     type AgentState,
     type BreakpointEdit,
     type ComposeRequest,
     type Event,
     type Rule,
+    type Session,
+    type SessionEntry,
     type Settings,
-    type Transaction
+    type Transaction,
+    nextSessionEntry,
+    sessionForHost
 } from '../shared/model'
 
 type Method = Request['method']
@@ -79,15 +85,32 @@ export class AgentClient implements vscode.Disposable {
     private retiringSocket?: net.Socket
     /** Absolute .proto paths found in the workspace; pushed to the agent with the settings. */
     protoFiles: string[] = []
+    /** Session definitions from `tapline.sessions`. */
+    private sessionsCache: Session[] | undefined = []
+    /** transaction id → session id, persisted across reloads. */
+    private sessionAssignments = new Map<string, string>()
+    private readonly sessionAssignmentsKey = 'tapline.sessionAssignments'
+    /** Requests sent to Sessions (`Sessions → host → #n`), persisted across reloads. */
+    private sessionEntriesCache: SessionEntry[] = []
+    private readonly sessionEntriesKey = 'tapline.sessionEntries'
 
     constructor(private context: vscode.ExtensionContext) {
         this.output = vscode.window.createOutputChannel('Tapline', { log: true })
+        const stored = this.context.globalState.get<Record<string, string>>(
+            this.sessionAssignmentsKey
+        )
+        if (stored)
+            for (const [id, session] of Object.entries(stored))
+                this.sessionAssignments.set(id, session)
+        this.sessionEntriesCache =
+            this.context.globalState.get<SessionEntry[]>(this.sessionEntriesKey) ?? []
         context.subscriptions.push(
             preferences.onDidChange((change) => {
                 if (change.affectsConfiguration('tapline') && this.socket)
                     void this.call('settings', { settings: this.settings() }).catch((error) =>
                         this.output.error(String(error))
                     )
+                if (change.affectsConfiguration('tapline.sessions')) this.sessionsCache = undefined
             })
         )
     }
@@ -114,6 +137,11 @@ export class AgentClient implements vscode.Disposable {
             maxEntries: config.get<number>('maxEntries', defaultSettings.maxEntries),
             maxBodyBytes:
                 config.get<number>('maxBodyKiB', defaultSettings.maxBodyBytes / 1024) * 1024,
+            maxDecodedBodyBytes:
+                config.get<number>(
+                    'maxDecodedBodyKiB',
+                    defaultSettings.maxDecodedBodyBytes / 1024
+                ) * 1024,
             mcpPort: config.get<boolean>('mcp.enabled', true)
                 ? config.get<number>('mcp.port', defaultSettings.mcpPort)
                 : 0,
@@ -158,6 +186,124 @@ export class AgentClient implements vscode.Disposable {
     /** Persist rules to the user's settings; the change event pushes them to the agent. */
     async saveRules(rules: Rule[]) {
         await preferences.update('rules', rules)
+    }
+
+    /** Session definitions from `tapline.sessions`, deduplicated by id and auth fingerprint. */
+    sessions(): Session[] {
+        return dedupeSessions(preferences.get<Session[]>('sessions', []))
+    }
+
+    /** Replace the whole session list, dropping duplicate sessions. */
+    async setSessions(sessions: Session[]) {
+        const deduped = dedupeSessions(sessions)
+        await preferences.update('sessions', deduped)
+        this.sessionsCache = deduped
+    }
+
+    /** Requests sent to Sessions from the request table, in send order. */
+    sessionEntries(): SessionEntry[] {
+        return [...this.sessionEntriesCache]
+    }
+
+    /** Save `t` in Sessions as the next `#n` for its host, keeping a reference to it. */
+    async sendToSessions(t: Transaction): Promise<SessionEntry> {
+        const entry = nextSessionEntry(this.sessionEntriesCache, t)
+        // Already sent: nextSessionEntry returned the stored entry, so nothing changes.
+        if (this.sessionEntriesCache.includes(entry)) return entry
+        this.sessionEntriesCache = [...this.sessionEntriesCache, entry]
+        await this.context.globalState.update(this.sessionEntriesKey, this.sessionEntriesCache)
+        this.events.fire({ type: 'state', state: this.state })
+        return entry
+    }
+
+    private async storeSessionEntries(entries: SessionEntry[]) {
+        this.sessionEntriesCache = entries
+        await this.context.globalState.update(this.sessionEntriesKey, this.sessionEntriesCache)
+        this.events.fire({ type: 'state', state: this.state })
+    }
+
+    /** Forget every request sent to Sessions; the tree lists them from this cache. */
+    async clearSessionEntries() {
+        if (this.sessionEntriesCache.length) await this.storeSessionEntries([])
+    }
+
+    /** Forget the requests sent to Sessions for one host; captured requests are kept. */
+    async clearSessionEntriesForHost(host: string) {
+        const entries = this.sessionEntriesCache.filter((e) => e.host !== host)
+        if (entries.length !== this.sessionEntriesCache.length)
+            await this.storeSessionEntries(entries)
+    }
+
+    /** Forget one request sent to Sessions; the captured request it points to is kept. */
+    async removeSessionEntry(id: string) {
+        const entries = this.sessionEntriesCache.filter((e) => e.id !== id)
+        if (entries.length !== this.sessionEntriesCache.length)
+            await this.storeSessionEntries(entries)
+    }
+
+    /** The session explicitly assigned to a transaction, else the host-matched session. */
+    sessionFor(transaction: Transaction): Session | undefined {
+        const explicit = this.sessionAssignments.get(transaction.id)
+        if (explicit) {
+            const found = this.sessions().find((s) => s.id === explicit)
+            if (found) return found
+        }
+        return sessionForHost(this.sessions(), transaction.host)
+    }
+
+    /** Assign `sessionId` (or `undefined` to clear) to the given transactions. */
+    async setSessionOn(ids: string[], sessionId: string | undefined) {
+        const changed = new Set<string>()
+        for (const id of ids) {
+            const t = this.transactions.get(id)
+            if (!t) {
+                this.sessionAssignments.delete(id)
+                continue
+            }
+            if (sessionId) this.sessionAssignments.set(id, sessionId)
+            else this.sessionAssignments.delete(id)
+            changed.add(id)
+            t.session = sessionId
+        }
+        await this.context.globalState.update(
+            this.sessionAssignmentsKey,
+            Object.fromEntries(this.sessionAssignments)
+        )
+        this.events.fire({ type: 'state', state: this.state })
+        for (const id of changed) {
+            const t = this.transactions.get(id)
+            if (t)
+                this.events.fire({
+                    type: 'transaction',
+                    transaction: t
+                })
+        }
+    }
+
+    /** Merge the owning session's auth method into a request being composed/replayed. */
+    mergeSessionHeaders(request: ComposeRequest): ComposeRequest {
+        const transaction = this.transactions.get(request.replayOf ?? '')
+        let session = transaction ? this.sessionFor(transaction) : undefined
+        if (!session) {
+            try {
+                session = sessionForHost(
+                    this.sessions().filter((s) => s.hostPatterns.length > 0),
+                    new URL(request.url).hostname
+                )
+            } catch {
+                return request
+            }
+        }
+        return session ? applySessionAuth(request, session) : request
+    }
+
+    /** Send a request with exactly one session's auth method, replacing any auth it carries.
+     * `undefined` sends unauthenticated (the request's own auth is stripped). */
+    async composeWithSession(
+        session: Session | undefined,
+        request: ComposeRequest
+    ): Promise<Transaction> {
+        return this.compose(applySessionAuth(request, session, true))
     }
 
     get running() {

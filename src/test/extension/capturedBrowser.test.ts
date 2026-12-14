@@ -58,7 +58,8 @@ describe('captured browser', () => {
         expect(browserArguments('chrome', 3638, '/tmp/profile')).toEqual(
             expect.arrayContaining([
                 '--user-data-dir=/tmp/profile',
-                '--proxy-server=http://127.0.0.1:3638'
+                '--proxy-server=http://127.0.0.1:3638',
+                '--proxy-bypass-list=<-loopback>'
             ])
         )
         expect(browserArguments('firefox', 3638, '/tmp/profile')).toEqual([
@@ -71,6 +72,10 @@ describe('captured browser', () => {
         expect(prefs).toContain('network.proxy.http_port", 3638')
         expect(prefs).toContain('network.proxy.ssl_port", 3638')
         expect(prefs).toContain('security.enterprise_roots.enabled", true')
+        // Loopback must not bypass the proxy, or local dev servers are never captured.
+        expect(prefs).toContain('network.proxy.no_proxies_on", "tapline.invalid"')
+        expect(prefs).toContain('network.proxy.allow_hijacking_localhost", true')
+        expect(prefs).not.toContain('127.0.0.1, ::1')
         expect(prefs).not.toContain('toolkit.policies.perUserDir')
     })
 

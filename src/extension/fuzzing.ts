@@ -12,6 +12,47 @@ import type { FuzzFile, FuzzResult } from '../webview/types/messages'
 
 const MAX_BYTES = 5 * 1024 * 1024
 export const MAX_LINES = 20000
+/** Wordlist payloads that contain this are sent with the current OOB hostname. */
+export const OOB_TOKEN = '{{OUT-OF-BAND}}'
+/** Wordlist payloads that contain this are sent with the target request's hostname. */
+export const TARGET_TOKEN = '{{TARGET-DOMAIN}}'
+
+/** Hostname of `url` for `{{TARGET-DOMAIN}}`; undefined when unparseable or a `$FUZZ$` host. */
+function targetDomainOf(url: string): string | undefined {
+    try {
+        const host = new URL(url).hostname
+        return host && !host.includes('$') ? host : undefined
+    } catch {
+        return undefined
+    }
+}
+
+/**
+ * Replace `{{OUT-OF-BAND}}` / `{{TARGET-DOMAIN}}` in URL, headers and text body
+ * when the corresponding value is known.
+ */
+export function applyOobToken(
+    request: ComposeRequest,
+    oobUrl: string | undefined,
+    targetDomain?: string
+): ComposeRequest {
+    if (!oobUrl && !targetDomain) return request
+    const replace = (value: string) => {
+        let replaced = value
+        if (oobUrl) replaced = replaced.replaceAll(OOB_TOKEN, oobUrl)
+        if (targetDomain) replaced = replaced.replaceAll(TARGET_TOKEN, targetDomain)
+        return replaced
+    }
+    const headers = Object.fromEntries(
+        Object.entries(request.headers).map(([name, value]) => [replace(name), replace(value)])
+    )
+    return {
+        ...request,
+        url: replace(request.url),
+        headers,
+        body: request.bodyEncoding ? request.body : replace(request.body)
+    }
+}
 /** Baseline requests sent per target when auto-calibration is on. */
 const CALIBRATION_REQUESTS = 2
 
@@ -67,7 +108,8 @@ export function startFuzz({
     send,
     report,
     delayMs = 0,
-    calibrate = false
+    calibrate = false,
+    oobUrl
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -78,8 +120,11 @@ export function startFuzz({
     report(report: FuzzReport): void
     delayMs?: number
     calibrate?: boolean
+    /** Replaces `{{OUT-OF-BAND}}` in wordlist payloads while an OOB endpoint runs. */
+    oobUrl?: string
 }): FuzzRun {
     const words = lists.flatMap((list) => list.words)
+    const targetDomain = targetDomainOf(request.url)
     const total = variants ? variants.length : words.length * targets.length
     const delay = Math.max(0, Math.floor(delayMs))
     let stopped = false
@@ -130,13 +175,18 @@ export function startFuzz({
             }
         } else
             for (const target of targets) {
-                for (const payload of words) {
+                for (const word of words) {
                     if (stopped) break
                     if (delay && done) await wait(delay)
                     if (stopped) break
+                    let payload = word
+                    if (oobUrl) payload = payload.replaceAll(OOB_TOKEN, oobUrl)
+                    if (targetDomain) payload = payload.replaceAll(TARGET_TOKEN, targetDomain)
                     const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
                     try {
-                        const sent = await send(applyFuzz(request, target, payload))
+                        const sent = await send(
+                            applyOobToken(applyFuzz(request, target, payload), oobUrl, targetDomain)
+                        )
                         result.id = sent.id
                         result.status = sent.status
                         result.error = sent.error

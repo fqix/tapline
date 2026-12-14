@@ -105,6 +105,7 @@ export type Key =
     | 'dur'
     | 'rule'
     | 'param'
+    | 'color'
     | 'body'
     | 'header'
     | 'req'
@@ -144,6 +145,9 @@ const aliases: Record<string, Key> = {
     rule: 'rule',
     param: 'param',
     params: 'param',
+    color: 'color',
+    highlight: 'color',
+    hl: 'color',
     body: 'body',
     header: 'header',
     req: 'req',
@@ -386,6 +390,9 @@ export function termMatches(row: Row, term: Term): boolean {
         case 'rule':
             hit =
                 lower === 'none' || lower === 'false' || lower === '0' ? !row.rules : row.rules > 0
+            break
+        case 'color':
+            hit = lower === 'none' || lower === 'unhighlighted' ? !row.color : row.color === lower
             break
         case 'param': {
             const aliases: Record<string, string> = {

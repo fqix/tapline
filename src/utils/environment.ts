@@ -47,7 +47,10 @@ export function proxyVariables(
     extraNoProxy?: readonly string[]
 ): Record<string, string> {
     const proxy = `http://127.0.0.1:${port}`
-    const defaults = ['localhost', '127.0.0.1', '::1']
+    // No loopback defaults: local dev servers (127.0.0.1:8000 & co) are first-class
+    // capture targets, so they must reach the proxy like any other host. Loopback
+    // tokens inherited from the host's NO_PROXY are dropped for the same reason;
+    // hosts to bypass go in `ssl.noProxy` instead (kept as-is below).
     // Shared with the webview bundle, where `process` does not exist: reach for it
     // through globalThis so the host's own NO_PROXY is honoured without a hard import.
     const procEnv = (
@@ -56,13 +59,13 @@ export function proxyVariables(
         }
     ).process?.env
     const envNoProxy = procEnv?.NO_PROXY || procEnv?.no_proxy || ''
+    const loopback = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
     const existing = envNoProxy
         .split(',')
         .map((s: string) => s.trim())
         .filter(Boolean)
-    const combined = Array.from(new Set([...defaults, ...existing, ...(extraNoProxy ?? [])])).join(
-        ','
-    )
+        .filter((host) => !loopback.has(host.toLowerCase()))
+    const combined = Array.from(new Set([...existing, ...(extraNoProxy ?? [])])).join(',')
     return {
         http_proxy: proxy,
         https_proxy: proxy,
