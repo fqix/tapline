@@ -59,13 +59,13 @@ export function proxyVariables(
         }
     ).process?.env
     const envNoProxy = procEnv?.NO_PROXY || procEnv?.no_proxy || ''
+    const loopback = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
     const existing = envNoProxy
         .split(',')
         .map((s: string) => s.trim())
         .filter(Boolean)
-    const combined = Array.from(
-        new Set(['localhost', '127.0.0.1', '::1', '[::1]', ...existing, ...(extraNoProxy ?? [])])
-    ).join(',')
+        .filter((host) => !loopback.has(host.toLowerCase()))
+    const combined = Array.from(new Set([...existing, ...(extraNoProxy ?? [])])).join(',')
     return {
         http_proxy: proxy,
         https_proxy: proxy,
