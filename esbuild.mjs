@@ -1,5 +1,6 @@
 import { build, context } from 'esbuild'
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 const watch = process.argv.includes('--watch')
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
@@ -15,11 +16,18 @@ const wasmParser = {
                 ? { path: fileURLToPath(new URL('./src/utils/curlParser.ts', import.meta.url)) }
                 : undefined
         )
+        // The ESM build of web-tree-sitter calls createRequire(import.meta.url), which is
+        // undefined in our CJS bundle; take its CJS build instead, resolved from the importer
+        // so curlconverter's own copy stays its own. Vitest runs ESM, so the copy of this
+        // plugin in vitest.config.mts does not need it.
+        build.onResolve({ filter: /^web-tree-sitter$/ }, (args) => ({
+            path: createRequire(args.importer).resolve('web-tree-sitter')
+        }))
     }
 }
 mkdirSync('dist', { recursive: true })
 for (const [from, to] of [
-    ['node_modules/web-tree-sitter/tree-sitter.wasm', 'dist/tree-sitter.wasm'],
+    ['node_modules/web-tree-sitter/web-tree-sitter.wasm', 'dist/web-tree-sitter.wasm'],
     ['node_modules/curlconverter/dist/tree-sitter-bash.wasm', 'dist/tree-sitter-bash.wasm']
 ])
     copyFileSync(from, to)
