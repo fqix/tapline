@@ -5,6 +5,8 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0]
+
 ### Changed
 
 - The request context menu no longer lists _Common Auth Tests_ between _Send to Fuzzer_ and
