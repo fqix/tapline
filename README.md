@@ -399,9 +399,11 @@ Press F5 to launch the extension development host. CI builds, tests and packages
 platform for each pull request and each push to `main`, and runs the end-to-end suite on one
 runner per OS.
 
-A maintainer merges a pull request by commenting `/lgtm` on it: the
-[lgtm workflow](.github/workflows/lgtm.yml) waits for the pull request's checks to pass and
-rebase-merges it. `/lgtm cancel` stops a run that is still waiting.
+Maintainers handle pull requests with comments: `/lgtm` marks one as reviewed and `/approve`
+approves it for merging, each by adding a label that `/lgtm cancel` or `/approve cancel` takes
+off. Once a pull request has both, the [lgtm workflow](.github/workflows/lgtm.yml) waits for its
+checks and rebase-merges it. An `lgtm` given before the latest push does not count, so new
+commits need a fresh `/lgtm`.
 
 ### Troubleshooting
 

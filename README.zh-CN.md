@@ -292,8 +292,10 @@ npm run package        # 当前平台的 VSIX（package:all 构建全部六个�
 按 F5 启动扩展开发宿主。CI 在每个 pull request 和每次推送到 `main` 时构建、测试并打包所有平台，
 并在每个操作系统的一台 runner 上运行端到端测试。
 
-维护者在 pull request 上评论 `/lgtm` 即可合并：[lgtm 工作流](.github/workflows/lgtm.yml)会等待
-该 pull request 的检查全部通过，再以 rebase 方式合并；评论 `/lgtm cancel` 可停止仍在等待的运行。
+维护者通过评论处理 pull request：`/lgtm` 表示已 review，`/approve` 表示批准合并，各自添加一个
+标签，`/lgtm cancel`、`/approve cancel` 可去掉对应标签。两个标签都有后，
+[lgtm 工作流](.github/workflows/lgtm.yml)会等待检查全部通过，再以 rebase 方式合并。在最新一次推送之前
+给出的 `lgtm` 不算数，新的提交需要重新 `/lgtm`。
 
 ### 排错
 

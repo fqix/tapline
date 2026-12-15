@@ -1,15 +1,26 @@
-# A maintainer's "/lgtm" comment on a pull request waits for its checks and
-# rebase-merges it; "/lgtm cancel" stops a run that is still waiting.
+# Prow-style pull request commands for maintainers, as the first line of a comment:
+#
+#   /lgtm, /lgtm cancel        add or remove the "lgtm" label (reviewed)
+#   /approve, /approve cancel  add or remove the "approved" label
+#
+# Once a pull request has both labels, the run that added the second one waits
+# for its checks and rebase-merges it, but only if lgtm was given after the head
+# commit was pushed: a stale lgtm is removed instead. A new push also removes it
+# right away where the token may (not for forks and Dependabot, whose
+# pull_request runs get a read-only token; pull_request_target, which would not
+# have that limit, is disabled by default on public repositories).
 #
 # The merge uses the MERGE_TOKEN secret (a fine-grained token with Contents,
 # Pull requests and Workflows read/write on this repository; without Workflows a
-# pull request that changes a workflow cannot be merged), not GITHUB_TOKEN: a push made
-# with GITHUB_TOKEN starts no workflow, so CI would not run on main.
+# pull request that changes a workflow cannot be merged), not GITHUB_TOKEN:
+# a push made with GITHUB_TOKEN starts no workflow, so CI would not run on main.
 name: lgtm
 
 on:
   issue_comment:
     types: [created]
+  pull_request:
+    types: [synchronize]
 
 permissions:
   contents: read
@@ -18,13 +29,34 @@ permissions:
   pull-requests: write
 
 jobs:
-  merge:
+  # No shared concurrency group with the commands: this job is a check of the
+  # pull request, and a command cancelling it would fail the checks a merge waits for.
+  unlabel:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Remove lgtm after a push
+        run: |
+          if gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx lgtm; then
+            if gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/lgtm" >/dev/null; then
+              gh pr comment "$PR" --body "⏩ New commits: the lgtm label was removed, comment /lgtm again after a review." || true
+            else
+              echo "::notice::the token is read-only here; a merge refuses the stale lgtm"
+            fi
+          fi
+
+  command:
     if: >-
+      github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
-      startsWith(github.event.comment.body, '/lgtm') &&
+      (startsWith(github.event.comment.body, '/lgtm') || startsWith(github.event.comment.body, '/approve')) &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     # At the job, not the workflow: every comment starts this workflow, and only
-    # a /lgtm command may cancel a run that is waiting.
+    # a command may cancel a run that is waiting.
     concurrency:
       group: lgtm-${{ github.event.issue.number }}
       cancel-in-progress: true
@@ -37,7 +69,7 @@ jobs:
       BODY: ${{ github.event.comment.body }}
       COMMENT_ID: ${{ github.event.comment.id }}
     steps:
-      - name: Wait for the checks
+      - name: Label and wait for the checks
         id: wait
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,16 +78,35 @@ jobs:
           perm=$(gh api "repos/$GH_REPO/collaborators/$COMMENTER/permission" --jq .permission)
           case "$perm" in
             admin | write) ;;
-            *) echo "::error::$COMMENTER has $perm permission, /lgtm needs write"; exit 1 ;;
+            *) echo "::error::$COMMENTER has $perm permission, commands need write"; exit 1 ;;
           esac
 
           cmd=$(printf '%s\n' "$BODY" | head -n 1 | tr -d '\r' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//' | tr '[:upper:]' '[:lower:]')
           case "$cmd" in
-            /lgtm) ;;
-            "/lgtm cancel") echo "⏩ cancelled any waiting run"; exit 0 ;;
-            *) echo "::error::unknown command \"$cmd\", use /lgtm or /lgtm cancel"; exit 1 ;;
+            /lgtm) label=lgtm add=1 ;;
+            "/lgtm cancel") label=lgtm add= ;;
+            /approve) label=approved add=1 ;;
+            "/approve cancel") label=approved add= ;;
+            *) echo "::error::unknown command \"$cmd\", use /lgtm, /approve or either with cancel"; exit 1 ;;
           esac
           gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null || true
+
+          labels() { gh pr view "$PR" --json labels --jq '.labels[].name'; }
+          if [ -z "$add" ]; then
+            if labels | grep -qx "$label"; then gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/$label" >/dev/null; fi
+            echo "⏩ removed $label"
+            exit 0
+          fi
+          gh label create lgtm --color 0e8a16 --description "Reviewed: /lgtm" >/dev/null 2>&1 || true
+          gh label create approved --color 1d76db --description "Approved to merge: /approve" >/dev/null 2>&1 || true
+          # The answer lists every label the pull request now has.
+          have=$(gh api "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=$label" --jq '.[].name')
+          for l in lgtm approved; do
+            if ! printf '%s\n' "$have" | grep -qx "$l"; then
+              echo "⏩ added $label, merging waits for $l"
+              exit 0
+            fi
+          done
 
           state=$(gh pr view "$PR" --json state,isDraft --jq '"\(.state) \(.isDraft)"')
           if [ "$state" != "OPEN false" ]; then
@@ -63,7 +114,6 @@ jobs:
             exit 1
           fi
           sha=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "⏳ waiting for the checks of $sha"
 
           # Checks start a little after a push; give them up to 5 minutes to appear.
@@ -80,6 +130,28 @@ jobs:
             [ "$m" -le "$n" ] && break
             n=$m
           done
+
+          have=$(labels)
+          for l in lgtm approved; do
+            if ! printf '%s\n' "$have" | grep -qx "$l"; then
+              echo "⏩ $l was removed while the checks ran, not merging"
+              exit 0
+            fi
+          done
+
+          # lgtm must postdate the head commit's push, also when the run that removes
+          # it on a push was cancelled or failed. The push time is when its first
+          # pull_request run was created.
+          pushed=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+            --jq '.workflow_runs[].created_at' | sort | head -n 1)
+          reviewed=$(gh api --paginate "repos/$GH_REPO/issues/$PR/events" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "lgtm") | .created_at' | sort | tail -n 1)
+          if [ -z "$pushed" ] || [ -z "$reviewed" ] || [[ "$reviewed" < "$pushed" ]]; then
+            gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/lgtm" >/dev/null || true
+            echo "::error::lgtm ($reviewed) is older than the push of $sha ($pushed): removed it, comment /lgtm again"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Merge
         if: steps.wait.outputs.sha != ''
@@ -100,4 +172,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: gh pr comment "$PR" --body "❌ /lgtm did not merge this pull request, see $RUN"
+        run: gh pr comment "$PR" --body "❌ The command did not merge this pull request, see $RUN"
