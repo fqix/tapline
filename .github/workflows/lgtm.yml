@@ -1,19 +1,27 @@
 # Prow-style pull request commands for maintainers, as the first line of a comment:
 #
-#   /lgtm, /lgtm cancel        add or remove the "lgtm" label (reviewed)
+#   /lgtm, /lgtm cancel        add or remove the "lgtm" label (reviewed), and
+#                              approve the pull request as github-actions or
+#                              dismiss that approval
 #   /approve, /approve cancel  add or remove the "approved" label
 #
 # Once a pull request has both labels, the run that added the second one waits
 # for its checks and rebase-merges it, but only if lgtm was given after the head
 # commit was pushed: a stale lgtm is removed instead. A new push also removes it
-# right away where the token may (not for forks and Dependabot, whose
-# pull_request runs get a read-only token; pull_request_target, which would not
-# have that limit, is disabled by default on public repositories).
+# and dismisses the approval right away where the token may (not for forks and
+# Dependabot, whose pull_request runs get a read-only token;
+# pull_request_target, which would not have that limit, is disabled by default
+# on public repositories).
 #
 # The merge uses the MERGE_TOKEN secret (a fine-grained token with Contents,
 # Pull requests and Workflows read/write on this repository; without Workflows a
 # pull request that changes a workflow cannot be merged), not GITHUB_TOKEN:
 # a push made with GITHUB_TOKEN starts no workflow, so CI would not run on main.
+#
+# The approval comes from github-actions because GitHub does not let the author
+# approve their own pull request, and MERGE_TOKEN belongs to the maintainer. It
+# needs "Allow GitHub Actions to create and approve pull requests" in the
+# repository's Actions settings. The labels, not the review, decide the merge.
 name: lgtm
 
 on:
@@ -41,6 +49,14 @@ jobs:
     steps:
       - name: Remove lgtm after a push
         run: |
+          dismiss_lgtm() {
+            gh api --paginate "repos/$GH_REPO/pulls/$PR/reviews" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "APPROVED") | .id' |
+              while read -r id; do
+                gh api -X PUT "repos/$GH_REPO/pulls/$PR/reviews/$id/dismissals" -f event=DISMISS -f message="$1" >/dev/null ||
+                  echo "::warning::could not dismiss review $id"
+              done
+          }
           if gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx lgtm; then
             if gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/lgtm" >/dev/null; then
               gh pr comment "$PR" --body "⏩ New commits: the lgtm label was removed, comment /lgtm again after a review." || true
@@ -48,6 +64,7 @@ jobs:
               echo "::notice::the token is read-only here; a merge refuses the stale lgtm"
             fi
           fi
+          dismiss_lgtm "New commits since the review"
 
   command:
     if: >-
@@ -92,8 +109,17 @@ jobs:
           gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null || true
 
           labels() { gh pr view "$PR" --json labels --jq '.labels[].name'; }
+          dismiss_lgtm() {
+            gh api --paginate "repos/$GH_REPO/pulls/$PR/reviews" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "APPROVED") | .id' |
+              while read -r id; do
+                gh api -X PUT "repos/$GH_REPO/pulls/$PR/reviews/$id/dismissals" -f event=DISMISS -f message="$1" >/dev/null ||
+                  echo "::warning::could not dismiss review $id"
+              done
+          }
           if [ -z "$add" ]; then
             if labels | grep -qx "$label"; then gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/$label" >/dev/null; fi
+            if [ "$label" = lgtm ]; then dismiss_lgtm "/lgtm cancel from $COMMENTER"; fi
             echo "⏩ removed $label"
             exit 0
           fi
@@ -101,6 +127,10 @@ jobs:
           gh label create approved --color 1d76db --description "Approved to merge: /approve" >/dev/null 2>&1 || true
           # The answer lists every label the pull request now has.
           have=$(gh api "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=$label" --jq '.[].name')
+          if [ "$label" = lgtm ]; then
+            gh api "repos/$GH_REPO/pulls/$PR/reviews" -f event=APPROVE -f body="LGTM from $COMMENTER (/lgtm)" >/dev/null ||
+              echo "::warning::could not approve the pull request as github-actions"
+          fi
           for l in lgtm approved; do
             if ! printf '%s\n' "$have" | grep -qx "$l"; then
               echo "⏩ added $label, merging waits for $l"
@@ -148,6 +178,7 @@ jobs:
             --jq '.[] | select(.event == "labeled" and .label.name == "lgtm") | .created_at' | sort | tail -n 1)
           if [ -z "$pushed" ] || [ -z "$reviewed" ] || [[ "$reviewed" < "$pushed" ]]; then
             gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/lgtm" >/dev/null || true
+            dismiss_lgtm "The review predates the latest push"
             echo "::error::lgtm ($reviewed) is older than the push of $sha ($pushed): removed it, comment /lgtm again"
             exit 1
           fi
