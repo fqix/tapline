@@ -1,0 +1,45 @@
+name: LGTM
+
+# A `/lgtm` comment on a pull request turns on auto-merge, so GitHub merges it once the
+# required checks pass; `/lgtm cancel` turns it off. Needs "Allow auto-merge" in the
+# repository settings and required status checks on the default branch, otherwise the
+# pull request is merged at once.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  lgtm:
+    # Only comments from people who could already merge; the pull request's code is never
+    # checked out, so comments on fork pull requests run nothing from the fork.
+    if: >-
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/lgtm') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Enable or cancel auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+          # Passed through the environment, never interpolated into the script.
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          # author_association says COLLABORATOR for read-only collaborators too.
+          perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" --jq .permission)
+          case "$perm" in
+            admin | write) ;;
+            *) echo "::error::$COMMENTER has $perm permission, /lgtm needs write" && exit 1 ;;
+          esac
+          first=$(printf '%s\n' "$BODY" | head -n1 | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          case "$first" in
+            '/lgtm cancel') gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --disable-auto ;;
+            '/lgtm') gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --auto --squash ;;
+            *) echo "Ignoring comment: $first" ;;
+          esac
