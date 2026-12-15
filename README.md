@@ -396,7 +396,8 @@ npm run package        # VSIX for this platform (package:all for all six)
 ```
 
 Press F5 to launch the extension development host. CI builds, tests and packages every
-platform on each push and runs the end-to-end suite on one runner per OS.
+platform for each pull request and each push to `main`, and runs the end-to-end suite on one
+runner per OS.
 
 ### Troubleshooting
 
