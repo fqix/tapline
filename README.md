@@ -398,6 +398,10 @@ npm run package        # VSIX for this platform (package:all for all six)
 Press F5 to launch the extension development host. CI builds, tests and packages every
 platform on each push and runs the end-to-end suite on one runner per OS.
 
+A maintainer merges a pull request by commenting `/lgtm` on it: the
+[lgtm workflow](.github/workflows/lgtm.yml) turns on auto-merge and GitHub squash-merges the
+pull request once the CI checks pass. `/lgtm cancel` turns auto-merge off again.
+
 ### Troubleshooting
 
 **`Tapline could not start capture: ENOENT ... core/<platform>-<arch>/sing-box.build.json`** -

@@ -292,6 +292,9 @@ npm run package        # 当前平台的 VSIX（package:all 构建全部六个�
 按 F5 启动扩展开发宿主。CI 在每次 push 时构建、测试并打包所有平台，并在每个操作系统的
 一台 runner 上运行端到端测试。
 
+维护者在 pull request 上评论 `/lgtm` 即可合并：[lgtm 工作流](.github/workflows/lgtm.yml)会开启
+自动合并，CI 检查通过后由 GitHub squash 合并；评论 `/lgtm cancel` 可关闭自动合并。
+
 ### 排错
 
 **`Tapline could not start capture: ENOENT ... core/<platform>-<arch>/sing-box.build.json`** -
