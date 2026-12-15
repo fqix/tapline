@@ -1,45 +1,103 @@
-name: LGTM
+# A maintainer's "/lgtm" comment on a pull request waits for its checks and
+# rebase-merges it; "/lgtm cancel" stops a run that is still waiting.
+#
+# The merge uses the MERGE_TOKEN secret (a fine-grained token with Contents,
+# Pull requests and Workflows read/write on this repository; without Workflows a
+# pull request that changes a workflow cannot be merged), not GITHUB_TOKEN: a push made
+# with GITHUB_TOKEN starts no workflow, so CI would not run on main.
+name: lgtm
 
-# A `/lgtm` comment on a pull request turns on auto-merge, so GitHub merges it once the
-# required checks pass; `/lgtm cancel` turns it off. Needs "Allow auto-merge" in the
-# repository settings and required status checks on the default branch, otherwise the
-# pull request is merged at once.
 on:
   issue_comment:
     types: [created]
 
 permissions:
-  contents: write
+  contents: read
+  checks: read
+  issues: write
   pull-requests: write
 
 jobs:
-  lgtm:
-    # Only comments from people who could already merge; the pull request's code is never
-    # checked out, so comments on fork pull requests run nothing from the fork.
+  merge:
     if: >-
       github.event.issue.pull_request &&
       startsWith(github.event.comment.body, '/lgtm') &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    # At the job, not the workflow: every comment starts this workflow, and only
+    # a /lgtm command may cancel a run that is waiting.
+    concurrency:
+      group: lgtm-${{ github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 90
+    env:
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.issue.number }}
+      COMMENTER: ${{ github.event.comment.user.login }}
+      BODY: ${{ github.event.comment.body }}
+      COMMENT_ID: ${{ github.event.comment.id }}
     steps:
-      - name: Enable or cancel auto-merge
+      - name: Wait for the checks
+        id: wait
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.issue.number }}
-          COMMENTER: ${{ github.event.comment.user.login }}
-          # Passed through the environment, never interpolated into the script.
-          BODY: ${{ github.event.comment.body }}
         run: |
           # author_association says COLLABORATOR for read-only collaborators too.
-          perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" --jq .permission)
+          perm=$(gh api "repos/$GH_REPO/collaborators/$COMMENTER/permission" --jq .permission)
           case "$perm" in
             admin | write) ;;
-            *) echo "::error::$COMMENTER has $perm permission, /lgtm needs write" && exit 1 ;;
+            *) echo "::error::$COMMENTER has $perm permission, /lgtm needs write"; exit 1 ;;
           esac
-          first=$(printf '%s\n' "$BODY" | head -n1 | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-          case "$first" in
-            '/lgtm cancel') gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --disable-auto ;;
-            '/lgtm') gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --auto --squash ;;
-            *) echo "Ignoring comment: $first" ;;
+
+          cmd=$(printf '%s\n' "$BODY" | head -n 1 | tr -d '\r' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//' | tr '[:upper:]' '[:lower:]')
+          case "$cmd" in
+            /lgtm) ;;
+            "/lgtm cancel") echo "⏩ cancelled any waiting run"; exit 0 ;;
+            *) echo "::error::unknown command \"$cmd\", use /lgtm or /lgtm cancel"; exit 1 ;;
           esac
+          gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null || true
+
+          state=$(gh pr view "$PR" --json state,isDraft --jq '"\(.state) \(.isDraft)"')
+          if [ "$state" != "OPEN false" ]; then
+            echo "::error::pull request is not an open, ready one ($state)"
+            exit 1
+          fi
+          sha=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "⏳ waiting for the checks of $sha"
+
+          # Checks start a little after a push; give them up to 5 minutes to appear.
+          for i in $(seq 30); do
+            n=$(gh pr checks "$PR" --json name --jq length 2>/dev/null || echo 0)
+            [ "$n" -gt 0 ] && break
+            sleep 10
+          done
+          # Watch again if more checks showed up while the first ones ran.
+          while :; do
+            gh pr checks "$PR" --watch --fail-fast --interval 30
+            sleep 20
+            m=$(gh pr checks "$PR" --json name --jq length)
+            [ "$m" -le "$n" ] && break
+            n=$m
+          done
+
+      - name: Merge
+        if: steps.wait.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ secrets.MERGE_TOKEN }}
+          SHA: ${{ steps.wait.outputs.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::the MERGE_TOKEN secret is not set"
+            exit 1
+          fi
+          # Fails if the branch moved since the checks were watched.
+          gh pr merge "$PR" --rebase --match-head-commit "$SHA"
+          echo "✅ merged $SHA"
+
+      - name: Report the failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh pr comment "$PR" --body "❌ /lgtm did not merge this pull request, see $RUN"
