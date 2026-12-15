@@ -40,8 +40,9 @@ CI order (`.github/workflows/ci.yml`): `format:check` → `typecheck` → `core:
 only static checks. F5 launches the extension development host (runs `npm run build` first).
 CI runs on its own only for pull requests and pushes to `main`; run it on another branch with
 `gh workflow run CI --ref <branch>`. Pull requests merge by comment
-(`.github/workflows/lgtm.yml`): `/lgtm` plus `/approve` from someone with write access, then it
-waits for the checks and rebase-merges. `/lgtm` also approves the pull request as github-actions
+(`.github/workflows/lgtm.yml`, which only calls the shared workflow in `fqix/.github`: change it
+there): `/lgtm` plus `/approve` from someone with write access, then it waits for the checks and
+merges with a merge commit. `/lgtm` also approves the pull request as github-actions
 (the repository's Actions settings must allow it); a push or `/lgtm cancel` dismisses that.
 
 Things that bite:

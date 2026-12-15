@@ -294,7 +294,7 @@ npm run package        # 当前平台的 VSIX（package:all 构建全部六个�
 
 维护者通过评论处理 pull request：`/lgtm` 表示已 review（github-actions 随即批准这个 PR），
 `/approve` 表示批准合并，各自添加一个标签，`/lgtm cancel`、`/approve cancel` 可去掉对应标签。两个标签都有后，
-[lgtm 工作流](.github/workflows/lgtm.yml)会等待检查全部通过，再以 rebase 方式合并。在最新一次推送之前
+[lgtm 工作流](.github/workflows/lgtm.yml)会等待检查全部通过，再以 merge commit 方式合并。在最新一次推送之前
 给出的 `lgtm` 不算数，新的提交需要重新 `/lgtm`。
 
 ### 排错
