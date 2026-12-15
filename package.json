@@ -1057,7 +1057,7 @@
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "ts-prune": "^0.10.3",
-        "typescript": "^5.9.0",
+        "typescript": "^7.0.2",
         "vitest": "^5.1.2",
         "web-tree-sitter": "^0.24.7",
         "zod": "^4.6.5"
