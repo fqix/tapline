@@ -399,8 +399,8 @@ Press F5 to launch the extension development host. CI builds, tests and packages
 platform on each push and runs the end-to-end suite on one runner per OS.
 
 A maintainer merges a pull request by commenting `/lgtm` on it: the
-[lgtm workflow](.github/workflows/lgtm.yml) turns on auto-merge and GitHub squash-merges the
-pull request once the CI checks pass. `/lgtm cancel` turns auto-merge off again.
+[lgtm workflow](.github/workflows/lgtm.yml) waits for the pull request's checks to pass and
+rebase-merges it. `/lgtm cancel` stops a run that is still waiting.
 
 ### Troubleshooting
 
