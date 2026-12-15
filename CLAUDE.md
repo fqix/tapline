@@ -38,6 +38,10 @@ cd engine && go test -race -run TestName ./...      # engine only, no sing-box c
 CI order (`.github/workflows/ci.yml`): `format:check` → `typecheck` → `core:build` →
 `core:test` → `build` → `test` → `test:e2e`. There is no ESLint; prettier and `tsc` are the
 only static checks. F5 launches the extension development host (runs `npm run build` first).
+CI runs on its own only for pull requests and pushes to `main`; run it on another branch with
+`gh workflow run CI --ref <branch>`. Pull requests merge by comment
+(`.github/workflows/lgtm.yml`): `/lgtm` plus `/approve` from someone with write access, then it
+waits for the checks and rebase-merges.
 
 Things that bite:
 
