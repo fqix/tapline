@@ -402,7 +402,7 @@ runner per OS.
 Maintainers handle pull requests with comments: `/lgtm` marks one as reviewed (github-actions then
 approves it) and `/approve` approves it for merging, each by adding a label that `/lgtm cancel` or
 `/approve cancel` takes off. Once a pull request has both, the
-[lgtm workflow](.github/workflows/lgtm.yml) waits for its checks and rebase-merges it. An `lgtm`
+[lgtm workflow](.github/workflows/lgtm.yml) waits for its checks and merges it with a merge commit. An `lgtm`
 given before the latest push does not count, so new commits need a fresh `/lgtm`.
 
 ### Troubleshooting
