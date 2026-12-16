@@ -66,6 +66,8 @@
     "command.securityTestCas": "Test CAS",
     "command.securityTestChain": "Test SSO Chain",
     "command.securityCommon": "Test Commons",
+    "command.securityTestBypass403": "Test bypass 401/403",
+    "command.securityTestWaf": "Test bypass WAF",
     "command.rules": "Rules…",
     "command.stats": "Statistics",
     "command.addBreakpoint": "Break on This URL",

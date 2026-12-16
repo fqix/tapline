@@ -320,8 +320,14 @@
                 "icon": "$(organization)"
             },
             {
-                "command": "tapline.bypass403",
-                "title": "%command.bypass403%",
+                "command": "tapline.securityTestBypass403",
+                "title": "%command.securityTestBypass403%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestWaf",
+                "title": "%command.securityTestWaf%",
                 "category": "Tapline",
                 "icon": "$(shield)"
             },
@@ -884,8 +890,13 @@
                     "group": "2_act@5"
                 },
                 {
-                    "command": "tapline.bypass403",
+                    "command": "tapline.securityTestBypass403",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestWaf",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineWaf",
                     "group": "2_act@6"
                 },
                 {
@@ -1037,6 +1048,14 @@
                 {
                     "command": "tapline.securityCommon",
                     "group": "1_auth@7"
+                },
+                {
+                    "command": "tapline.securityTestBypass403",
+                    "group": "1_auth@8"
+                },
+                {
+                    "command": "tapline.securityTestWaf",
+                    "group": "1_auth@9"
                 }
             ]
         }

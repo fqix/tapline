@@ -89,6 +89,16 @@ export const settingsCatalog: Record<
     'oob.server': { category: 'oob', en: 'Interactsh server', zh: 'Interactsh 服务器' },
     targets: { category: 'filters', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
     sessions: { category: 'capture', en: 'Sessions', zh: '会话' },
+    'securityTests.bypass403': {
+        category: 'security',
+        en: 'Test bypass 401/403',
+        zh: '测试绕过 401/403'
+    },
+    'securityTests.waf': {
+        category: 'security',
+        en: 'Test bypass WAF',
+        zh: '测试绕过 WAF'
+    },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),

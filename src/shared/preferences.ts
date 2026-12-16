@@ -187,6 +187,16 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: [...AUTH_TEST_IDS],
         description: 'Auth security tests enabled in the Security tests settings tab.'
     },
+    'securityTests.bypass403': {
+        type: 'boolean',
+        default: true,
+        description: 'Enable the "Test bypass 401/403" security module for denied requests.'
+    },
+    'securityTests.waf': {
+        type: 'boolean',
+        default: true,
+        description: 'Enable the "Test bypass WAF" security module for WAF-detected requests.'
+    },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),
@@ -547,6 +557,14 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'authTests.enabled': {
         en: 'Auth security tests enabled in the Security tests tab. Every test starts enabled; uncheck a submodule there to disable it.',
         zh: '安全测试页中已启用的身份验证安全测试。所有测试默认启用；在该页取消勾选子模块即可停用。'
+    },
+    'securityTests.bypass403': {
+        en: 'Enable the "Test bypass 401/403" security module for 401/403 responses.',
+        zh: '为 401/403 响应启用“测试绕过 401/403”安全模块。'
+    },
+    'securityTests.waf': {
+        en: 'Enable the "Test bypass WAF" security module for WAF-detected requests.',
+        zh: '为 WAF 检测到的请求启用“测试绕过 WAF”安全模块。'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [

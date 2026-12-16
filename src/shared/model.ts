@@ -162,6 +162,21 @@ export interface Transaction {
     serverAddress?: string
     /** Session this transaction belongs to, for session-scoped header replacement. */
     session?: string
+    /** WAF detection record, populated by the security detector. */
+    waf?: WafRecord
+}
+
+/** WAF vendor fingerprinted passively (or confirmed actively via OOB callback). */
+export type WafVendor = 'cloudflare' | 'aws' | 'akamai' | 'azure' | 'sucuri' | 'f5' | 'imperva'
+
+/** WAF detection record attached to a transaction. */
+export interface WafRecord {
+    vendor: WafVendor
+    confidence: 'high' | 'medium' | 'low'
+    evidence: string[]
+    probe: 'passive' | 'active'
+    /** OOB interaction id this probe is tied to, when a callback confirms the bypass. */
+    oobInteractionId?: string
 }
 
 /**

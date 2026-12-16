@@ -10,6 +10,8 @@ Plain API requests (no ``ui=1``) keep returning the original JSON/text.
 """
 import html
 import json
+import re
+from urllib.parse import unquote
 
 import jwt
 from authlib.integrations.flask_client import OAuth
@@ -73,6 +75,7 @@ def page(title, body):
             ("/oauth", "OAuth"),
             ("/search", "Search"),
             ("/xss", "XSS demo"),
+            ("/waf", "WAF bypass"),
             ("/profile", "Profiles (IDOR)"),
             ("/admin", "Admin"),
         ]
@@ -119,6 +122,7 @@ def home():
             ("/oauth", "OAuth", "authorize / token / userinfo buttons"),
             ("/search", "User search", "SQLi-style q parameter"),
             ("/xss", "XSS demo", "reflected name parameter"),
+            ("/waf", "WAF bypass demo", "encoded path slips past the WAF"),
             ("/profile", "Profiles", "click any id - no ownership check"),
             ("/admin", "Admin panel", "hardcoded secret; admin role only"),
         ]
@@ -396,6 +400,55 @@ def xss():
     name = request.args.get("name", "")
     # VULNERABLE: reflected without escaping - keep this interpolation raw.
     return page("XSS demo", f"<h1>Hello {name}</h1><a href=\"/xss\">Back to the form</a>")
+
+
+# ---------------- WAF bypass demo ----------------
+
+
+WAF_BLOCKS = [r"\.\./", r"<script", r"union\s+select", r"etc/passwd"]
+
+
+@app.get("/waf")
+def waf_page():
+    return page(
+        "WAF bypass demo",
+        """
+        <form method="get" action="/api/waf">
+          <label>Path <input name="p" value="/admin"></label>
+          <button type="submit">Probe</button>
+        </form>
+        <p>The simulated WAF blocks path traversal (<code>../</code>) and script
+        tags (<code>&lt;script&gt;</code>) by scanning the *raw* query string.
+        Single-URL-encoding the payload
+        (<code>/api/waf?p=..%2fadmin</code>,
+        <code>/api/waf?name=%3cscript%3ealert(1)%3c/script%3e</code>) slips past
+        because the app decodes once after the WAF has already passed it.</p>""",
+    )
+
+
+@app.get("/api/waf")
+def api_waf():
+    p = request.args.get("p", "")
+    # VULNERABLE: WAF inspects the raw bytes; the app decodes after, so a single
+    # URL-encoded traversal bypasses the block.
+    raw = request.query_string.decode("utf-8", "replace")
+    blocked = [pat for pat in WAF_BLOCKS if re.search(pat, raw, re.I)]
+    if blocked:
+        if wants_ui():
+            return page(
+                "WAF blocked",
+                f'<p class="err">WAF blocked: matched {esc(", ".join(blocked))}</p>'
+                '<p><a href="/waf">Try again</a></p>',
+            ), 403
+        return {"blocked": True, "matched": blocked, "raw": raw}, 403
+    decoded = unquote(p)
+    if wants_ui():
+        return page(
+            "WAF allowed",
+            f"<p>Allowed through: {esc(p)} (decoded: {esc(decoded)})</p>"
+            '<p><a href="/waf">Try again</a></p>',
+        )
+    return {"blocked": False, "path": p, "decoded": decoded}
 
 
 # ---------------- Admin (hardcoded / insecure) ----------------

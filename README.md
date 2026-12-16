@@ -136,6 +136,17 @@ variants: path suffixes and prefixes, encoded characters, case changes, alternat
 methods, and routing/IP/URL/Host headers. Progress and each variant's label appear in the
 Fuzz tab; every attempt is captured in the table for comparison.
 
+### WAF detection and bypass
+
+Captured requests are fingerprinted for WAF vendors (Cloudflare, AWS, Akamai, Azure,
+Sucuri, F5, Imperva) from response/request headers and server banner, and flagged with a
+`security::waf` module. Right-click a request carrying a WAF signal and choose _Test WAF
+bypass_ to send active bypass probes: body/query padding, `X-Forwarded-For` spoofing,
+`X-Original-URL`/`X-Rewrite-URL` override, content-type switching, chunked transfer-encoding,
+CL/TE smuggling, forced JSON/multipart/XML parsing, double-encoded and unicode-escaped paths,
+and HTTPS-to-HTTP downgrade. Each probe appears as its own captured row so you can compare
+which variant slips past.
+
 ## Interesting parameters
 
 Requests whose query string, form, multipart or JSON body uses a name from the built-in

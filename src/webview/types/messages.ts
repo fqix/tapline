@@ -1,7 +1,11 @@
 import type { CaptureTarget } from '../../utils/environment'
 import { parameterInfo } from '../../shared/suspiciousParams'
-import { detectAuthModules } from '../../shared/security'
-import type { AuthModule } from '../../shared/security'
+import {
+    detectAuthModules,
+    detectSecurityModules,
+    type AuthModule,
+    type SecurityModule
+} from '../../shared/security'
 import type {
     BreakpointEdit,
     ComposeRequest,
@@ -14,7 +18,8 @@ import type {
     RulePhase,
     Session,
     TrafficFinding,
-    Transaction
+    Transaction,
+    WafRecord
 } from '../../shared/model'
 
 /** Copy a captured request into an editable composer/fuzzer draft. */
@@ -74,6 +79,10 @@ export type Row = Pick<
     aiError?: string
     /** Detected authentication modules for the security-tests submenu. */
     authModules?: AuthModule[]
+    /** All detected security modules (auth + bypass403 + waf) for the security-tests submenu. */
+    securityModules?: SecurityModule[]
+    /** WAF detection record for this transaction. */
+    waf?: WafRecord
 }
 
 /** Row projection shared by the extension host and tests. */
@@ -113,7 +122,9 @@ export function toRow(t: Transaction): Row {
         events: t.events?.length,
         grpc: t.grpc !== undefined,
         grpcStatus: t.grpc?.status,
-        authModules: detectAuthModules(t)
+        authModules: detectAuthModules(t),
+        securityModules: detectSecurityModules(t),
+        waf: t.waf
     }
 }
 

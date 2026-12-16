@@ -8,7 +8,7 @@ import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from 
 import type { AgentClient } from '../client'
 import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import { bypassVariants } from '../../shared/bypass'
-import { securityVariants, type AuthModule } from '../../shared/security'
+import { securityVariants, type SecurityModule } from '../../shared/security'
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
 import { isTargetRequest } from '../../shared/targets'
 import type {
@@ -218,7 +218,7 @@ export class TrafficPanel implements vscode.Disposable {
     }
 
     /** Run module-specific auth/security probes against a captured request. */
-    runSecurityTest(request: ComposeRequest, module: AuthModule) {
+    runSecurityTest(request: ComposeRequest, module: SecurityModule) {
         if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
         const run = startFuzz({
             lists: [],

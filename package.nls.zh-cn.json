@@ -66,6 +66,8 @@
     "command.securityTestCas": "测试 CAS",
     "command.securityTestChain": "测试 SSO 链",
     "command.securityCommon": "测试通用项",
+    "command.securityTestBypass403": "测试绕过 401/403",
+    "command.securityTestWaf": "测试绕过 WAF",
     "command.rules": "规则…",
     "command.stats": "统计",
     "command.addBreakpoint": "在此 URL 上设置断点",
