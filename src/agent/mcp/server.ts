@@ -156,6 +156,86 @@ const ruleInput = z.discriminatedUnion('kind', [
 ])
 type RuleInput = z.infer<typeof ruleInput>
 
+/** Interceptor input schema, mirroring the TypeScript types. */
+const interceptorScope = z
+    .strictObject({
+        url: z.string().optional().describe('Wildcard URL pattern; empty matches every URL'),
+        method: z
+            .string()
+            .optional()
+            .describe('Comma-separated HTTP methods; empty matches every method'),
+        match: z
+            .strictObject({
+                headers: z.record(z.string(), z.string()).optional().describe('Request headers'),
+                query: z.record(z.string(), z.string()).optional().describe('Query parameters'),
+                body: z.string().optional().describe('Text the request body contains')
+            })
+            .optional()
+            .describe('Further conditions, all of which must hold')
+    })
+    .optional()
+    .describe('Scope for the interceptor; empty means global')
+
+const syntheticResponseInput = z.strictObject({
+    status: z.number().int().describe('HTTP status code'),
+    statusMessage: z.string().optional().describe('Reason phrase; defaults from the status'),
+    headers: z.record(z.string(), z.string()).optional().describe('Response headers'),
+    body: z.string().optional().describe('Response body')
+})
+
+const requestInterceptorInput = z.strictObject({
+    id: z.string().describe('Unique identifier for the interceptor'),
+    name: z.string().optional().describe('Display name'),
+    enabled: z.boolean().optional().describe('Defaults to true'),
+    scope: interceptorScope,
+    method: z.string().optional().describe('Replace the request method'),
+    url: z.string().optional().describe('Replace the request URL'),
+    headers: z
+        .record(z.string(), z.string().nullable())
+        .optional()
+        .describe('Headers to set; null removes a header'),
+    body: z.string().optional().describe('Replace the request body'),
+    respond: syntheticResponseInput
+        .optional()
+        .describe('Short-circuit: answer with this response without contacting upstream'),
+    error: z
+        .string()
+        .optional()
+        .describe('Fail the request with this message (502 unless disconnect)'),
+    disconnect: z
+        .boolean()
+        .optional()
+        .describe('With error: drop the client connection, send no answer')
+})
+
+const responseInterceptorInput = z.strictObject({
+    id: z.string().describe('Unique identifier for the interceptor'),
+    name: z.string().optional().describe('Display name'),
+    enabled: z.boolean().optional().describe('Defaults to true'),
+    scope: interceptorScope,
+    status: z.number().int().optional().describe('Replace the response status'),
+    statusMessage: z.string().optional().describe('Replace the reason phrase'),
+    headers: z
+        .record(z.string(), z.string().nullable())
+        .optional()
+        .describe('Headers to set; null removes a header'),
+    body: z.string().optional().describe('Replace the response body'),
+    response: syntheticResponseInput
+        .optional()
+        .describe('Replace the whole upstream response; outer interceptors still see it'),
+    error: z
+        .string()
+        .optional()
+        .describe('Fail the response with this message (502 unless disconnect)'),
+    disconnect: z
+        .boolean()
+        .optional()
+        .describe('With error: drop the client connection, send no answer')
+})
+
+type RequestInterceptorInput = z.infer<typeof requestInterceptorInput>
+type ResponseInterceptorInput = z.infer<typeof responseInterceptorInput>
+
 /** Reject what the schema cannot express; the engine would otherwise skip it silently. */
 function checkRule(rule: RuleInput) {
     const compiles = (pattern: string) => {
@@ -286,8 +366,12 @@ export function createServer(source: TrafficSource | SessionSource) {
                 'to page through large ones. Requests must be captured while the capture is ' +
                 'running (see status / start_capture). Rules change traffic as it passes: ' +
                 'list_rules, create_rule, update_rule and delete_rules manage breakpoints, ' +
-                'rewrites, mocks, redirects, blocks and throttling, once the user allows MCP ' +
-                'rule changes in the Tapline settings. A request held at a breakpoint shows ' +
+                'rewrites, mocks, redirects, blocks and throttling. Programmable interceptors ' +
+                '(list_interceptors, add_request_interceptor, add_response_interceptor, ' +
+                'remove_request_interceptor, remove_response_interceptor, set_interceptors_active) ' +
+                'run after rules and can read/modify requests and responses, short-circuit, or fail. ' +
+                'All rule and interceptor changes require "Allow MCP rule changes" in the Tapline settings. ' +
+                'A request held at a breakpoint shows ' +
                 'pausedAt (list_requests status=paused, or the result of send / replay) until ' +
                 'resume_request or abort_request. Use list_sessions and specify sessionId when ' +
                 'multiple windows are connected. The user can group requests in the table and ' +
@@ -815,6 +899,103 @@ export function createServer(source: TrafficSource | SessionSource) {
             for (const id of unique) findRule(id)
             await agent.call('rules', { change: { action: 'remove', ids: unique } })
             return `Deleted ${unique.length}`
+        })
+    )
+
+    const allowInterceptorChanges = () => {
+        if (!agent.ruleChanges)
+            throw new Error(
+                'Interceptor changes over MCP are turned off. The user can turn on "Allow MCP rule changes" in Tapline Settings > MCP.'
+            )
+    }
+
+    server.registerTool(
+        'list_interceptors',
+        {
+            title: 'List interceptors',
+            description:
+                'Programmable interceptors in registration order. Request interceptors run before the request is sent upstream; response interceptors run in reverse order (onion model) before the response reaches the client. They can read and modify requests/responses, short-circuit with a synthetic response, or fail the exchange.',
+            inputSchema: { sessionId },
+            annotations: { readOnlyHint: true }
+        },
+        guard(async () => {
+            const result = await agent.call('listInterceptors', {})
+            return result
+        })
+    )
+
+    server.registerTool(
+        'add_request_interceptor',
+        {
+            title: 'Add a request interceptor',
+            description:
+                'Register a request interceptor that runs before the request is forwarded upstream. It can modify the method, URL, headers, and body; return a synthetic response (short-circuit); or fail the request. The interceptor is active immediately and persists until removed or the agent restarts. Needs "Allow MCP rule changes" in the Tapline settings.',
+            inputSchema: { sessionId, interceptor: requestInterceptorInput }
+        },
+        guard(async ({ interceptor }) => {
+            allowInterceptorChanges()
+            const result = await agent.call('addRequestInterceptor', { interceptor })
+            return result
+        })
+    )
+
+    server.registerTool(
+        'add_response_interceptor',
+        {
+            title: 'Add a response interceptor',
+            description:
+                'Register a response interceptor that runs after the upstream response is received but before it is returned to the client. Response interceptors run in reverse registration order (onion model). It can modify the status, headers, and body; replace the entire response; or fail the response. The interceptor is active immediately and persists until removed or the agent restarts. Needs "Allow MCP rule changes" in the Tapline settings.',
+            inputSchema: { sessionId, interceptor: responseInterceptorInput }
+        },
+        guard(async ({ interceptor }) => {
+            allowInterceptorChanges()
+            const result = await agent.call('addResponseInterceptor', { interceptor })
+            return result
+        })
+    )
+
+    server.registerTool(
+        'remove_request_interceptor',
+        {
+            title: 'Remove a request interceptor',
+            description: 'Remove a request interceptor by its id.',
+            inputSchema: { sessionId, id: z.string() },
+            annotations: { destructiveHint: true }
+        },
+        guard(async ({ id }) => {
+            allowInterceptorChanges()
+            const result = await agent.call('removeRequestInterceptor', { id })
+            return result ? 'Removed' : 'Not found'
+        })
+    )
+
+    server.registerTool(
+        'remove_response_interceptor',
+        {
+            title: 'Remove a response interceptor',
+            description: 'Remove a response interceptor by its id.',
+            inputSchema: { sessionId, id: z.string() },
+            annotations: { destructiveHint: true }
+        },
+        guard(async ({ id }) => {
+            allowInterceptorChanges()
+            const result = await agent.call('removeResponseInterceptor', { id })
+            return result ? 'Removed' : 'Not found'
+        })
+    )
+
+    server.registerTool(
+        'set_interceptors_active',
+        {
+            title: 'Enable or disable all interceptors',
+            description:
+                'Toggle the entire interceptor chain on or off without removing individual interceptors.',
+            inputSchema: { sessionId, active: z.boolean() }
+        },
+        guard(async ({ active }) => {
+            allowInterceptorChanges()
+            const result = await agent.call('setInterceptorsActive', { active })
+            return { active: result }
         })
     )
 

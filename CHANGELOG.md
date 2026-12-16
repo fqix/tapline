@@ -5,6 +5,23 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Interceptors** — programmable request/response interceptors running after the rules
+  and breakpoints: modify method, URL, headers and body, short-circuit with a synthetic
+  response, replace a whole response, or fail the exchange with a readable 502 (or a
+  dropped connection). Request interceptors run in registration order, response
+  interceptors in reverse (onion model); scopes reuse rule URL/method/match syntax, and
+  hosts in `tapline.ssl.noHosts` bypass them. Register interceptors over MCP
+  (`list_interceptors`, `add_request_interceptor`, `add_response_interceptor`,
+  `remove_request_interceptor`, `remove_response_interceptor`,
+  `set_interceptors_active`, gated by Allow MCP rule changes) or in process via
+  `engine.addRequestInterceptor` / `addResponseInterceptor`.
+- **Intercept mode** — the pause/play button in the toolbar and Tapline view title bar
+  holds every request and non-streaming response at a breakpoint until continued or
+  aborted, so the browser's navigation stops at the request and again at the response for
+  editing.
+
 ## [0.16.0]
 
 ### Changed

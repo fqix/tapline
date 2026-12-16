@@ -5,6 +5,10 @@ import { chmodSync, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { SharedCore } from './sharedCore'
 import { Engine } from '../core/engine'
+import {
+    requestInterceptorFromDescriptor,
+    responseInterceptorFromDescriptor
+} from '../core/interceptors'
 import { McpEndpoint } from './mcp/endpoint'
 import { applyRuleChange, type AgentState, type Event, type RequestContext } from '../shared/model'
 import { pipePath } from './paths'
@@ -99,6 +103,7 @@ let exitTimer: NodeJS.Timeout | undefined
 
 function state(sessionId: string): AgentState {
     const engine = sessions.get(sessionId)!.engine
+    const chain = engine.interceptors
     return {
         running: engine.running,
         recording: engine.recording,
@@ -112,7 +117,11 @@ function state(sessionId: string): AgentState {
         coreVersion: engine.coreVersion,
         agentVersion: process.env.TAPLINE_VERSION,
         mcpPort: mcp.port,
-        build
+        build,
+        interceptorsActive: chain.active,
+        intercepting: engine.intercepting,
+        requestInterceptors: chain.listRequestDescriptors(),
+        responseInterceptors: chain.listResponseDescriptors()
     }
 }
 function send(socket: net.Socket, message: Message) {
@@ -122,6 +131,21 @@ function broadcast(event: Event, sessionId: string) {
     const line = JSON.stringify({ event } satisfies Message) + '\n'
     for (const [socket, id] of clients)
         if (id === sessionId && !socket.destroyed) socket.write(line)
+}
+
+function broadcastInterceptors(sessionId: string) {
+    const engine = sessions.get(sessionId)!.engine
+    const chain = engine.interceptors
+    broadcast(
+        {
+            type: 'interceptors',
+            requestInterceptors: chain.listRequestDescriptors(),
+            responseInterceptors: chain.listResponseDescriptors(),
+            active: chain.active,
+            intercepting: engine.intercepting
+        },
+        sessionId
+    )
 }
 function ensureSession(id: string, name = '') {
     const existing = sessions.get(id)
@@ -283,6 +307,43 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
             return state(sessionId)
         case 'logs':
             return engine.logs
+        case 'listInterceptors': {
+            const chain = engine.interceptors
+            return {
+                active: chain.active,
+                intercepting: engine.intercepting,
+                requests: chain.listRequestDescriptors(),
+                responses: chain.listResponseDescriptors()
+            }
+        }
+        case 'addRequestInterceptor': {
+            engine.addRequestInterceptor(requestInterceptorFromDescriptor(request.interceptor))
+            broadcastInterceptors(sessionId)
+            return { id: request.interceptor.id }
+        }
+        case 'addResponseInterceptor': {
+            engine.addResponseInterceptor(responseInterceptorFromDescriptor(request.interceptor))
+            broadcastInterceptors(sessionId)
+            return { id: request.interceptor.id }
+        }
+        case 'removeRequestInterceptor': {
+            const result = engine.removeRequestInterceptor(request.id)
+            broadcastInterceptors(sessionId)
+            return result
+        }
+        case 'removeResponseInterceptor': {
+            const result = engine.removeResponseInterceptor(request.id)
+            broadcastInterceptors(sessionId)
+            return result
+        }
+        case 'setInterceptorsActive':
+            engine.interceptorsActive = request.active
+            broadcastInterceptors(sessionId)
+            return engine.interceptorsActive
+        case 'setIntercepting':
+            engine.intercepting = request.active
+            broadcastInterceptors(sessionId)
+            return engine.intercepting
         case 'promote':
             if (path !== canonicalPath && !promotedServer) {
                 const promoted = net.createServer(acceptClient)

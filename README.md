@@ -49,6 +49,9 @@ the original, decode grpcbin fields with the workspace `.proto`._
 - **Rules** — breakpoints, rewrite, map local, map remote, block, throttle and fault
   injection, matched by URL, method, headers, query and body
   ([below](#rules)).
+- **Interceptors** — programmable request/response interceptors that run after the rules:
+  modify or short-circuit requests, rewrite or replace responses, or fail the exchange
+  ([below](#interceptors)).
 - **Fuzzing** — the first tab in Fuzz: pick local wordlist files, insert `$FUZZ$`
   anywhere in the request, then send one request per payload; results appear in the traffic
   table.
@@ -238,6 +241,45 @@ Rewritten and edited bodies are sent uncompressed with `Content-Encoding` remove
 `text/event-stream` responses are never buffered, so only their status and headers can
 change. Requests a rule touched show a pencil in the table and the rule names in the
 overview.
+
+## Interceptors
+
+Interceptors are a separate, programmable layer that runs **after** the rules and
+breakpoints, immediately before a request is forwarded upstream and again before a
+response reaches the client, so a rule that already answered locally or aborted always
+wins and a breakpoint edit is what the interceptor sees. Hosts excluded with
+`tapline.ssl.noHosts` bypass interceptors entirely and stay passthrough.
+
+Request interceptors run in registration order; response interceptors run in reverse
+registration order (the onion model), so the first request interceptor sees the final
+response last. Each interceptor may declare a `scope` reusing the rules' syntax —
+wildcard `url`, comma-separated `method`, and `match` conditions on headers, query and
+body — or none for a global interceptor. Callbacks may be asynchronous.
+
+A request interceptor can read and modify the method, URL, headers and body, answer
+directly with a synthetic `respond` response without contacting upstream, or fail the
+request. A response interceptor can modify the status, headers and body, replace the
+whole response with `response`, or fail it. Failing — throwing, or returning `error` —
+never crashes the proxy: the client gets a readable 502 naming the interceptor (or no
+answer at all with `disconnect: true`, except over HTTP/3 which keeps the 502), the
+failure is logged, and the transaction records `interceptedBy` (the last interceptor to
+act) and `interceptorError`. A synthetic response is a normal local answer, distinct
+from that error path.
+
+The pause/play button in the toolbar and Tapline view title bar toggles intercept mode: while
+active, every request and every non-streaming response is held at a breakpoint until it
+is continued or aborted. Pausing the chain itself (`set_interceptors_active`) only stops
+registered interceptors from running. Registration is per capture session:
+
+- **MCP** — `list_interceptors`, `add_request_interceptor`, `add_response_interceptor`,
+  `remove_request_interceptor`, `remove_response_interceptor` and
+  `set_interceptors_active`, gated by **Allow MCP rule changes** like rule changes.
+  Over the wire an interceptor is a declarative descriptor (`method`, `url`, `headers`,
+  `body`, `status`, `respond`/`response`, `error`, `disconnect`, plus `scope`), since
+  functions cannot cross processes; the agent turns it into a callback.
+- **In process** — `engine.addRequestInterceptor({ id, scope, onRequest })` /
+  `addResponseInterceptor({ id, scope, onResponse })` (the return value removes it), and
+  `removeRequestInterceptor(id)` / `removeResponseInterceptor(id)` to unregister by id.
 
 ## Root certificate
 

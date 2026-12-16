@@ -175,6 +175,35 @@ _Tapline: 设置_（或流量面板的齿轮）打开带搜索的设置标签页
 改写或编辑过的正文以未压缩形式发送并移除 `Content-Encoding`；`text/event-stream` 响应
 不会被缓冲，只能改状态码和头。被规则处理过的请求在列表中显示铅笔图标，概览里列出规则名。
 
+## 拦截器
+
+拦截器是独立的可编程层，运行在规则和断点**之后**：请求转发到上游之前、响应到达客户端之前各运行一次，
+因此规则已本地响应或中断时规则优先，断点编辑后的内容即拦截器看到的内容。
+用 `tapline.ssl.noHosts` 排除的主机完全绕过拦截器，保持直通。
+
+请求拦截器按注册顺序运行；响应拦截器按注册逆序运行（洋葱模型），即第一个请求拦截器最后看到最终响应。
+每个拦截器可声明 `scope`，复用规则的语法——通配符 `url`、逗号分隔的 `method`，
+以及对头、查询参数和正文的 `match` 条件——或不填而作用于全部流量。回调可为异步。
+
+请求拦截器可读取并修改方法、URL、头和正文，用合成的 `respond` 响应直接回答而不访问上游，
+或使请求失败。响应拦截器可修改状态码、头和正文，用 `response` 替换整个响应，或使其失败。
+失败（抛错或返回 `error`）不会使代理崩溃：客户端收到指明拦截器的可读 502（带 `disconnect: true` 时不响应直接断开连接，
+HTTP/3 除外，其保留 502），失败写入日志，交易记录 `interceptedBy`（最后一个生效的拦截器）和 `interceptorError`。
+合成响应是正常的本地回答，与该错误路径不同。
+
+工具栏和 Tapline 视图标题栏中的暂停/播放按钮切换拦截模式：启用后，每个请求和每个非流式响应都会停在断点处，直到继续或中止。
+暂停拦截器链本身（`set_interceptors_active`）只会停止已注册拦截器的运行。
+拦截器按抓包会话注册：
+
+- **MCP**——`list_interceptors`、`add_request_interceptor`、`add_response_interceptor`、
+  `remove_request_interceptor`、`remove_response_interceptor` 和 `set_interceptors_active`，
+  与规则变更一样需要开启 **允许 MCP 修改规则**。
+  通过线缆传输的拦截器是声明式描述符（`method`、`url`、`headers`、`body`、`status`、`respond`/`response`、`error`、`disconnect` 及 `scope`），
+  因为函数无法跨进程传输，由代理将其转成回调。
+- **进程内**——`engine.addRequestInterceptor({ id, scope, onRequest })` /
+  `addResponseInterceptor({ id, scope, onResponse })`（返回值即移除函数），
+  以及按 id 注销的 `removeRequestInterceptor(id)` / `removeResponseInterceptor(id)`。
+
 ## 根证书
 
 CA 位于扩展的全局存储目录（_Tapline: 复制根证书路径_）。只有系统信任了 CA 才会开始

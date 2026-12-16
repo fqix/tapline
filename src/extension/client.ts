@@ -17,6 +17,8 @@ import {
     type BreakpointEdit,
     type ComposeRequest,
     type Event,
+    type RequestInterceptor,
+    type ResponseInterceptor,
     type Rule,
     type Session,
     type SessionEntry,
@@ -65,7 +67,11 @@ export class AgentClient implements vscode.Disposable {
         certificatePath: '',
         truststorePath: '',
         clients: 0,
-        pid: 0
+        pid: 0,
+        interceptorsActive: false,
+        intercepting: false,
+        requestInterceptors: [],
+        responseInterceptors: []
     }
     /** Every window is its own capture session on the shared agent. */
     private readonly session = vscode.env.sessionId || randomUUID()
@@ -563,6 +569,14 @@ export class AgentClient implements vscode.Disposable {
         else if (event.type === 'removed') {
             for (const id of event.ids) this.transactions.delete(id)
         } else if (event.type === 'state') this.state = event.state
+        else if (event.type === 'interceptors')
+            this.state = {
+                ...this.state,
+                interceptorsActive: event.active,
+                intercepting: event.intercepting,
+                requestInterceptors: event.requestInterceptors,
+                responseInterceptors: event.responseInterceptors
+            }
         else if (event.type === 'log') {
             const log = event.log
             if (log.level === 'error') this.output.error(log.message)
@@ -691,6 +705,29 @@ export class AgentClient implements vscode.Disposable {
     }
     abort(id: string) {
         return this.apply(this.call('abort', { transaction: id }))
+    }
+    /** Interceptor management. */
+    async listInterceptors() {
+        return this.call('listInterceptors', {})
+    }
+    addRequestInterceptor(interceptor: RequestInterceptor) {
+        return this.call('addRequestInterceptor', { interceptor })
+    }
+    addResponseInterceptor(interceptor: ResponseInterceptor) {
+        return this.call('addResponseInterceptor', { interceptor })
+    }
+    removeRequestInterceptor(id: string) {
+        return this.call('removeRequestInterceptor', { id })
+    }
+    removeResponseInterceptor(id: string) {
+        return this.call('removeResponseInterceptor', { id })
+    }
+    setInterceptorsActive(active: boolean) {
+        return this.call('setInterceptorsActive', { active })
+    }
+    /** Hold every request and response at a breakpoint while active. */
+    setIntercepting(active: boolean) {
+        return this.call('setIntercepting', { active })
     }
 
     dispose() {

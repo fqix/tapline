@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
-import type { Rule, Session, Transaction } from '../../shared/model'
+import type {
+    RequestInterceptor,
+    ResponseInterceptor,
+    Rule,
+    Session,
+    Transaction
+} from '../../shared/model'
 import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
 import { saveState, state, vscode } from '../lib/vscode'
 import { composeDraft } from '../types/messages'
@@ -87,6 +93,16 @@ export function useTraffic() {
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
     /** OOB endpoint and callbacks, driven from Settings. */
     const [oob, setOob] = useState<OobState>({ running: false, interactions: [] })
+    /** Interceptor chain state. */
+    const [interceptorsActive, setInterceptorsActiveState] = useState(false)
+    /** Whether every request and response is held at a breakpoint. */
+    const [intercepting, setInterceptingState] = useState(false)
+    const [requestInterceptors, setRequestInterceptorsState] = useState<
+        (RequestInterceptor & { enabled: boolean })[]
+    >([])
+    const [responseInterceptors, setResponseInterceptorsState] = useState<
+        (ResponseInterceptor & { enabled: boolean })[]
+    >([])
     const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
     const setFilters = useCallback((next: Filters | ((f: Filters) => Filters)) => {
@@ -281,6 +297,12 @@ export function useTraffic() {
                 case 'oobState':
                     setOob(message.oob)
                     return
+                case 'interceptors':
+                    setInterceptorsActiveState(message.active)
+                    setInterceptingState(message.intercepting)
+                    setRequestInterceptorsState(message.requestInterceptors)
+                    setResponseInterceptorsState(message.responseInterceptors)
+                    return
             }
         }
         window.addEventListener('message', listener)
@@ -330,6 +352,37 @@ export function useTraffic() {
         if (selected && rows.size && !rows.has(selected) && !pendingFocus.current) select(undefined)
     }, [rows, selected, select])
 
+    const listInterceptors = useCallback(() => {
+        vscode.postMessage({ type: 'listInterceptors' })
+    }, [])
+
+    const addRequestInterceptor = useCallback((interceptor: RequestInterceptor) => {
+        vscode.postMessage({ type: 'addRequestInterceptor', interceptor })
+    }, [])
+
+    const addResponseInterceptor = useCallback((interceptor: ResponseInterceptor) => {
+        vscode.postMessage({ type: 'addResponseInterceptor', interceptor })
+    }, [])
+
+    const removeRequestInterceptor = useCallback((id: string) => {
+        vscode.postMessage({ type: 'removeRequestInterceptor', id })
+    }, [])
+
+    const removeResponseInterceptor = useCallback((id: string) => {
+        vscode.postMessage({ type: 'removeResponseInterceptor', id })
+    }, [])
+
+    const setInterceptorsActive = useCallback((active: boolean) => {
+        // flip immediately; the agent's broadcast confirms the same value
+        setInterceptorsActiveState(active)
+        vscode.postMessage({ type: 'setInterceptorsActive', active })
+    }, [])
+
+    const setIntercepting = useCallback((active: boolean) => {
+        setInterceptingState(active)
+        vscode.postMessage({ type: 'setIntercepting', active })
+    }, [])
+
     return {
         rows,
         detail: detail && detail.id === selected ? detail : undefined,
@@ -364,6 +417,17 @@ export function useTraffic() {
         setCurlImport,
         oob,
         oobStart,
-        oobStop
+        oobStop,
+        interceptorsActive,
+        intercepting,
+        requestInterceptors,
+        responseInterceptors,
+        listInterceptors,
+        addRequestInterceptor,
+        addResponseInterceptor,
+        removeRequestInterceptor,
+        removeResponseInterceptor,
+        setInterceptorsActive,
+        setIntercepting
     }
 }

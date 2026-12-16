@@ -5,8 +5,11 @@ import type {
     ComposeRequest,
     Event,
     HighlightColor,
+    InterceptorScope,
     LogEntry,
     RequestContext,
+    RequestInterceptor,
+    ResponseInterceptor,
     Rule,
     RuleChange,
     Settings,
@@ -42,6 +45,15 @@ export type Request =
     /** A window stored (or failed to store) the change of a `rules` event. */
     | { method: 'rulesSaved'; ack: string; error?: string }
     | { method: 'logs' }
+    /** Interceptor management. */
+    | { method: 'listInterceptors' }
+    | { method: 'addRequestInterceptor'; interceptor: RequestInterceptor }
+    | { method: 'addResponseInterceptor'; interceptor: ResponseInterceptor }
+    | { method: 'removeRequestInterceptor'; id: string }
+    | { method: 'removeResponseInterceptor'; id: string }
+    | { method: 'setInterceptorsActive'; active: boolean }
+    /** Hold every request and response at a breakpoint while active. */
+    | { method: 'setIntercepting'; active: boolean }
     /** Stop capture and exit so a newer build can take over; clients respawn it. */
     | { method: 'shutdown' }
     /** Promote a healthy staged agent to the shared endpoint after upgrade. */
@@ -68,10 +80,24 @@ export interface Responses {
     logs: LogEntry[]
     shutdown: AgentState
     promote: AgentState
+    listInterceptors: {
+        active: boolean
+        intercepting: boolean
+        requests: (RequestInterceptor & { enabled: boolean })[]
+        responses: (ResponseInterceptor & { enabled: boolean })[]
+    }
+    addRequestInterceptor: { id: string }
+    addResponseInterceptor: { id: string }
+    removeRequestInterceptor: boolean
+    removeResponseInterceptor: boolean
+    setInterceptorsActive: boolean
+    setIntercepting: boolean
 }
 
 export type Message =
     { id: number; result: unknown } | { id: number; error: string } | { event: Event }
 
 /** Bumped whenever the wire format changes so stale agents are never reused. */
-export const PROTOCOL = 'tapline-agent-9'
+// Bumped: interceptor descriptors/listInterceptors and global intercept mode changed the
+// wire format, and a same-version rebuild would otherwise keep reusing a stale agent.
+export const PROTOCOL = 'tapline-agent-12'

@@ -5,6 +5,8 @@
     "command.start": "开始抓包",
     "command.stop": "停止抓包",
     "command.toggleRecording": "暂停/继续录制",
+    "command.startIntercepting": "开始拦截",
+    "command.stopIntercepting": "停止拦截",
     "command.clear": "清空流量",
     "command.open": "打开请求详情",
     "command.openRequestBody": "打开请求体",

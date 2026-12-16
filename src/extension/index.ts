@@ -292,6 +292,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     const sync = () => {
         void vscode.commands.executeCommand('setContext', 'tapline.running', client!.running)
         void vscode.commands.executeCommand('setContext', 'tapline.starting', !!starting)
+        void vscode.commands.executeCommand(
+            'setContext',
+            'tapline.intercepting',
+            !!client!.state.intercepting
+        )
         if (starting) {
             status.text = '$(loading~spin) Tapline'
             status.tooltip = vscode.l10n.t('Starting Tapline capture…')
@@ -412,6 +417,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
     })
     command('tapline.toggleRecording', () => client!.setRecording(!client!.recording))
+    command('tapline.startIntercepting', () => client!.setIntercepting(true))
+    command('tapline.stopIntercepting', () => client!.setIntercepting(false))
     command('tapline.clear', clearAllTraffic)
     command('tapline.status', async () => {
         const running = client!.running

@@ -141,6 +141,8 @@ describe('MCP server', () => {
         const names = (await client.listTools()).tools.map((t) => t.name).sort()
         expect(names).toEqual([
             'abort_request',
+            'add_request_interceptor',
+            'add_response_interceptor',
             'clear',
             'create_rule',
             'delete',
@@ -149,12 +151,16 @@ describe('MCP server', () => {
             'get_body',
             'get_context',
             'get_request',
+            'list_interceptors',
             'list_requests',
             'list_rules',
+            'remove_request_interceptor',
+            'remove_response_interceptor',
             'replay',
             'resume_request',
             'search',
             'send',
+            'set_interceptors_active',
             'set_recording',
             'start_capture',
             'status',
@@ -388,6 +394,30 @@ describe('MCP server', () => {
         }
         expect(calls).toEqual([])
         expect(agent.rules()).toEqual([existing])
+    })
+
+    it('registers interceptors over MCP only when rule changes are allowed', async () => {
+        const { agent, calls } = fakeAgent(items)
+        const { tool } = await connect(agent)
+        await tool('add_request_interceptor', {
+            interceptor: {
+                id: 'mock',
+                scope: { url: '*/mock' },
+                respond: { status: 200, body: 'synthetic' }
+            }
+        })
+        expect(calls.at(-1)).toMatchObject({
+            method: 'addRequestInterceptor',
+            interceptor: { id: 'mock', respond: { status: 200, body: 'synthetic' } }
+        })
+        await tool('set_interceptors_active', { active: false })
+        expect(calls.at(-1)).toMatchObject({ method: 'setInterceptorsActive', active: false })
+        const refused = await connect(fakeAgent(items, undefined, [], false).agent)
+        const result = await refused.tool('add_response_interceptor', {
+            interceptor: { id: 'x', error: 'no' }
+        })
+        expect(result.isError).toBe(true)
+        expect(result.data).toContain('Allow MCP rule changes')
     })
 
     it('returns a sent or replayed request that a breakpoint holds', async () => {

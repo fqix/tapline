@@ -7,6 +7,9 @@ import type {
     ComposeRequest,
     FuzzTarget,
     HighlightColor,
+    InterceptorScope,
+    RequestInterceptor,
+    ResponseInterceptor,
     Rule,
     RulePhase,
     Session,
@@ -189,6 +192,14 @@ export type HostMessage =
     | { type: 'matrixResult'; results: MatrixCell[] }
     /** OOB endpoint state and every interaction received so far. */
     | { type: 'oobState'; oob: OobState }
+    /** Current interceptor state (active flag, global intercept mode, registered interceptors). */
+    | {
+          type: 'interceptors'
+          active: boolean
+          intercepting: boolean
+          requestInterceptors: (RequestInterceptor & { enabled: boolean })[]
+          responseInterceptors: (ResponseInterceptor & { enabled: boolean })[]
+      }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
@@ -239,6 +250,15 @@ export type PanelMessage =
     | { type: 'setColor'; ids: string[]; color: HighlightColor }
     /** Clear highlight color on multiple transactions. */
     | { type: 'clearColor'; ids: string[] }
+    /** Interceptor management. */
+    | { type: 'listInterceptors' }
+    | { type: 'addRequestInterceptor'; interceptor: RequestInterceptor }
+    | { type: 'addResponseInterceptor'; interceptor: ResponseInterceptor }
+    | { type: 'removeRequestInterceptor'; id: string }
+    | { type: 'removeResponseInterceptor'; id: string }
+    | { type: 'setInterceptorsActive'; active: boolean }
+    /** Hold every request and response at a breakpoint while active. */
+    | { type: 'setIntercepting'; active: boolean }
 
 /** One payload sent by the fuzzer; the request itself is in the traffic table. */
 export interface FuzzResult {

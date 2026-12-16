@@ -5,6 +5,8 @@
     "command.start": "Start Capture",
     "command.stop": "Stop Capture",
     "command.toggleRecording": "Pause/Resume Recording",
+    "command.startIntercepting": "Start Intercepting",
+    "command.stopIntercepting": "Stop Intercepting",
     "command.clear": "Clear Traffic",
     "command.open": "Open Transaction",
     "command.openRequestBody": "Open Request Body",

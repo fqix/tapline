@@ -98,6 +98,18 @@
                 "icon": "$(record)"
             },
             {
+                "command": "tapline.startIntercepting",
+                "title": "%command.startIntercepting%",
+                "category": "Tapline",
+                "icon": "$(debug-continue)"
+            },
+            {
+                "command": "tapline.stopIntercepting",
+                "title": "%command.stopIntercepting%",
+                "category": "Tapline",
+                "icon": "$(debug-pause)"
+            },
+            {
                 "command": "tapline.clear",
                 "title": "%command.clear%",
                 "category": "Tapline",
@@ -480,14 +492,24 @@
                     "group": "0_capture@1"
                 },
                 {
+                    "command": "tapline.startIntercepting",
+                    "when": "view == tapline.traffic && !tapline.intercepting",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "tapline.stopIntercepting",
+                    "when": "view == tapline.traffic && tapline.intercepting",
+                    "group": "navigation@2"
+                },
+                {
                     "command": "tapline.clear",
                     "when": "view == tapline.traffic",
-                    "group": "navigation@2"
+                    "group": "navigation@3"
                 },
                 {
                     "command": "tapline.openSequence",
                     "when": "view == tapline.traffic",
-                    "group": "navigation@3"
+                    "group": "navigation@4"
                 },
                 {
                     "command": "tapline.openTerminal",
@@ -572,7 +594,7 @@
                 {
                     "command": "tapline.settings",
                     "when": "view == tapline.traffic",
-                    "group": "navigation@4"
+                    "group": "navigation@5"
                 }
             ],
             "view/item/context": [

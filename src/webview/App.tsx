@@ -62,7 +62,9 @@ export function App() {
         setCurlImport,
         oob,
         oobStart,
-        oobStop
+        oobStop,
+        intercepting,
+        setIntercepting
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -307,6 +309,8 @@ export function App() {
                 onClearSelection={() => onSelect(undefined)}
                 oob={oob}
                 authDraft={draft}
+                intercepting={intercepting}
+                onIntercepting={setIntercepting}
             />
             <SplitPane
                 layout={layout}
