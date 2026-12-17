@@ -27,6 +27,7 @@ type session struct {
 	resending      atomic.Bool
 	delivered      atomic.Bool
 	disconnectOnce sync.Once
+	failure        atomic.Bool
 }
 
 func (r *runtime) session(parent context.Context) (context.Context, *session) {
@@ -61,21 +62,31 @@ func (s *session) disconnected() {
 }
 
 func (s *session) finish(completed bool, err error) {
+	// Report the first real failure before the close notice so the controller
+	// sees the reason before the session ends. A disconnect can finalize the
+	// session with no reason before a request or response refusal reports its
+	// error; keep that failure instead of letting a nil abort clobber it.
+	s.reportFailure(err)
 	s.once.Do(func() {
 		s.cancel()
 		s.runtime.sessions.Delete(s.id)
 		s.runtime.peer.RemoveStreams(s.id + ":")
-		if err != nil && !errors.Is(err, context.Canceled) {
-			if sendErr := s.runtime.peer.Send(ipc.Message{Type: "failure", ID: s.id, Error: err.Error()}); sendErr != nil {
-				slog.Debug("send proxy failure", "error", sendErr)
-			}
-		}
 		if sendErr := s.runtime.peer.Send(map[string]any{
 			"type": "closed", "id": s.id, "aborted": !completed,
 		}); sendErr != nil {
 			slog.Debug("send proxy close", "error", sendErr)
 		}
 	})
+}
+
+// reportFailure sends the first non-cancellation failure reason exactly once.
+func (s *session) reportFailure(err error) {
+	if err == nil || errors.Is(err, context.Canceled) || s.failure.Swap(true) {
+		return
+	}
+	if sendErr := s.runtime.peer.Send(ipc.Message{Type: "failure", ID: s.id, Error: err.Error()}); sendErr != nil {
+		slog.Debug("send proxy failure", "error", sendErr)
+	}
 }
 
 func (s *session) askBody(ctx context.Context, msg map[string]any, body io.ReadCloser, trailers func() http.Header) (ipc.Message, error) {

@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -261,6 +262,122 @@ func TestEngineRefusedRequest(t *testing.T) {
 			select {
 			case reason := <-failures:
 				if reason != "refused by a rule" {
+					t.Fatalf("failure reported as %q", reason)
+				}
+			case <-ctx.Done():
+				t.Fatal("the refusal was never reported as a failure")
+			}
+		})
+	}
+}
+
+// A response refused with disconnect set drops the client connection instead of
+// answering 502; that is how a response interceptor aborts a response.
+func TestEngineRefusedResponse(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		disconnect bool
+	}{
+		{"answered", false},
+		{"disconnected", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				_, _ = io.WriteString(w, "upstream")
+			}))
+			defer origin.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			in, writer := io.Pipe()
+			reader, out := io.Pipe()
+			engine := NewEngine(ctx, in, out)
+			defer engine.Close()
+			defer writer.Close()
+			defer reader.Close()
+			controller := ipc.NewPeer(writer, cancel)
+			identity := testIdentity(t)
+			if err := controller.Send(ipc.Message{Type: "start", Root: &identity, IngressPort: 6060}); err != nil {
+				t.Fatal(err)
+			}
+			if ready, err := readControl(reader); err != nil || ready["type"] != "ready" {
+				t.Fatalf("ready=%v err=%v", ready, err)
+			}
+			failures := make(chan string, 1)
+			go func() {
+				for {
+					message, err := readControl(reader)
+					if err != nil {
+						return
+					}
+					id, _ := message["id"].(string)
+					switch message["type"] {
+					case "failure":
+						reason, _ := message["error"].(string)
+						failures <- reason
+					case "connect":
+						err = controller.Send(map[string]any{"type": "inspect", "id": id})
+					case "certificate":
+						err = controller.Send(map[string]any{"type": "certificate-result", "id": id})
+					case "request":
+						go func() {
+							body := controller.Reader(ctx, id+":request:in", make(http.Header))
+							data, err := io.ReadAll(body)
+							if err != nil {
+								return
+							}
+							options := ipc.RequestOptions{Method: "GET", Headers: map[string]any{"host": strings.TrimPrefix(origin.URL, "http://")}}
+							if controller.Send(ipc.Message{Type: "request-result", ID: id, URL: origin.URL, Options: options}) == nil {
+								_ = controller.Pipe(ctx, id+":request:out", io.NopCloser(strings.NewReader(string(data))), nil)
+							}
+						}()
+					case "response":
+						go func() {
+							body := controller.Reader(ctx, id+":response:in", make(http.Header))
+							if _, err := io.ReadAll(body); err != nil {
+								return
+							}
+							_ = controller.Send(ipc.Message{Type: "response-result", ID: id, Error: "refused by a response interceptor", Disconnect: test.disconnect})
+						}()
+					default:
+						encoded, _ := json.Marshal(message)
+						var msg ipc.Message
+						if json.Unmarshal(encoded, &msg) == nil {
+							_ = controller.Receive(msg)
+						}
+					}
+					if err != nil {
+						return
+					}
+				}
+			}()
+			destination := strings.TrimPrefix(origin.URL, "http://")
+			conn, err := engine.DialContext(ctx, netip.MustParseAddrPort("127.0.0.1:32125"), destination, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if err = conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = io.WriteString(conn, "GET http://"+destination+"/test HTTP/1.1\r\nHost: "+destination+"\r\nConnection: close\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			if test.disconnect {
+				answer, err := io.ReadAll(conn)
+				var timeout net.Error
+				if len(answer) != 0 || (errors.As(err, &timeout) && timeout.Timeout()) {
+					t.Fatalf("wanted a dropped connection, got %q err=%v", answer, err)
+				}
+			} else {
+				response, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: "GET"})
+				if err != nil || response.StatusCode != http.StatusBadGateway {
+					t.Fatalf("wanted a 502, got %v err=%v", response, err)
+				}
+				response.Body.Close()
+			}
+			select {
+			case reason := <-failures:
+				if reason != "refused by a response interceptor" {
 					t.Fatalf("failure reported as %q", reason)
 				}
 			case <-ctx.Done():

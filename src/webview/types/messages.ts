@@ -1,17 +1,25 @@
 import type { CaptureTarget } from '../../utils/environment'
 import { parameterInfo } from '../../shared/suspiciousParams'
-import { detectAuthModules } from '../../shared/security'
-import type { AuthModule } from '../../shared/security'
+import {
+    detectAuthModules,
+    detectSecurityModules,
+    type AuthModule,
+    type SecurityModule
+} from '../../shared/security'
 import type {
     BreakpointEdit,
     ComposeRequest,
     FuzzTarget,
     HighlightColor,
+    InterceptorScope,
+    RequestInterceptor,
+    ResponseInterceptor,
     Rule,
     RulePhase,
     Session,
     TrafficFinding,
-    Transaction
+    Transaction,
+    WafRecord
 } from '../../shared/model'
 
 /** Copy a captured request into an editable composer/fuzzer draft. */
@@ -71,6 +79,10 @@ export type Row = Pick<
     aiError?: string
     /** Detected authentication modules for the security-tests submenu. */
     authModules?: AuthModule[]
+    /** All detected security modules (auth + bypass403 + waf) for the security-tests submenu. */
+    securityModules?: SecurityModule[]
+    /** WAF detection record for this transaction. */
+    waf?: WafRecord
 }
 
 /** Row projection shared by the extension host and tests. */
@@ -110,7 +122,9 @@ export function toRow(t: Transaction): Row {
         events: t.events?.length,
         grpc: t.grpc !== undefined,
         grpcStatus: t.grpc?.status,
-        authModules: detectAuthModules(t)
+        authModules: detectAuthModules(t),
+        securityModules: detectSecurityModules(t),
+        waf: t.waf
     }
 }
 
@@ -189,6 +203,14 @@ export type HostMessage =
     | { type: 'matrixResult'; results: MatrixCell[] }
     /** OOB endpoint state and every interaction received so far. */
     | { type: 'oobState'; oob: OobState }
+    /** Current interceptor state (active flag, global intercept mode, registered interceptors). */
+    | {
+          type: 'interceptors'
+          active: boolean
+          intercepting: boolean
+          requestInterceptors: (RequestInterceptor & { enabled: boolean })[]
+          responseInterceptors: (ResponseInterceptor & { enabled: boolean })[]
+      }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
@@ -239,6 +261,15 @@ export type PanelMessage =
     | { type: 'setColor'; ids: string[]; color: HighlightColor }
     /** Clear highlight color on multiple transactions. */
     | { type: 'clearColor'; ids: string[] }
+    /** Interceptor management. */
+    | { type: 'listInterceptors' }
+    | { type: 'addRequestInterceptor'; interceptor: RequestInterceptor }
+    | { type: 'addResponseInterceptor'; interceptor: ResponseInterceptor }
+    | { type: 'removeRequestInterceptor'; id: string }
+    | { type: 'removeResponseInterceptor'; id: string }
+    | { type: 'setInterceptorsActive'; active: boolean }
+    /** Hold every request and response at a breakpoint while active. */
+    | { type: 'setIntercepting'; active: boolean }
 
 /** One payload sent by the fuzzer; the request itself is in the traffic table. */
 export interface FuzzResult {

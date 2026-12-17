@@ -243,9 +243,9 @@ export function Inspector({
                     host={x.host}
                 />
             )}
+            {!showMatrix && x.paused && <BreakpointBar x={x} />}
             {!showMatrix && mode === 'split' && (
                 <div className="inspector-body split-body">
-                    {x.paused && <BreakpointBar x={x} />}
                     <SplitPane
                         layout={width >= SIDE_BY_SIDE_MIN ? 'side' : 'stacked'}
                         stateKey="inspectorRatio"
@@ -279,7 +279,6 @@ export function Inspector({
             )}
             {!showMatrix && mode === 'tabs' && (
                 <div className="inspector-body">
-                    {x.paused && <BreakpointBar x={x} />}
                     {active === 'overview' && <Overview x={x} onFocus={onFocus} />}
                     {active === 'request' && <MessageView key={x.id} x={x} side="request" />}
                     {active === 'response' && <MessageView key={x.id} x={x} side="response" />}

@@ -747,6 +747,9 @@ pre.body.hex {
     opacity: 0.55;
 }
 .breakpoint {
+    flex: none;
+    max-height: 60%;
+    overflow: auto;
     margin: 8px 12px;
     padding: 8px 10px;
     border: 1px solid var(--warn);

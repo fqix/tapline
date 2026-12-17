@@ -98,6 +98,18 @@
                 "icon": "$(record)"
             },
             {
+                "command": "tapline.startIntercepting",
+                "title": "%command.startIntercepting%",
+                "category": "Tapline",
+                "icon": "$(debug-continue)"
+            },
+            {
+                "command": "tapline.stopIntercepting",
+                "title": "%command.stopIntercepting%",
+                "category": "Tapline",
+                "icon": "$(debug-pause)"
+            },
+            {
                 "command": "tapline.clear",
                 "title": "%command.clear%",
                 "category": "Tapline",
@@ -308,8 +320,14 @@
                 "icon": "$(organization)"
             },
             {
-                "command": "tapline.bypass403",
-                "title": "%command.bypass403%",
+                "command": "tapline.securityTestBypass403",
+                "title": "%command.securityTestBypass403%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
+                "command": "tapline.securityTestWaf",
+                "title": "%command.securityTestWaf%",
                 "category": "Tapline",
                 "icon": "$(shield)"
             },
@@ -480,14 +498,24 @@
                     "group": "0_capture@1"
                 },
                 {
+                    "command": "tapline.startIntercepting",
+                    "when": "view == tapline.traffic && !tapline.intercepting",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "tapline.stopIntercepting",
+                    "when": "view == tapline.traffic && tapline.intercepting",
+                    "group": "navigation@2"
+                },
+                {
                     "command": "tapline.clear",
                     "when": "view == tapline.traffic",
-                    "group": "navigation@2"
+                    "group": "navigation@3"
                 },
                 {
                     "command": "tapline.openSequence",
                     "when": "view == tapline.traffic",
-                    "group": "navigation@3"
+                    "group": "navigation@4"
                 },
                 {
                     "command": "tapline.openTerminal",
@@ -572,7 +600,7 @@
                 {
                     "command": "tapline.settings",
                     "when": "view == tapline.traffic",
-                    "group": "navigation@4"
+                    "group": "navigation@5"
                 }
             ],
             "view/item/context": [
@@ -862,8 +890,13 @@
                     "group": "2_act@5"
                 },
                 {
-                    "command": "tapline.bypass403",
+                    "command": "tapline.securityTestBypass403",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
+                    "group": "2_act@6"
+                },
+                {
+                    "command": "tapline.securityTestWaf",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineWaf",
                     "group": "2_act@6"
                 },
                 {
@@ -1015,6 +1048,14 @@
                 {
                     "command": "tapline.securityCommon",
                     "group": "1_auth@7"
+                },
+                {
+                    "command": "tapline.securityTestBypass403",
+                    "group": "1_auth@8"
+                },
+                {
+                    "command": "tapline.securityTestWaf",
+                    "group": "1_auth@9"
                 }
             ]
         }

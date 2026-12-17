@@ -259,6 +259,24 @@ describe('capture agent client lifecycle', () => {
         expect(requests).toEqual(['hello', 'snapshot'])
     })
 
+    it('mirrors interceptor state broadcast by the agent', async () => {
+        await client.connect()
+        const socket = [...sockets][0]
+        socket.write(
+            JSON.stringify({
+                event: {
+                    type: 'interceptors',
+                    active: true,
+                    intercepting: true,
+                    requestInterceptors: [],
+                    responseInterceptors: []
+                }
+            }) + '\n'
+        )
+        await vi.waitFor(() => expect(client.state.intercepting).toBe(true))
+        expect(client.state.interceptorsActive).toBe(true)
+    })
+
     it.each(['connection', 'reset', 'failed upgrade'])(
         'applies a snapshot before subsequent events in the same socket chunk during %s',
         async (phase) => {

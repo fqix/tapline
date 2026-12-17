@@ -470,6 +470,29 @@ describeCore('interception rules with the bundled core', () => {
         expect(() => engine.resume(id)).toThrow()
     })
 
+    it('holds every request and response while intercepting', async () => {
+        use()
+        engine.intercepting = true
+        try {
+            const url = `http://127.0.0.1:${origin.port}/intercept-all`
+            const held = pausedAt('request')
+            const reply = viaProxy(engine.settings.port, url, { method: 'POST' }, 'body')
+            const id = await held
+            expect(engine.transactions.get(id)!.requestBody).toBe('body')
+            const heldResponse = pausedAt('response')
+            engine.resume(id, {})
+            expect(await heldResponse).toBe(id)
+            engine.resume(id, { status: 201, body: '{"edited":true}' })
+            const result = await reply
+            expect(result.status).toBe(201)
+            expect(JSON.parse(result.body)).toEqual({ edited: true })
+            const t = await settled(engine, (t) => t.id === id)
+            expect(t.paused).toBeUndefined()
+        } finally {
+            engine.intercepting = false
+        }
+    })
+
     it('applies a rule only when headers, query and body match too', async () => {
         use(
             rule({

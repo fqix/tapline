@@ -3,7 +3,7 @@ import { preferences } from './preferences'
 import { oob } from './oob'
 import { applyOobToken } from './fuzzing'
 import { startFuzz } from './fuzzing'
-import { securityVariants, type AuthModule } from '../shared/security'
+import { securityVariants, type SecurityModule } from '../shared/security'
 import * as vscode from 'vscode'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -292,6 +292,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     const sync = () => {
         void vscode.commands.executeCommand('setContext', 'tapline.running', client!.running)
         void vscode.commands.executeCommand('setContext', 'tapline.starting', !!starting)
+        void vscode.commands.executeCommand(
+            'setContext',
+            'tapline.intercepting',
+            !!client!.state.intercepting
+        )
         if (starting) {
             status.text = '$(loading~spin) Tapline'
             status.tooltip = vscode.l10n.t('Starting Tapline capture…')
@@ -412,6 +417,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
     })
     command('tapline.toggleRecording', () => client!.setRecording(!client!.recording))
+    command('tapline.startIntercepting', () => client!.setIntercepting(true))
+    command('tapline.stopIntercepting', () => client!.setIntercepting(false))
     command('tapline.clear', clearAllTraffic)
     command('tapline.status', async () => {
         const running = client!.running
@@ -672,19 +679,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be fuzzed'))
         panel.showFuzzer(composeDraft(t))
     })
-    command('tapline.bypass403', (node?: TrafficNode) => {
-        const t = one(node)
-        if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
-            throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))
-        panel.showFuzzer(composeDraft(t))
-        panel.runBypass({
-            url: t.url,
-            method: t.method,
-            headers: t.requestHeaders,
-            body: t.requestBody,
-            replayOf: t.id
-        })
-    })
+    command('tapline.securityTestBypass403', (node?: TrafficNode) =>
+        runSecurityTest(node, 'security::bypass403')
+    )
+    command('tapline.securityTestWaf', (node?: TrafficNode) =>
+        runSecurityTest(node, 'security::waf')
+    )
     command('tapline.securityTestJwt', (node?: TrafficNode) => runSecurityTest(node, 'auth::jwt'))
     command('tapline.securityTestOauth2', (node?: TrafficNode) =>
         runSecurityTest(node, 'auth::oauth2_oidc')
@@ -767,7 +767,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
         .catch((error) => client!.output.error(String(error)))
 
-    const runSecurityTest = (node?: TrafficNode, module: AuthModule = 'auth::common') => {
+    const runSecurityTest = (node?: TrafficNode, module: SecurityModule = 'auth::common') => {
         const t = one(node)
         if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
             throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))

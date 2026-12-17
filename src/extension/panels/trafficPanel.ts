@@ -8,7 +8,7 @@ import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from 
 import type { AgentClient } from '../client'
 import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import { bypassVariants } from '../../shared/bypass'
-import { securityVariants, type AuthModule } from '../../shared/security'
+import { securityVariants, type SecurityModule } from '../../shared/security'
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
 import { isTargetRequest } from '../../shared/targets'
 import type {
@@ -157,6 +157,14 @@ export class TrafficPanel implements vscode.Disposable {
                         this.revealed.delete(`${id}:response`)
                     }
                     this.scheduleRows()
+                } else if (event.type === 'interceptors') {
+                    this.post({
+                        type: 'interceptors',
+                        active: event.active,
+                        intercepting: event.intercepting,
+                        requestInterceptors: event.requestInterceptors,
+                        responseInterceptors: event.responseInterceptors
+                    })
                 } else if (event.type === 'state') this.postAll()
             }),
             preferences.onDidChange((change) => {
@@ -210,7 +218,7 @@ export class TrafficPanel implements vscode.Disposable {
     }
 
     /** Run module-specific auth/security probes against a captured request. */
-    runSecurityTest(request: ComposeRequest, module: AuthModule) {
+    runSecurityTest(request: ComposeRequest, module: SecurityModule) {
         if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
         const run = startFuzz({
             lists: [],
@@ -228,6 +236,21 @@ export class TrafficPanel implements vscode.Disposable {
 
     private postRules() {
         this.post({ type: 'rules', rules: this.client.rules() })
+    }
+
+    private async postInterceptors() {
+        try {
+            const result = await this.client.call('listInterceptors', {})
+            this.post({
+                type: 'interceptors',
+                active: result.active,
+                intercepting: result.intercepting,
+                requestInterceptors: result.requests,
+                responseInterceptors: result.responses
+            })
+        } catch {
+            // Ignore errors if the agent doesn't support interceptors yet
+        }
     }
 
     private postOob() {
@@ -619,6 +642,7 @@ export class TrafficPanel implements vscode.Disposable {
                     this.postNoise()
                     this.postTargets()
                     this.postSessions()
+                    this.postInterceptors()
                     this.postFuzzFiles()
                     const queued = this.queued
                     this.queued = []
@@ -854,6 +878,51 @@ export class TrafficPanel implements vscode.Disposable {
                     return this.handleSetColor(message.ids, message.color)
                 case 'clearColor':
                     return this.handleClearColor(message.ids)
+                case 'listInterceptors': {
+                    const result = await this.client.call('listInterceptors', {})
+                    this.post({
+                        type: 'interceptors',
+                        active: result.active,
+                        intercepting: result.intercepting,
+                        requestInterceptors: result.requests,
+                        responseInterceptors: result.responses
+                    })
+                    return
+                }
+                case 'addRequestInterceptor': {
+                    const result = await this.client.call('addRequestInterceptor', {
+                        interceptor: message.interceptor
+                    })
+                    this.postInterceptors()
+                    return
+                }
+                case 'addResponseInterceptor': {
+                    const result = await this.client.call('addResponseInterceptor', {
+                        interceptor: message.interceptor
+                    })
+                    this.postInterceptors()
+                    return
+                }
+                case 'removeRequestInterceptor': {
+                    await this.client.call('removeRequestInterceptor', { id: message.id })
+                    this.postInterceptors()
+                    return
+                }
+                case 'removeResponseInterceptor': {
+                    await this.client.call('removeResponseInterceptor', { id: message.id })
+                    this.postInterceptors()
+                    return
+                }
+                case 'setInterceptorsActive': {
+                    await this.client.call('setInterceptorsActive', { active: message.active })
+                    this.postInterceptors()
+                    return
+                }
+                case 'setIntercepting': {
+                    await this.client.setIntercepting(message.active)
+                    this.postInterceptors()
+                    return
+                }
                 case 'oobStart':
                     return oob.start()
                 case 'oobStop':
@@ -1165,6 +1234,8 @@ function panelStrings(): Record<string, string> {
         ),
         fuzzNoTargets: vscode.l10n.t('No fuzzable request values found'),
         fuzzStart: vscode.l10n.t('Start fuzzing'),
+        interceptActive: vscode.l10n.t('Intercepting requests and responses; click to stop'),
+        interceptInactive: vscode.l10n.t('Intercept requests and responses; click to start'),
         fuzzStop: vscode.l10n.t('Stop'),
         fuzzProgress: vscode.l10n.t('{0} / {1} requests sent'),
         fuzzResults: vscode.l10n.t('Results'),

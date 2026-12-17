@@ -148,6 +148,10 @@ export interface Transaction {
     paused?: RulePhase
     /** Names of the rules that acted on this transaction, in the order they applied. */
     rules?: string[]
+    /** Interceptor that last modified, short-circuited or failed this exchange. */
+    interceptedBy?: string
+    /** Interceptor failure; unlike `local`, the client received a readable error. */
+    interceptorError?: string
     /** The response was produced by Tapline (map local, block) instead of the server. */
     local?: boolean
     /** Where the request was actually sent when a rule changed its URL. */
@@ -158,6 +162,21 @@ export interface Transaction {
     serverAddress?: string
     /** Session this transaction belongs to, for session-scoped header replacement. */
     session?: string
+    /** WAF detection record, populated by the security detector. */
+    waf?: WafRecord
+}
+
+/** WAF vendor fingerprinted passively (or confirmed actively via OOB callback). */
+export type WafVendor = 'cloudflare' | 'aws' | 'akamai' | 'azure' | 'sucuri' | 'f5' | 'imperva'
+
+/** WAF detection record attached to a transaction. */
+export interface WafRecord {
+    vendor: WafVendor
+    confidence: 'high' | 'medium' | 'low'
+    evidence: string[]
+    probe: 'passive' | 'active'
+    /** OOB interaction id this probe is tied to, when a callback confirms the bypass. */
+    oobInteractionId?: string
 }
 
 /**
@@ -502,6 +521,58 @@ export interface RuleMatch {
     query?: Record<string, string>
     /** Text the decoded request body contains. */
     body?: string
+}
+
+/** Scope an interceptor applies to; reuses the rules' URL/method/match syntax. Empty means global. */
+export interface InterceptorScope {
+    url?: string
+    method?: string
+    match?: RuleMatch
+}
+
+export interface SyntheticResponse {
+    status: number
+    statusMessage?: string
+    headers?: Headers
+    body?: string
+}
+
+/**
+ * Serializable request interceptor registered over the agent wire or MCP. Functions
+ * cannot cross processes, so this declares the edit to apply when the scope matches:
+ * change method/url/headers/body, answer directly with `respond`, or fail with
+ * `error` (502, or a dropped connection with `disconnect`). In-process callers may
+ * instead register a callback with `Engine.addRequestInterceptor`.
+ */
+export interface RequestInterceptor {
+    id: string
+    name?: string
+    enabled?: boolean
+    scope?: InterceptorScope
+    method?: string
+    url?: string
+    /** Header values to set; `null` removes the header. Names are case-insensitive. */
+    headers?: Record<string, string | null>
+    body?: string
+    respond?: SyntheticResponse
+    error?: string
+    disconnect?: boolean
+}
+
+/** Serializable response interceptor; see {@link RequestInterceptor}. */
+export interface ResponseInterceptor {
+    id: string
+    name?: string
+    enabled?: boolean
+    scope?: InterceptorScope
+    status?: number
+    statusMessage?: string
+    headers?: Record<string, string | null>
+    body?: string
+    /** Replace the whole upstream response. Outer interceptors still see it. */
+    response?: SyntheticResponse
+    error?: string
+    disconnect?: boolean
 }
 
 interface RuleBase {
@@ -891,6 +962,14 @@ export interface AgentState {
     mcpPort?: number
     /** Modification time of the agent script, so clients notice a stale agent. */
     build?: number
+    /** Whether the interceptor chain is active; absent on a stale agent. */
+    interceptorsActive?: boolean
+    /** Whether every request and response is held at a breakpoint. */
+    intercepting?: boolean
+    /** Registered request interceptors. */
+    requestInterceptors?: (RequestInterceptor & { enabled: boolean })[]
+    /** Registered response interceptors. */
+    responseInterceptors?: (ResponseInterceptor & { enabled: boolean })[]
 }
 
 export type Event =
@@ -899,6 +978,16 @@ export type Event =
     | { type: 'reset' }
     | { type: 'log'; log: LogEntry }
     | { type: 'state'; state: AgentState }
+    /**
+     * Interceptors were changed through the agent. Windows receive the new list.
+     */
+    | {
+          type: 'interceptors'
+          requestInterceptors: (RequestInterceptor & { enabled: boolean })[]
+          responseInterceptors: (ResponseInterceptor & { enabled: boolean })[]
+          active: boolean
+          intercepting: boolean
+      }
     /**
      * Rules were changed through the agent. A window stores the change in its settings and
      * answers with `rulesSaved` and the same `ack`. After `deadline` (epoch ms) the agent

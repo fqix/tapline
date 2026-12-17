@@ -392,6 +392,8 @@
     "Insertion points": "插入点",
     "No fuzzable values found in this request": "此请求中没有可模糊测试的值",
     "Start fuzzing": "开始模糊测试",
+    "Intercepting requests and responses; click to stop": "正在拦截请求和响应；点击停止",
+    "Intercept requests and responses; click to start": "拦截请求和响应；点击启动",
     "Stop": "停止",
     "{0} / {1} requests sent": "已发送 {0} / {1} 个请求",
     "Results": "结果",

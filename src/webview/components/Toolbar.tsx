@@ -68,7 +68,9 @@ export function Toolbar({
     selection,
     onClearSelection,
     oob,
-    authDraft
+    authDraft,
+    intercepting,
+    onIntercepting
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -86,6 +88,9 @@ export function Toolbar({
     onClearSelection(): void
     oob?: OobState
     authDraft?: ComposeDraft | null
+    /** Whether every request and response is held at a breakpoint. */
+    intercepting: boolean
+    onIntercepting(active: boolean): void
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
@@ -304,6 +309,12 @@ export function Toolbar({
                 </button>
             )}
             <span className="spacer" />
+            <IconButton
+                icon={intercepting ? 'debug-pause' : 'debug-continue'}
+                title={intercepting ? t('interceptActive') : t('interceptInactive')}
+                active={intercepting}
+                onClick={() => onIntercepting(!intercepting)}
+            />
             <IconButton
                 icon="send"
                 title={t('composer')}

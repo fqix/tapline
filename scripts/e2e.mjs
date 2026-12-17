@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Build the end-to-end tests and their scratch workspace, then run them in VS Code:
-// `node scripts/e2e.mjs [--build-only]`. Requires the core for this platform
+// `node scripts/e2e.mjs [--build-only] [--record]`. Requires the core for this platform
 // (`npm run core:build`) and Go 1.25+ for the HTTP/3 probe; the extension bundle
 // itself is built here, so a stale dist/ cannot silently abort the test host.
 // Public SOCKS5 tests also require curl and network access to https://example.com.
+// `--record` ffmpeg-captures the X11 display while VS Code runs and writes
+// `out/e2e-recording.mp4` when the test host exits.
 import { build } from 'esbuild'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,5 +72,36 @@ writeFileSync(
 )
 writeFileSync(join(workspace, 'mocks', 'users.json'), '[{"id":1,"name":"mock"}]')
 
-if (!process.argv.includes('--build-only'))
-    execFileSync('npx', ['vscode-test'], { cwd: ROOT, stdio: 'inherit', shell: true })
+const record = process.argv.includes('--record')
+let recorder
+if (record) {
+    const out = join(OUT, 'e2e-recording.mp4')
+    recorder = spawn(
+        'ffmpeg',
+        [
+            '-f',
+            'x11grab',
+            '-framerate',
+            '15',
+            '-i',
+            ':0.0',
+            '-preset',
+            'ultrafast',
+            '-crf',
+            '23',
+            '-y',
+            out
+        ],
+        { stdio: 'ignore' }
+    )
+}
+
+try {
+    if (!process.argv.includes('--build-only'))
+        execFileSync('npx', ['vscode-test'], { cwd: ROOT, stdio: 'inherit', shell: true })
+} finally {
+    if (recorder) {
+        recorder.kill('SIGINT')
+        await new Promise((resolve) => recorder.on('exit', resolve))
+    }
+}

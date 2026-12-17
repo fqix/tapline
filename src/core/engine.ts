@@ -13,6 +13,12 @@ import {
     type RootIdentity
 } from './certificate'
 import { GrpcDecoder, grpcContentType } from './grpc'
+import {
+    InterceptorChain,
+    type RequestInterceptor,
+    type ResponseInterceptor,
+    type ResponseOutcome
+} from './interceptors'
 import { SSEParser } from './sse'
 import {
     Inspector,
@@ -97,6 +103,15 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
     private grpc = new GrpcDecoder((message, level) => this.log(message, level))
     /** Rules that matched each in-flight session, so the response phase sees the same set. */
     private matched = new Map<string, Rule[]>()
+    /** Request details response interceptors need for their scopes. */
+    private interceptedRequests = new Map<
+        string,
+        { method: string; url: string; headers: WireHeaders; body?: Buffer }
+    >()
+    /** Programmable request/response interceptors, run after rules and breakpoints. */
+    readonly interceptors = new InterceptorChain()
+    /** Hold every request and response at a breakpoint until the user continues it. */
+    intercepting = false
     /** Transactions held at a breakpoint, resolved by `resume` / `abort`. */
     private holds = new Map<string, (result: BreakpointEdit | 'abort') => void>()
     /**
@@ -160,6 +175,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         for (const id of this.holds.keys()) this.release(id)
         this.transactions.clear()
         this.captures.clear()
+        this.interceptedRequests.clear()
         // Sequence numbers are display order only, so a cleared session restarts at 1.
         this.sequence = 0
         this.emit('event', { type: 'reset' })
@@ -170,6 +186,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             this.release(id)
             this.transactions.delete(id)
             this.captures.delete(id)
+            this.interceptedRequests.delete(id)
         }
         this.emit('event', { type: 'reset' })
     }
@@ -276,6 +293,38 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             return false
         }
         return isHostIntercepted(this.settings.sslHosts, host)
+    }
+
+    /** Interceptors never run for hosts excluded from TLS interception. */
+    private interceptorsApply(url: string) {
+        try {
+            const host = new URL(url).hostname
+            return !this.settings.sslNoHosts.some((pattern) => matchHost(pattern, host))
+        } catch {
+            return true
+        }
+    }
+
+    get interceptorsActive() {
+        return this.interceptors.active
+    }
+    set interceptorsActive(value: boolean) {
+        this.interceptors.active = value
+    }
+
+    /** Register a request interceptor; the returned function removes it. */
+    addRequestInterceptor(interceptor: RequestInterceptor) {
+        return this.interceptors.addRequestInterceptor(interceptor)
+    }
+    removeRequestInterceptor(id: string) {
+        return this.interceptors.removeRequestInterceptor(id)
+    }
+    /** Register a response interceptor; response interceptors run in reverse order. */
+    addResponseInterceptor(interceptor: ResponseInterceptor) {
+        return this.interceptors.addResponseInterceptor(interceptor)
+    }
+    removeResponseInterceptor(id: string) {
+        return this.interceptors.removeResponseInterceptor(id)
     }
 
     // ---- inspector handlers ------------------------------------------------
@@ -461,7 +510,13 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             ).bytes.toString('utf8')
             rules = rules.filter((r) => !r.match?.body || text.includes(r.match.body))
         }
-        if (!rules.length) return undefined
+        // Interceptors still run when no rule matched, unless the chain is empty/off
+        // or the host is excluded from interception (passthrough).
+        const interceptorsRun =
+            this.interceptors.active &&
+            (this.interceptors.requestCount > 0 || this.interceptors.responseCount > 0) &&
+            this.interceptorsApply(info.url)
+        if (!rules.length && !interceptorsRun && !this.intercepting) return undefined
         this.matched.set(id, rules)
         const decision: RequestDecision = {}
         const applied: string[] = []
@@ -543,6 +598,8 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             decision.abort = 'Left without an answer by a Tapline rule'
             return decision
         }
+        // Intercept mode holds every exchange, not only those a breakpoint rule matched.
+        if (this.intercepting && t) hold = true
         if (hold && t && !decision.local && !decision.abort) {
             // Show the request as it stands after the rules above, then wait for the user.
             const original = body ?? (await decoded())
@@ -568,10 +625,70 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             if (edit.headerEdits) applyHeaderEdits(headers, edit.headerEdits)
             if (edit.body !== undefined && !t.requestBinary) body = Buffer.from(edit.body)
         }
+        // Interceptors run after rules and breakpoints, immediately before forwarding, so
+        // a rule that already answered locally or aborted wins and the upstream sees the
+        // final request. Excluded hosts stay passthrough.
+        if (
+            !decision.local &&
+            !decision.abort &&
+            this.interceptors.active &&
+            this.interceptorsApply(url)
+        ) {
+            const outcome = await this.interceptors.runRequest(
+                {
+                    id,
+                    method,
+                    url,
+                    headers,
+                    httpVersion: info.httpVersion,
+                    client: info.client,
+                    body,
+                    read: info.body
+                },
+                (message, level) => this.log(message, level)
+            )
+            if (outcome) {
+                if (t) t.interceptedBy = outcome.interceptor
+                if (outcome.kind === 'error') {
+                    const message = `Tapline interceptor "${outcome.interceptor}" failed: ${outcome.message}`
+                    this.log(message, 'error')
+                    if (t) t.interceptorError = message
+                    if (outcome.disconnect) {
+                        decision.abort = message
+                        decision.disconnect = true
+                    } else {
+                        decision.local = {
+                            status: 502,
+                            headers: { 'content-type': 'text/plain; charset=utf-8' },
+                            body: Buffer.from(`${message}\n`)
+                        }
+                    }
+                } else if (outcome.kind === 'respond') {
+                    decision.local = outcome.response
+                } else {
+                    method = outcome.method
+                    url = outcome.url
+                    headers = outcome.headers
+                    if (outcome.body !== undefined) body = outcome.body
+                }
+            }
+        }
         if (body !== undefined) {
             setHeader(headers, 'content-length', String(body.length))
             setHeader(headers, 'transfer-encoding', null)
             setHeader(headers, 'content-encoding', null)
+        }
+        if (!decision.local && !decision.abort) {
+            let requestBody = body
+            if (requestBody === undefined && this.interceptors.needsRequestBody()) {
+                requestBody = await info.body()
+            }
+            this.interceptedRequests.set(id, {
+                method,
+                url,
+                headers: { ...headers },
+                body: requestBody
+            })
         }
         if (t) {
             this.describeRequest(t, method, url, headers)
@@ -672,6 +789,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         if (t.local) {
             this.captures.delete(id)
             this.matched.delete(id)
+            this.interceptedRequests.delete(id)
             this.finish(t)
         } else this.publish(t)
     }
@@ -718,35 +836,82 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             } else if (rule.kind === 'throttle') decision.throttle = { kbps: rule.kbps }
             else if (rule.kind === 'breakpoint' && rule.response && t && !streaming) hold = true
         }
-        if (t) {
-            if (hold) {
-                // Hand the user the decoded body; whatever they send back goes out plain.
-                const original = body ?? (await decoded())
-                if (body === undefined) setHeader(headers, 'content-encoding', null)
-                this.describeResponse(t, status, headers, info)
-                this.retain(t, 'response', original)
-                t.paused = 'response'
+        if (this.intercepting && t && !streaming) hold = true
+        if (t && hold) {
+            // Hand the user the decoded body; whatever they send back goes out plain.
+            const original = body ?? (await decoded())
+            if (body === undefined) setHeader(headers, 'content-encoding', null)
+            this.describeResponse(t, status, headers, info)
+            this.retain(t, 'response', original)
+            t.paused = 'response'
+            this.publish(t)
+            const edit = await this.hold(id)
+            t.paused = undefined
+            applied.push('breakpoint')
+            if (edit === 'abort') {
+                decision.abort = 'Aborted at a Tapline breakpoint'
+                t.rules = [...(t.rules ?? []), ...applied]
                 this.publish(t)
-                const edit = await this.hold(id)
-                t.paused = undefined
-                applied.push('breakpoint')
-                if (edit === 'abort') {
-                    decision.abort = 'Aborted at a Tapline breakpoint'
-                    t.rules = [...(t.rules ?? []), ...applied]
-                    this.publish(t)
-                    return decision
+                return decision
+            }
+            if (edit.status) status = edit.status
+            if (edit.headers) headers = toWire(edit.headers)
+            if (edit.headerEdits) applyHeaderEdits(headers, edit.headerEdits)
+            body =
+                edit.body !== undefined && !t.responseBinary ? Buffer.from(edit.body) : original
+        }
+        // Response interceptors run after rules and breakpoints, in reverse registration
+        // order, on the response that is about to be written to the client.
+        let intercepted: ResponseOutcome | undefined
+        if (this.interceptors.active) {
+            const request = this.interceptedRequests.get(id) ?? {
+                method: t?.method ?? '',
+                url: t?.url ?? '',
+                headers: t?.requestHeaders ?? {}
+            }
+            if (this.interceptorsApply(request.url)) {
+                const outcome = await this.interceptors.runResponse(
+                    {
+                        id,
+                        status,
+                        statusMessage: info.statusMessage,
+                        headers,
+                        httpVersion: info.httpVersion,
+                        body,
+                        read: info.body,
+                        request
+                    },
+                    (message, level) => this.log(message, level)
+                )
+                if (outcome) {
+                    intercepted = outcome
+                    if (t) t.interceptedBy = outcome.interceptor
+                    if (outcome.kind === 'error') {
+                        const message = `Tapline interceptor "${outcome.interceptor}" failed: ${outcome.message}`
+                        this.log(message, 'error')
+                        if (t) t.interceptorError = message
+                        if (outcome.disconnect) {
+                            decision.abort = message
+                            decision.disconnect = true
+                        } else {
+                            status = 502
+                            headers = { 'content-type': 'text/plain; charset=utf-8' }
+                            body = Buffer.from(`${message}\n`)
+                        }
+                    } else {
+                        status = outcome.status
+                        headers = outcome.headers
+                        if (outcome.body !== undefined) body = outcome.body
+                    }
                 }
-                if (edit.status) status = edit.status
-                if (edit.headers) headers = toWire(edit.headers)
-                if (edit.headerEdits) applyHeaderEdits(headers, edit.headerEdits)
-                body =
-                    edit.body !== undefined && !t.responseBinary ? Buffer.from(edit.body) : original
             }
-            if (body !== undefined) {
-                setHeader(headers, 'content-length', String(body.length))
-                setHeader(headers, 'transfer-encoding', null)
-                setHeader(headers, 'content-encoding', null)
-            }
+        }
+        if (body !== undefined) {
+            setHeader(headers, 'content-length', String(body.length))
+            setHeader(headers, 'transfer-encoding', null)
+            setHeader(headers, 'content-encoding', null)
+        }
+        if (t) {
             this.describeResponse(t, status, headers, info)
             if (applied.length) t.rules = [...(t.rules ?? []), ...applied]
             if (info.timings) t.timings = info.timings
@@ -754,7 +919,8 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
             this.trackEvents(t)
             this.publish(t)
         }
-        if (!rules.length) return undefined
+        if (decision.abort) return decision
+        if (!rules.length && !intercepted && !hold) return undefined
         if (status !== info.status) decision.status = status
         decision.headers = headers
         if (body !== undefined) decision.body = body
@@ -831,6 +997,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         if (body) this.decodeGrpc(t, 'response', body)
         this.captures.delete(id)
         this.matched.delete(id)
+        this.interceptedRequests.delete(id)
         this.finish(t)
     }
     websocket(id: string, url: string, headers: Record<string, string | string[]>, client: Client) {
@@ -896,6 +1063,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         const t = this.transactions.get(id)
         this.captures.delete(id)
         this.matched.delete(id)
+        this.interceptedRequests.delete(id)
         this.release(id)
         this.unstall(id)
         if (!t) return
@@ -908,6 +1076,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         const t = this.transactions.get(id)
         this.captures.delete(id)
         this.matched.delete(id)
+        this.interceptedRequests.delete(id)
         this.release(id)
         this.unstall(id)
         if (t) this.finish(t, error)

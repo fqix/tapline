@@ -29,6 +29,8 @@ Local-only security-module testing harness (JWT, OAuth, SQLi, IDOR, XSS).
 | `/api/users/<id>` | GET | IDOR — no authorization check |
 | `/api/search?q=` | GET | SQL injection via string interpolation |
 | `/xss?name=` | GET | Reflected XSS (no escaping) |
+| `/waf` | GET | WAF bypass demo — raw-vs-decoded path traversal block |
+| `/api/waf?p=` | GET | WAF blocks `../`/`<script>` on raw query string; single encoding bypasses |
 | `/admin` | GET | Hardcoded secret; role gate bypassable via session |
 
 ## Notes

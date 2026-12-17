@@ -300,6 +300,10 @@ func (r *runtime) onResponse(resp *http.Response, pc *goproxy.ProxyCtx) (clientR
 		"address": ex.address(),
 	}, body.body, func() http.Header { return resp.Trailer })
 	if err != nil {
+		// As on the request side, a disconnect drops the client instead of answering.
+		if result.Disconnect {
+			r.disconnect(pc.Req)
+		}
 		return failedResponse(pc.Req, session, err)
 	}
 	if result.Local {

@@ -68,6 +68,8 @@ export interface ResponseDecision {
     headers?: WireHeaders
     body?: Buffer
     abort?: string
+    /** With `abort`: drop the client's connection instead of answering. */
+    disconnect?: boolean
     throttle?: Throttle
 }
 
@@ -478,7 +480,12 @@ export class Inspector {
                     })) || {}
                 if (!this.sessions.has(id)) return
                 if (decision.abort) {
-                    this.send({ type: 'response-result', id, error: decision.abort })
+                    this.send({
+                        type: 'response-result',
+                        id,
+                        error: decision.abort,
+                        ...(decision.disconnect ? { disconnect: true } : {})
+                    })
                     void buffered.read().catch(() => {})
                     return
                 }

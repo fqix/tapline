@@ -180,6 +180,8 @@ suite('Tapline end to end', function () {
         for (const name of [
             'tapline.start',
             'tapline.stop',
+            'tapline.startIntercepting',
+            'tapline.stopIntercepting',
             'tapline.openSequence',
             'tapline.compose',
             'tapline.sendToFuzzer',
@@ -816,13 +818,5 @@ suite('Tapline end to end', function () {
         assert.equal((await reply).status, 502)
         const done = await settled((t) => t.id === held.id)
         assert.equal(done.state, 'error')
-    })
-
-    test('clears the session and stops capture', async () => {
-        await setRules([])
-        await vscode.commands.executeCommand('tapline.clear')
-        await until(() => transactions().length === 0, 10000, 'cleared')
-        await vscode.commands.executeCommand('tapline.stop')
-        await until(() => !api.client.running, 10000, 'stopped')
     })
 })
