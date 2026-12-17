@@ -20,6 +20,7 @@ import type {
     MatrixSpec,
     OobState,
     Pane,
+    ProjectMeta,
     Row
 } from '../types/messages'
 
@@ -41,6 +42,10 @@ export function useTraffic() {
     }))
     /** Noise groups enabled in Settings; all on until the host says otherwise. */
     const [noise, setNoise] = useState<NoiseFilters>(defaultNoiseFilters)
+    /** Local projects, the active one and whether it has unsaved changes. */
+    const [projects, setProjects] = useState<ProjectMeta[]>([])
+    const [activeProjectId, setActiveProjectIdState] = useState<string | undefined>(undefined)
+    const [dirtyProject, setDirtyProject] = useState<boolean>(false)
     /** Bumped when the host asks to reveal a row so the table scrolls even if already selected. */
     const [focus, setFocus] = useState<{ id: string; tick: number }>()
     const pendingFocus = useRef<string | undefined>(undefined)
@@ -65,7 +70,7 @@ export function useTraffic() {
     const [fuzzDraft, setFuzzDraftState] = useState<FuzzDraft | undefined>(() => {
         const saved = state().fuzzDraft
         // Wordlists start unchecked; a saved selection is kept as the user left it.
-        return saved ?? { files: [], delayMs: 0 }
+        return saved ?? { mode: 'sniper', files: [], delayMs: 0 }
     })
     const [fuzzFiles, setFuzzFiles] = useState<FuzzFile[]>(() => state().fuzzFiles ?? [])
     /** Payload text per wordlist, loaded on demand; edits are not written back to disk. */
@@ -303,6 +308,20 @@ export function useTraffic() {
                     setRequestInterceptorsState(message.requestInterceptors)
                     setResponseInterceptorsState(message.responseInterceptors)
                     return
+                case 'projects':
+                    setProjects(message.projects)
+                    setActiveProjectIdState(message.activeId)
+                    setDirtyProject(message.dirty)
+                    return
+                case 'projectActive':
+                    setActiveProjectIdState(message.id)
+                    return
+                case 'projectSaved':
+                    setDirtyProject(false)
+                    return
+                case 'projectError':
+                    window.alert(message.error)
+                    return
             }
         }
         window.addEventListener('message', listener)
@@ -383,6 +402,19 @@ export function useTraffic() {
         vscode.postMessage({ type: 'setIntercepting', active })
     }, [])
 
+    const createProject = useCallback((name: string) => {
+        vscode.postMessage({ type: 'projectCreate', name })
+    }, [])
+    const saveProject = useCallback(() => {
+        vscode.postMessage({ type: 'projectSave' })
+    }, [])
+    const loadProject = useCallback((id: string) => {
+        vscode.postMessage({ type: 'projectLoad', id })
+    }, [])
+    const deleteProject = useCallback((id: string) => {
+        vscode.postMessage({ type: 'projectDelete', id })
+    }, [])
+
     return {
         rows,
         detail: detail && detail.id === selected ? detail : undefined,
@@ -428,6 +460,13 @@ export function useTraffic() {
         removeRequestInterceptor,
         removeResponseInterceptor,
         setInterceptorsActive,
-        setIntercepting
+        setIntercepting,
+        projects,
+        activeProjectId,
+        dirtyProject,
+        createProject,
+        saveProject,
+        loadProject,
+        deleteProject
     }
 }

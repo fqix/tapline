@@ -373,7 +373,8 @@ it('loads a wordlist on demand and runs with edited payloads', async () => {
                     headers: {},
                     body: '$FUZZ$'
                 },
-                file: path,
+                mode: 'sniper',
+                files: [{ path }],
                 targets: [{ kind: 'marker', index: 0 }],
                 words: { [path]: ['edited'] }
             }

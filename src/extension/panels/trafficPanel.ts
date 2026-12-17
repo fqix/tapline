@@ -14,6 +14,8 @@ import { isTargetRequest } from '../../shared/targets'
 import type {
     BreakpointEdit,
     ComposeRequest,
+    ProjectMeta,
+    ProjectData,
     Rule,
     Session,
     TrafficAnalysis,
@@ -32,6 +34,19 @@ import {
 } from '../../webview/types/messages'
 import { oob } from '../oob'
 import { HighlightColor } from '../../shared/model'
+import {
+    createProject,
+    deleteProject,
+    getActiveProjectId,
+    isValidProjectId,
+    listProjects,
+    loadProject,
+    makeProjectId,
+    saveProject,
+    setActiveProjectId
+} from '../projects'
+
+const MAX_PROJECT_NAME = 80
 
 /** `within` contains `path`, following symlinks so a link cannot lead out of it. */
 async function contains(within: string, path: string): Promise<boolean> {
@@ -110,6 +125,10 @@ export class TrafficPanel implements vscode.Disposable {
         ])
     )
     private fuzzRun?: FuzzRun
+    /** Id of the project whose snapshot is loaded in memory, undefined when none. */
+    private activeProjectId?: string
+    /** The active project has unsaved changes in memory. */
+    private dirtyProject = false
     private readonly analysisQueue: string[] = []
     private readonly analysisQueued = new Set<string>()
     private readonly analysisStarted = new Set<string>()
@@ -144,6 +163,10 @@ export class TrafficPanel implements vscode.Disposable {
                     } else if (!t.paused && t.state !== 'pending') {
                         this.revealed.delete(`${t.id}:request`)
                         this.revealed.delete(`${t.id}:response`)
+                    }
+                    if (this.activeProjectId && !this.dirtyProject) {
+                        this.dirtyProject = true
+                        void this.postProjects()
                     }
                 } else if (event.type === 'removed') {
                     for (const id of event.ids) {
@@ -298,6 +321,24 @@ export class TrafficPanel implements vscode.Disposable {
                 error
             }))
         })
+    }
+
+    private async postProjects() {
+        try {
+            const { projects, activeId } = await listProjects(this.context)
+            this.post({
+                type: 'projects',
+                projects,
+                activeId,
+                dirty: this.activeProjectId !== undefined ? this.dirtyProject : false
+            })
+        } catch {
+            // Storage not ready (e.g. under test without globalStorageUri); projects stay empty.
+        }
+    }
+
+    private postProjectActive() {
+        this.post({ type: 'projectActive', id: this.activeProjectId })
     }
 
     show(column = vscode.ViewColumn.Active) {
@@ -644,6 +685,8 @@ export class TrafficPanel implements vscode.Disposable {
                     this.postSessions()
                     this.postInterceptors()
                     this.postFuzzFiles()
+                    this.postProjects()
+                    this.postProjectActive()
                     const queued = this.queued
                     this.queued = []
                     for (const message of queued) this.post(message)
@@ -714,20 +757,25 @@ export class TrafficPanel implements vscode.Disposable {
                 }
                 case 'startFuzz': {
                     if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
-                    const path = message.start.file
-                    let list = this.fuzzLists.get(path)
-                    if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', path))
-                    const edited = message.start.words?.[path]
-                    if (edited)
-                        list = {
-                            ...list,
-                            words: edited.slice(0, MAX_LINES),
-                            lines: Math.min(edited.length, MAX_LINES)
-                        }
+                    const lists: Wordlist[] = []
+                    for (const set of message.start.files) {
+                        const list = this.fuzzLists.get(set.path)
+                        if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', set.path))
+                        const edited = message.start.words?.[set.path]
+                        if (edited)
+                            lists.push({
+                                ...list,
+                                words: edited.slice(0, MAX_LINES),
+                                lines: Math.min(edited.length, MAX_LINES)
+                            })
+                        else lists.push(list)
+                    }
                     const run = startFuzz({
-                        lists: [list],
+                        lists,
                         targets: message.start.targets,
                         request: message.start.request,
+                        mode: message.start.mode,
+                        markerToSet: message.start.markerToSet,
                         delayMs: message.start.delayMs,
                         calibrate: message.start.calibrate,
                         oobUrl: oob.url,
@@ -743,6 +791,96 @@ export class TrafficPanel implements vscode.Disposable {
                 case 'stopFuzz':
                     this.fuzzRun?.stop()
                     return
+                case 'projectsList':
+                    this.postProjects()
+                    return
+                case 'projectCreate': {
+                    try {
+                        if (!message.name || message.name.trim().length > MAX_PROJECT_NAME)
+                            throw new Error(vscode.l10n.t('Invalid project name'))
+                        const meta = await createProject(this.context, message.name)
+                        this.activeProjectId = meta.id
+                        this.dirtyProject = false
+                        await setActiveProjectId(this.context, meta.id)
+                        this.postProjectActive()
+                        this.postProjects()
+                    } catch (error) {
+                        this.post({
+                            type: 'projectError',
+                            error: error instanceof Error ? error.message : String(error)
+                        })
+                    }
+                    return
+                }
+                case 'projectSave': {
+                    if (!this.activeProjectId) return
+                    try {
+                        await saveProject(this.context, this.client, this.activeProjectId)
+                        this.dirtyProject = false
+                        this.post({ type: 'projectSaved', id: this.activeProjectId })
+                        this.postProjects()
+                    } catch (error) {
+                        this.post({
+                            type: 'projectError',
+                            error: error instanceof Error ? error.message : String(error)
+                        })
+                    }
+                    return
+                }
+                case 'projectLoad': {
+                    if (!message.id || !isValidProjectId(message.id)) return
+                    if (this.activeProjectId && this.dirtyProject) {
+                        const confirmed = await vscode.window.showWarningMessage(
+                            vscode.l10n.t('The active project has unsaved changes. Load anyway?'),
+                            { modal: true },
+                            vscode.l10n.t('Load'),
+                            vscode.l10n.t('Cancel')
+                        )
+                        if (confirmed !== vscode.l10n.t('Load')) return
+                    }
+                    try {
+                        await loadProject(this.context, this.client, message.id)
+                        this.activeProjectId = message.id
+                        this.dirtyProject = false
+                        await setActiveProjectId(this.context, message.id)
+                        this.postProjectActive()
+                        this.postProjects()
+                        this.postTargets()
+                        this.postSessions()
+                    } catch (error) {
+                        this.post({
+                            type: 'projectError',
+                            error: error instanceof Error ? error.message : String(error)
+                        })
+                    }
+                    return
+                }
+                case 'projectDelete': {
+                    if (!message.id || !isValidProjectId(message.id)) return
+                    const confirmed = await vscode.window.showWarningMessage(
+                        vscode.l10n.t('Delete project "{0}"? This cannot be undone.', message.id),
+                        { modal: true },
+                        vscode.l10n.t('Delete'),
+                        vscode.l10n.t('Cancel')
+                    )
+                    if (confirmed !== vscode.l10n.t('Delete')) return
+                    try {
+                        await deleteProject(this.context, message.id)
+                        if (this.activeProjectId === message.id) {
+                            this.activeProjectId = undefined
+                            this.dirtyProject = false
+                            await setActiveProjectId(this.context, undefined)
+                            this.postProjectActive()
+                        }
+                        this.postProjects()
+                    } catch (error) {
+                        this.post({
+                            type: 'projectError',
+                            error: error instanceof Error ? error.message : String(error)
+                        })
+                    }
+                    return
+                }
                 case 'importCurl': {
                     try {
                         const { warnings, ...draft } = await importCurl(
@@ -1227,7 +1365,7 @@ function panelStrings(): Record<string, string> {
         fuzzLoadingList: vscode.l10n.t('Loading payloads…'),
         fuzzEditNote: vscode.l10n.t('Edits apply to this run only and are not saved to the file'),
         fuzzInsertion: vscode.l10n.t('Insertion points'),
-        fuzzMarker: vscode.l10n.t('Marker'),
+        fuzzMarker: vscode.l10n.t('Marker {0}'),
         setFuzz: vscode.l10n.t('Set Fuzz'),
         setFuzzHint: vscode.l10n.t(
             'Select URL, header or body text, then insert the $FUZZ$ marker'
@@ -1247,6 +1385,19 @@ function panelStrings(): Record<string, string> {
         fuzzCalibrateHint: vscode.l10n.t(
             'Send a few random baseline requests first and mark replies with the same status and size as noise'
         ),
+        fuzzMode: vscode.l10n.t('Attack mode'),
+        fuzzModeHint: vscode.l10n.t(
+            'Sniper fuzzes each marker position one at a time. Battering ram sends the same payload in all markers. Pitchfork steps N sets in parallel (shortest set wins). Cluster bomb sends the cartesian product of the sets.'
+        ),
+        fuzzModeSniper: vscode.l10n.t('Sniper'),
+        fuzzModeBatteringRam: vscode.l10n.t('Battering ram'),
+        fuzzModePitchfork: vscode.l10n.t('Pitchfork'),
+        fuzzModeClusterBomb: vscode.l10n.t('Cluster bomb'),
+        fuzzAddSet: vscode.l10n.t('Add set'),
+        fuzzNoSets: vscode.l10n.t('No payload sets chosen yet'),
+        fuzzMappingHint: vscode.l10n.t('Map each $FUZZ$ marker to a payload set'),
+        fuzzMappingDefault: vscode.l10n.t('default (set order)'),
+        fuzzSet: vscode.l10n.t('Set {0}'),
         fuzzNoise: vscode.l10n.t('baseline noise'),
         junkData: vscode.l10n.t('Junk data'),
         insertJunk: vscode.l10n.t('Insert junk'),
@@ -1408,6 +1559,18 @@ function panelStrings(): Record<string, string> {
         responseTime: vscode.l10n.t('Response Time'),
         bodyMatch: vscode.l10n.t('Body match'),
         bodySame: vscode.l10n.t('identical'),
-        bodyDifferent: vscode.l10n.t('different')
+        bodyDifferent: vscode.l10n.t('different'),
+        projectToggle: vscode.l10n.t('Projects'),
+        projectTitle: vscode.l10n.t('Projects'),
+        projectActive: vscode.l10n.t('Active'),
+        projectDirty: vscode.l10n.t('unsaved changes'),
+        projectNewName: vscode.l10n.t('Project name'),
+        projectNew: vscode.l10n.t('New project'),
+        projectSave: vscode.l10n.t('Save'),
+        projectNone: vscode.l10n.t(
+            'No projects yet. Create one to snapshot targets, hosts, sessions and captured requests.'
+        ),
+        projectLoad: vscode.l10n.t('Load'),
+        projectDelete: vscode.l10n.t('Delete')
     }
 }

@@ -4,11 +4,21 @@ import { fuzzMarkerLocations } from '../lib/fuzzMarkers'
 import { fuzzSuggestions } from '../lib/fuzzSuggest'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
-import type { ComposeDraft, FuzzDraft, FuzzFile, FuzzResult } from '../types/messages'
+import type {
+    AttackMode,
+    ComposeDraft,
+    FuzzDraft,
+    FuzzFile,
+    FuzzPayloadSet,
+    FuzzResult,
+    FuzzStart
+} from '../types/messages'
 import { composeRequest, validComposeUrl } from './Composer'
 import { StatusBadge } from './StatusBadge'
 
 export const emptyFuzzDraft = (): FuzzDraft => ({
+    mode: 'sniper',
+    files: [],
     delayMs: 0
 })
 
@@ -53,23 +63,56 @@ export function FuzzConfig({
     const [error, setError] = useState<string>()
     /** The list whose payloads are open in the editor, independent of the chosen one. */
     const [selected, setSelected] = useState<string>()
-    const suggestion = draft.file ? fuzzSuggestions(draft.file, request) : { suggestions: [] }
-    /** Select the one wordlist and mark its most likely location in the request. */
+    const suggestion = draft.files[0]
+        ? fuzzSuggestions(draft.files[0].path, request)
+        : {
+              suggestions: []
+          }
+    /** Select one set and open its payloads in the editor. */
     const selectList = (path: string) => {
         setSelected(path)
-        onChange({ ...draft, file: path })
+        if (!draft.files.some((s) => s.path === path))
+            onChange({ ...draft, files: [...draft.files, { path }] })
         if (texts[path] === undefined) vscode.postMessage({ type: 'readFuzzList', path })
         const best = fuzzSuggestions(path, request).best
         if (best) onRequest(best.apply(request))
     }
-    // Open the first list and fetch its payloads once; the host sends them on demand.
-    useEffect(() => {
-        const path = selected ?? files[0]?.path
+    const addSet = () => {
+        const path = files[0]?.path
         if (!path) return
-        if (!selected) setSelected(path)
+        if (draft.files.some((s) => s.path === path)) return
+        onChange({ ...draft, files: [...draft.files, { path }] })
+        setSelected(path)
         if (texts[path] === undefined) vscode.postMessage({ type: 'readFuzzList', path })
-    }, [files, selected, texts])
+    }
+    const removeSet = (setIndex: number) => {
+        onChange({ ...draft, files: draft.files.filter((_, i) => i !== setIndex) })
+    }
+    const setFile = (setIndex: number, path: string) => {
+        const next = [...draft.files]
+        next[setIndex] = { path }
+        onChange({ ...draft, files: next })
+        if (texts[path] === undefined) vscode.postMessage({ type: 'readFuzzList', path })
+    }
+    const setMarkerSet = (markerIndex: number, setIndex: number | undefined) => {
+        const next = { ...(draft.markerToSet ?? {}) }
+        if (setIndex === undefined) delete next[markerIndex]
+        else next[markerIndex] = setIndex
+        onChange({ ...draft, markerToSet: next })
+    }
     const markerLocations = useMemo(() => fuzzMarkerLocations(composeRequest(request)), [request])
+    // Default marker→set mapping when switching to Pitchfork/Cluster bomb.
+    useEffect(() => {
+        if (draft.mode !== 'pitchfork' && draft.mode !== 'clusterBomb') return
+        const markers = markerLocations.map((m) => m.targetIndex)
+        const changed = markers.some((m) => draft.markerToSet?.[m] === undefined)
+        if (!changed && draft.files.length) return
+        const next = { ...(draft.markerToSet ?? {}) }
+        for (const m of markers)
+            if (next[m] === undefined) next[m] = m % Math.max(draft.files.length, 1)
+        if (changed || Object.keys(next).length !== markers.length)
+            onChange({ ...draft, markerToSet: next })
+    }, [draft.mode, draft.files.length, markerLocations, draft.markerToSet, onChange])
     const availableTargets = useMemo(
         () => fuzzTargets(composeRequest(request)).filter((target) => target.kind === 'marker'),
         [request]
@@ -99,21 +142,24 @@ export function FuzzConfig({
         const targets = availableTargets.filter((target) =>
             selectedTargetKeys.includes(fuzzTargetKey(target))
         )
-        if (!draft.file || !targets.length) return setError(t('fuzzMissing'))
+        if (!draft.files.length || !targets.length) return setError(t('fuzzMissing'))
         const words: Record<string, string[]> = {}
-        const text = texts[draft.file]
-        if (text !== undefined) words[draft.file] = payloadLines(text)
-        vscode.postMessage({
-            type: 'startFuzz',
-            start: {
-                request: composeRequest(request),
-                file: draft.file,
-                words,
-                targets,
-                delayMs: Math.max(0, Math.floor(draft.delayMs ?? 0)),
-                calibrate: draft.calibrate ?? false
-            }
-        })
+        for (const set of draft.files) {
+            const text = texts[set.path]
+            if (text !== undefined) words[set.path] = payloadLines(text)
+        }
+        const start: FuzzStart = {
+            request: composeRequest(request),
+            mode: draft.mode,
+            files: draft.files,
+            targets,
+            words,
+            delayMs: Math.max(0, Math.floor(draft.delayMs ?? 0)),
+            calibrate: draft.calibrate ?? false
+        }
+        if (draft.mode === 'pitchfork' || draft.mode === 'clusterBomb')
+            start.markerToSet = draft.markerToSet
+        vscode.postMessage({ type: 'startFuzz', start })
     }
     return (
         <div className="fuzz-config">
@@ -165,6 +211,18 @@ export function FuzzConfig({
                 )}
             </section>
             <section className="fuzz-options">
+                <label className="fuzz-mode muted" title={t('fuzzModeHint')}>
+                    {t('fuzzMode')}
+                    <select
+                        defaultValue={draft.mode}
+                        onChange={(e) => onChange({ ...draft, mode: e.target.value as AttackMode })}
+                    >
+                        <option value="sniper">{t('fuzzModeSniper')}</option>
+                        <option value="batteringRam">{t('fuzzModeBatteringRam')}</option>
+                        <option value="pitchfork">{t('fuzzModePitchfork')}</option>
+                        <option value="clusterBomb">{t('fuzzModeClusterBomb')}</option>
+                    </select>
+                </label>
                 <label className="fuzz-calibrate muted" title={t('fuzzCalibrateHint')}>
                     <input
                         type="checkbox"
@@ -196,6 +254,14 @@ export function FuzzConfig({
                     <button type="button" className="button secondary" onClick={onPickFiles}>
                         {t('fuzzAddFiles')}
                     </button>
+                    <button
+                        type="button"
+                        className="button secondary"
+                        onClick={addSet}
+                        disabled={!files.length}
+                    >
+                        {t('fuzzAddSet')}
+                    </button>
                 </h4>
                 {oobUrl && (
                     <p className="fuzz-oob-banner muted">
@@ -211,62 +277,81 @@ export function FuzzConfig({
                         <span>({t('oobPlaceholderHint')})</span>
                     </p>
                 )}
-                {files.length ? (
-                    <div className="fuzz-columns">
-                        <div className="fuzz-list fuzz-files">
-                            {files.map((file) => (
-                                <div
-                                    key={file.path}
-                                    className={
-                                        file.path === selected ? 'fuzz-item selected' : 'fuzz-item'
-                                    }
-                                    onClick={() => selectList(file.path)}
+                {draft.files.length ? (
+                    <div className="fuzz-sets">
+                        {draft.files.map((set, i) => (
+                            <div key={set.path} className="fuzz-set">
+                                <select
+                                    defaultValue={set.path}
+                                    onChange={(e) => setFile(i, e.target.value)}
                                 >
-                                    <input
-                                        type="radio"
-                                        name="fuzz-wordlist"
-                                        checked={draft.file === file.path}
-                                        onChange={() => selectList(file.path)}
-                                        onClick={(e) => e.stopPropagation()}
-                                        aria-label={nameOf(file.path)}
-                                    />
-                                    <span className="fuzz-file-name" title={file.path}>
-                                        {nameOf(file.path)}
-                                    </span>
-                                    <span className="muted num">
-                                        {file.error ??
-                                            `${
-                                                texts[file.path] === undefined
-                                                    ? file.lines
-                                                    : payloadLines(texts[file.path]).length
-                                            } ${t('fuzzLines')}`}
-                                    </span>
+                                    {files.map((f) => (
+                                        <option key={f.path} value={f.path}>
+                                            {nameOf(f.path)} ({f.lines})
+                                        </option>
+                                    ))}
+                                </select>
+                                <button
+                                    type="button"
+                                    className="button secondary"
+                                    onClick={() => removeSet(i)}
+                                    disabled={draft.files.length === 1}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="muted fuzz-note">{t('fuzzNoSets')}</p>
+                )}
+                {(draft.mode === 'pitchfork' || draft.mode === 'clusterBomb') &&
+                    markerLocations.length > 0 && (
+                        <div className="fuzz-mapping">
+                            <p className="muted fuzz-note">{t('fuzzMappingHint')}</p>
+                            {markerLocations.map((m) => (
+                                <div key={m.targetIndex} className="fuzz-map-row">
+                                    <span>{t('fuzzMarker', m.targetIndex + 1)}</span>
+                                    <select
+                                        defaultValue={String(
+                                            draft.markerToSet?.[m.targetIndex] ?? 0
+                                        )}
+                                        onChange={(e) =>
+                                            setMarkerSet(
+                                                m.targetIndex,
+                                                Number(e.target.value) === -1
+                                                    ? undefined
+                                                    : Number(e.target.value)
+                                            )
+                                        }
+                                    >
+                                        <option value="-1">{t('fuzzMappingDefault')}</option>
+                                        {draft.files.map((_, si) => (
+                                            <option key={si} value={String(si)}>
+                                                {t('fuzzSet', si + 1)}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
                             ))}
                         </div>
-                        <div className="fuzz-payload-edit">
-                            {selected ? (
-                                <>
-                                    <p className="muted fuzz-note">{t('fuzzEditNote')}</p>
-                                    <textarea
-                                        className="fuzz-payloads mono"
-                                        spellCheck={false}
-                                        disabled={texts[selected] === undefined}
-                                        placeholder={t('fuzzLoadingList')}
-                                        value={texts[selected] ?? ''}
-                                        onChange={(e) => onText(selected, e.target.value)}
-                                    />
-                                </>
-                            ) : (
-                                <p className="muted fuzz-note">{t('fuzzPickList')}</p>
-                            )}
-                        </div>
+                    )}
+                {selected && texts[selected] !== undefined && (
+                    <div className="fuzz-payload-edit">
+                        <p className="muted fuzz-note">{t('fuzzEditNote')}</p>
+                        <textarea
+                            className="fuzz-payloads mono"
+                            spellCheck={false}
+                            disabled={texts[selected] === undefined}
+                            placeholder={t('fuzzLoadingList')}
+                            value={texts[selected] ?? ''}
+                            onChange={(e) => onText(selected, e.target.value)}
+                        />
                     </div>
-                ) : (
-                    <p className="muted fuzz-note">{t('fuzzNoFiles')}</p>
                 )}
+                {!selected && <p className="muted fuzz-note">{t('fuzzPickList')}</p>}
             </section>
-            {draft.file && (
+            {draft.files.length && (
                 <section>
                     <h4 className="fuzz-head">{t('fuzzSuggest')}</h4>
                     {suggestion.suggestions.length ? (

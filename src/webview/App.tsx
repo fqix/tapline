@@ -10,6 +10,7 @@ import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
+import { Projects } from './components/Projects'
 import { useTraffic } from './hooks/useTraffic'
 import { isNoise } from '../shared/noise'
 import { isTargetRequest } from '../shared/targets'
@@ -64,7 +65,14 @@ export function App() {
         oobStart,
         oobStop,
         intercepting,
-        setIntercepting
+        setIntercepting,
+        projects,
+        activeProjectId,
+        dirtyProject,
+        createProject,
+        saveProject,
+        loadProject,
+        deleteProject
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -315,18 +323,29 @@ export function App() {
             <SplitPane
                 layout={layout}
                 first={
-                    <SequenceTable
-                        rows={visible}
-                        total={rows.size}
-                        selected={selected}
-                        selection={selection}
-                        onSelect={onSelect}
-                        sort={sort}
-                        onSort={setSort}
-                        focus={focus}
-                        targets={deferred.targets}
-                        onClearFilters={clearFilters}
-                    />
+                    <>
+                        <Projects
+                            projects={projects}
+                            activeProjectId={activeProjectId}
+                            dirtyProject={dirtyProject}
+                            createProject={createProject}
+                            saveProject={saveProject}
+                            loadProject={loadProject}
+                            deleteProject={deleteProject}
+                        />
+                        <SequenceTable
+                            rows={visible}
+                            total={rows.size}
+                            selected={selected}
+                            selection={selection}
+                            onSelect={onSelect}
+                            sort={sort}
+                            onSort={setSort}
+                            focus={focus}
+                            targets={deferred.targets}
+                            onClearFilters={clearFilters}
+                        />
+                    </>
                 }
                 second={second}
             />

@@ -1,14 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
-import {
-    applyFuzz,
-    fuzzTargetLabel,
-    type ComposeRequest,
-    type FuzzTarget,
-    type Transaction
-} from '../shared/model'
+import { applyFuzz, type ComposeRequest, type FuzzTarget, type Transaction } from '../shared/model'
 import type { BypassVariant } from '../shared/bypass'
-import type { FuzzFile, FuzzResult } from '../webview/types/messages'
+import type { AttackMode, FuzzFile, FuzzResult } from '../webview/types/messages'
 
 const MAX_BYTES = 5 * 1024 * 1024
 export const MAX_LINES = 20000
@@ -74,6 +68,56 @@ export interface FuzzRun {
     finished: Promise<void>
 }
 
+/** One step of an attack plan: which marker/target receives which payload. */
+type PlanEntry =
+    | { kind: 'marker'; index: number; payload: string }
+    | { kind: 'target'; target: FuzzTarget; payload: string }
+type Plan = PlanEntry[]
+
+/** Cartesian product of payload arrays; empty input yields a single empty combination. */
+function cartesian<T>(sets: T[][]): T[][] {
+    const out: T[][] = [[]]
+    for (const set of sets) {
+        const next: T[][] = []
+        for (const combo of out) for (const value of set) next.push([...combo, value])
+        out.splice(0, out.length, ...next)
+    }
+    return out
+}
+
+function applyPlan(request: ComposeRequest, plan: Plan): ComposeRequest {
+    const assignments: Record<number, string> = {}
+    let next = request
+    for (const entry of plan) {
+        if (entry.kind === 'marker') assignments[entry.index] = entry.payload
+        else next = applyFuzz(next, entry.target, entry.payload)
+    }
+    if (Object.keys(assignments).length) next = applyMarkers(next, assignments)
+    return next
+}
+
+/** Replace every `$FUZZ$` occurrence in one pass; the n-th occurrence receives assignments[n]. */
+function applyMarkers(
+    request: ComposeRequest,
+    assignments: Record<number, string>
+): ComposeRequest {
+    let occurrence = 0
+    const replaceValue = (value: string): string =>
+        value.replace(/\$FUZZ\$|%24FUZZ%24/gi, (marker) => {
+            const payload = assignments[occurrence]
+            occurrence++
+            if (payload === undefined) return marker
+            return marker.startsWith('%') ? encodeURIComponent(payload) : payload
+        })
+    const headers = Object.fromEntries(
+        Object.entries(request.headers).map(([name, value]) => [
+            replaceValue(name),
+            replaceValue(value)
+        ])
+    )
+    return { ...request, url: replaceValue(request.url), headers, body: replaceValue(request.body) }
+}
+
 /** Read a wordlist chosen in a native file dialog, one payload per non-empty line. */
 export async function loadWordlist(path: string): Promise<Wordlist> {
     const file: Wordlist = { path, words: [], lines: 0 }
@@ -109,7 +153,9 @@ export function startFuzz({
     report,
     delayMs = 0,
     calibrate = false,
-    oobUrl
+    oobUrl,
+    mode = 'sniper',
+    markerToSet
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -122,15 +168,93 @@ export function startFuzz({
     calibrate?: boolean
     /** Replaces `{{OUT-OF-BAND}}` in wordlist payloads while an OOB endpoint runs. */
     oobUrl?: string
+    /** Attack mode: how payload sets combine across `$FUZZ$` markers. */
+    mode?: AttackMode
+    /** Marker index → set index (0-based into `lists`) for Pitchfork/Cluster bomb. */
+    markerToSet?: Record<number, number>
 }): FuzzRun {
-    const words = lists.flatMap((list) => list.words)
     const targetDomain = targetDomainOf(request.url)
-    const total = variants ? variants.length : words.length * targets.length
     const delay = Math.max(0, Math.floor(delayMs))
+    const sets = lists.map((list) => list.words)
+    const primarySet = sets[0] ?? []
+    const markerTargets = targets.filter(
+        (t): t is Extract<FuzzTarget, { kind: 'marker' }> => t.kind === 'marker'
+    )
+    const otherTargets = targets.filter((t) => t.kind !== 'marker')
+
+    const plans: Plan[] = []
+
+    if (!variants && markerTargets.length) {
+        switch (mode) {
+            case 'sniper':
+                // One payload set; each marker position fuzzed independently with every payload.
+                for (const mt of markerTargets) {
+                    for (const payload of primarySet) {
+                        plans.push([{ kind: 'marker', index: mt.index, payload }])
+                    }
+                }
+                break
+            case 'batteringRam':
+                // One payload set; the same payload lands in every marker at once.
+                for (const payload of primarySet) {
+                    plans.push(
+                        markerTargets.map((mt) => ({ kind: 'marker', index: mt.index, payload }))
+                    )
+                }
+                break
+            case 'pitchfork': {
+                // N sets in parallel; length = shortest set.
+                const pitchSets = markerTargets.map((mt, i) => {
+                    const setIdx = markerToSet?.[mt.index] ?? i % sets.length
+                    return sets[setIdx] ?? []
+                })
+                const minLen = Math.min(...pitchSets.map((set) => set.length), Infinity)
+                for (let j = 0; j < minLen; j++) {
+                    plans.push(
+                        markerTargets.map((mt, i) => ({
+                            kind: 'marker',
+                            index: mt.index,
+                            payload: pitchSets[i][j]
+                        }))
+                    )
+                }
+                break
+            }
+            case 'clusterBomb': {
+                // N sets; cartesian product across sets.
+                const comboSets = markerTargets.map((mt) => {
+                    const setIdx = markerToSet?.[mt.index] ?? 0
+                    return sets[setIdx] ?? []
+                })
+                for (const combo of cartesian(comboSets)) {
+                    plans.push(
+                        combo.map((payload, i) => ({
+                            kind: 'marker',
+                            index: markerTargets[i].index,
+                            payload
+                        }))
+                    )
+                }
+                break
+            }
+        }
+    }
+
+    // Legacy single-wordlist path: every non-marker target × every payload of set 0.
+    // Also applies when there are no `$FUZZ$` markers (the historical behaviour).
+    if (!variants && plans.length === 0) {
+        for (const target of otherTargets) {
+            for (const payload of primarySet) {
+                plans.push([{ kind: 'target', target, payload }])
+            }
+        }
+    }
+
     let stopped = false
     let done = 0
+    const total = variants ? variants.length : plans.length
     const finished = (async () => {
-        if (!variants && (!words.length || !targets.length)) {
+        if (!variants && (!primarySet.length || (!targets.length && !markerTargets.length))) {
             report({
                 running: false,
                 done: 0,
@@ -174,32 +298,30 @@ export function startFuzz({
                 report({ running: true, done, total, result })
             }
         } else
-            for (const target of targets) {
-                for (const word of words) {
-                    if (stopped) break
-                    if (delay && done) await wait(delay)
-                    if (stopped) break
-                    let payload = word
-                    if (oobUrl) payload = payload.replaceAll(OOB_TOKEN, oobUrl)
-                    if (targetDomain) payload = payload.replaceAll(TARGET_TOKEN, targetDomain)
-                    const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
-                    try {
-                        const sent = await send(
-                            applyOobToken(applyFuzz(request, target, payload), oobUrl, targetDomain)
-                        )
-                        result.id = sent.id
-                        result.status = sent.status
-                        result.error = sent.error
-                        result.baseline = baseline.some(
-                            (b) => b.status === sent.status && b.bytes === sent.responseBytes
-                        )
-                    } catch (error) {
-                        result.error = error instanceof Error ? error.message : String(error)
-                    }
-                    done++
-                    report({ running: true, done, total, result })
-                }
+            for (const plan of plans) {
                 if (stopped) break
+                if (delay && done) await wait(delay)
+                if (stopped) break
+                let payload = '(composite)'
+                const markerEntry = plan.find((e) => e.kind === 'marker')
+                if (markerEntry) payload = markerEntry.payload
+                else if (plan[0]) payload = plan[0].payload
+                const result: FuzzResult = { target: 'Attack', payload }
+                try {
+                    const sent = await send(
+                        applyOobToken(applyPlan(request, plan), oobUrl, targetDomain)
+                    )
+                    result.id = sent.id
+                    result.status = sent.status
+                    result.error = sent.error
+                    result.baseline = baseline.some(
+                        (b) => b.status === sent.status && b.bytes === sent.responseBytes
+                    )
+                } catch (error) {
+                    result.error = error instanceof Error ? error.message : String(error)
+                }
+                done++
+                report({ running: true, done, total, result })
             }
         report({ running: false, done, total })
     })()

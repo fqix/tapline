@@ -253,6 +253,36 @@ export function nextSessionEntry(
     return { id: `${t.host}${label}`, host: t.host, label, transactionId: t.id }
 }
 
+/** Metadata of a locally stored project. */
+export interface ProjectMeta {
+    id: string
+    name: string
+    createdAt: number
+    updatedAt: number
+}
+
+/** The four editable sets that make up a project snapshot on disk. */
+export interface ProjectData {
+    /** Target hosts/extensions (tapline.targets). */
+    targets: string[]
+    /** Hosts observed in captured traffic; derived, not an independent source of truth. */
+    hosts: string[]
+    /** Session definitions (tapline.sessions). */
+    sessions: Session[]
+    /** Captured transactions (requests). */
+    requests: Transaction[]
+}
+
+/** A project stored under globalStorageUri/projects/<id>. */
+export interface Project {
+    meta: ProjectMeta
+    data: ProjectData
+}
+
+export function emptyProjectData(): ProjectData {
+    return { targets: [], hosts: [], sessions: [], requests: [] }
+}
+
 const AUTH_NAME =
     /authorization|proxy-authorization|token|api[-_]?key|auth|session|jwt|secret|signature|credential|cookie/i
 
