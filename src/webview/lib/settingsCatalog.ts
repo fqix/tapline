@@ -99,6 +99,41 @@ export const settingsCatalog: Record<
         en: 'Test bypass WAF',
         zh: '测试绕过 WAF'
     },
+    'securityTests.delayMs': {
+        category: 'security',
+        en: 'Delay between requests (ms)',
+        zh: '延迟请求之间的时间（毫秒）'
+    },
+    'securityTests.jitterMs': {
+        category: 'security',
+        en: 'Jitter (ms)',
+        zh: '抖动（毫秒）'
+    },
+    'securityTests.maxConcurrent': {
+        category: 'security',
+        en: 'Max concurrent requests',
+        zh: '并发请求上限'
+    },
+    'securityTests.rps': {
+        category: 'security',
+        en: 'RPS limit',
+        zh: 'RPS 限制'
+    },
+    'securityTests.stopOnFailures': {
+        category: 'security',
+        en: 'Stop on N consecutive failures',
+        zh: '连续 N 次失败后停止'
+    },
+    'securityTests.respectRobots': {
+        category: 'security',
+        en: 'Respect robots.txt',
+        zh: '遵守 robots.txt'
+    },
+    'securityTests.timeoutMs': {
+        category: 'security',
+        en: 'Default timeout per request (ms)',
+        zh: '默认每个请求的超时时间（毫秒）'
+    },
     'hiddenHeaders.enabled': {
         category: 'general',
         en: 'Hide noisy headers (visualization only)',

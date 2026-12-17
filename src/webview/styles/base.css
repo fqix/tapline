@@ -318,6 +318,9 @@ button {
 .note.error {
     border-left-color: var(--bad);
 }
+.note.notice {
+    border-left-color: var(--vscode-editorInfo-foreground, #2a7ae2);
+}
 .error-text {
     color: var(--bad);
 }
@@ -773,4 +776,36 @@ input[type='checkbox'] {
 .hidden-headers-notice .button {
     margin-left: auto;
     padding: 1px 8px;
+}
+
+/* ---- Security Tests collapsible section row helpers ---- */
+.settings-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    max-width: 720px;
+}
+.settings-row input[type='text'] {
+    width: 160px;
+    flex-shrink: 0;
+}
+.settings-muted {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+}
+.settings-error {
+    color: var(--vscode-inputValidation-errorForeground, #f48771);
+    font-size: var(--font-size-small);
+    margin: 2px 0 0;
+}
+.settings-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.settings-checkbox input[type='checkbox'] {
+    width: auto;
+    margin: 0;
 }

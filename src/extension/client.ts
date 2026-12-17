@@ -1,4 +1,5 @@
-import { preferences } from './preferences'
+import { preferences, validatePreference } from './preferences'
+import { preferenceSchema } from '../shared/preferences'
 import * as vscode from 'vscode'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -22,6 +23,7 @@ import {
     type Rule,
     type Session,
     type SessionEntry,
+    type SecurityTests,
     type Settings,
     type Transaction,
     nextSessionEntry,
@@ -117,6 +119,7 @@ export class AgentClient implements vscode.Disposable {
                         this.output.error(String(error))
                     )
                 if (change.affectsConfiguration('tapline.sessions')) this.sessionsCache = undefined
+                if (change.affectsConfiguration('tapline') && this.socket) void this.pushRateLimit()
             })
         )
     }
@@ -125,6 +128,15 @@ export class AgentClient implements vscode.Disposable {
     pushSettings() {
         if (!this.socket) return Promise.resolve()
         return this.call('settings', { settings: this.settings() }).then(
+            () => undefined,
+            (error) => this.output.error(String(error))
+        )
+    }
+
+    /** Push rate-limit / safety controls to the agent (Go motor confirms). */
+    pushRateLimit() {
+        if (!this.socket) return Promise.resolve()
+        return this.call('rateLimit.update', { securityTests: this.securityTests() }).then(
             () => undefined,
             (error) => this.output.error(String(error))
         )
@@ -160,8 +172,61 @@ export class AgentClient implements vscode.Disposable {
                 defaultSettings.mcpRuleChanges
             ),
             protoFiles: this.protoFiles,
-            rules: this.rules(true)
+            rules: this.rules(true),
+            securityTests: this.securityTests()
         }
+    }
+
+    /** Normalized security-tests rate-limiting and safety settings (global preference). */
+    securityTests(): SecurityTests {
+        const config = preferences
+        const d = defaultSettings.securityTests
+        return {
+            delayMs: config.get<number>('securityTests.delayMs', d.delayMs),
+            jitterMs: config.get<number>('securityTests.jitterMs', d.jitterMs),
+            maxConcurrent: config.get<number>('securityTests.maxConcurrent', d.maxConcurrent),
+            rps: config.get<number | null>('securityTests.rps', d.rps),
+            stopOnFailures: config.get<number | null>(
+                'securityTests.stopOnFailures',
+                d.stopOnFailures
+            ),
+            respectRobots: config.get<boolean>('securityTests.respectRobots', d.respectRobots),
+            timeoutMs: config.get<number>('securityTests.timeoutMs', d.timeoutMs)
+        }
+    }
+
+    /**
+     * settings.securityTests.get / set contract: read normalized state, or validate and
+     * persist a partial patch. Returns the normalized state. Throws on invalid input so
+     * callers can report inline errors without closing the panel.
+     */
+    async getSecurityTests(): Promise<SecurityTests> {
+        return this.securityTests()
+    }
+    async setSecurityTests(patch: Partial<SecurityTests>): Promise<SecurityTests> {
+        const next = { ...this.securityTests(), ...patch }
+        const writes = new Map<string, unknown>([
+            ['securityTests.delayMs', next.delayMs],
+            ['securityTests.jitterMs', next.jitterMs],
+            ['securityTests.maxConcurrent', next.maxConcurrent],
+            ['securityTests.rps', next.rps],
+            ['securityTests.stopOnFailures', next.stopOnFailures],
+            ['securityTests.respectRobots', next.respectRobots],
+            ['securityTests.timeoutMs', next.timeoutMs]
+        ])
+        for (const [key, value] of writes) {
+            const schema = preferenceSchema[key]
+            if (!schema || !validatePreference(value, schema))
+                throw new Error(`Invalid setting: ${key}`)
+        }
+        await preferences.update('securityTests.delayMs', next.delayMs)
+        await preferences.update('securityTests.jitterMs', next.jitterMs)
+        await preferences.update('securityTests.maxConcurrent', next.maxConcurrent)
+        await preferences.update('securityTests.rps', next.rps)
+        await preferences.update('securityTests.stopOnFailures', next.stopOnFailures)
+        await preferences.update('securityTests.respectRobots', next.respectRobots)
+        await preferences.update('securityTests.timeoutMs', next.timeoutMs)
+        return this.securityTests()
     }
 
     /**

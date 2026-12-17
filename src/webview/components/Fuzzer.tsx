@@ -28,6 +28,7 @@ export interface FuzzStatus {
     total: number
     results: FuzzResult[]
     error?: string
+    notice?: string
 }
 
 const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path
@@ -433,6 +434,7 @@ export function FuzzConfig({
                 )}
             </section>
             {(error || status.error) && <p className="note error">{error ?? status.error}</p>}
+            {status.notice && <p className="note notice">{status.notice}</p>}
         </div>
     )
 }

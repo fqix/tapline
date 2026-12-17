@@ -4,6 +4,7 @@ import {
     settingsCategories,
     type SettingsCategory
 } from '../lib/settingsCatalog'
+import { Section } from './Section'
 import { useEffect, useState } from 'react'
 import {
     preferenceSchema,
@@ -125,6 +126,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const matches = Object.entries(preferenceSchema).filter(
         ([key]) =>
             key !== 'rules' &&
+            !key.startsWith('securityTests.') &&
             !isNoisePatternsPreferenceKey(key) &&
             !isAuthTestsPreferenceKey(key) &&
             matchesSetting(key, query)
@@ -445,6 +447,16 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                 )
                             })}
                         </div>
+                    )}
+                    {values && (category === 'all' || category === 'security') && (
+                        <SecurityTestsSettings
+                            values={values}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
                     )}
                     {!values ? (
                         <p className="muted">{zh ? '正在加载设置…' : 'Loading settings…'}</p>
@@ -855,4 +867,152 @@ function sampleRequest(token: string): string {
     if (token.startsWith('.')) return `https://example.com/assets/sample${token}`
     const host = token.startsWith('*.') ? `api.${token.slice(2)}` : token
     return `https://${host}/resource`
+}
+
+/**
+ * Collapsible Security Tests section: rate-limiting and safety controls for
+ * automated (fuzzer / scanner) requests only. Values are persisted globally.
+ */
+function SecurityTestsSettings({
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const [errors, setErrors] = useState<Record<string, string>>({})
+    const locale = zh ? 'zh' : 'en'
+    const clearError = (key: string) =>
+        setErrors((old) => {
+            const next = { ...old }
+            delete next[key]
+            return next
+        })
+    const labelOf = (key: string) => settingsCatalog[key]?.[locale] ?? key
+    const hintOf = (key: string) => preferenceDescriptions[key][locale]
+    const shown = (key: string) => drafts[key] ?? String(values[key] ?? '')
+    const note = zh
+        ? 'Solo aplica a peticiones generadas automáticamente (fuzzer y futuros escáneres); no al proxy manual ni al repetidor.'
+        : 'Applies to fuzzer and automated tests only; not to the manual proxy or Repeater.'
+
+    const parse = (raw: string): number | null => {
+        const n = Number(raw.trim())
+        return Number.isFinite(n) ? n : null
+    }
+    const problem = (
+        key: string,
+        min: number | undefined,
+        max: number | undefined,
+        value: number | null
+    ) => {
+        if (value === null) return null
+        if (!Number.isFinite(value)) return zh ? 'Ingrese un número' : 'Enter a number'
+        if (min !== undefined && value < min) return zh ? `Mínimo ${min}` : `Minimum ${min}`
+        if (max !== undefined && value > max) return zh ? `Máximo ${max}` : `Maximum ${max}`
+        return null
+    }
+    const commit = (key: string, min: number | undefined, max: number | undefined) => {
+        clearError(key)
+        const raw = drafts[key]
+        if (raw === undefined) return
+        const value = raw.trim() === '' ? null : parse(raw)
+        const bad = problem(key, min, max, value)
+        if (bad) {
+            setErrors((old) => ({ ...old, [key]: bad }))
+            return
+        }
+        save(key, value)
+    }
+
+    return (
+        <Section id="securityTests" title={zh ? 'Pruebas de seguridad' : 'Security Tests'}>
+            <p className="settings-description muted">{note}</p>
+            <div className="settings-field">
+                {[
+                    { key: 'securityTests.delayMs', min: 0, max: 60000, placeholder: '0' },
+                    { key: 'securityTests.jitterMs', min: 0, max: 10000, placeholder: '0' },
+                    { key: 'securityTests.maxConcurrent', min: 1, max: 50, placeholder: '1' },
+                    { key: 'securityTests.timeoutMs', min: 1000, max: 120000, placeholder: '30000' }
+                ].map((field) => (
+                    <div key={field.key} className="settings-row">
+                        <label htmlFor={`setting-${field.key}`} title={hintOf(field.key)}>
+                            {labelOf(field.key)}
+                        </label>
+                        <input
+                            id={`setting-${field.key}`}
+                            type="text"
+                            min={field.min}
+                            max={field.max}
+                            placeholder={field.placeholder}
+                            value={shown(field.key)}
+                            disabled={pending}
+                            onChange={(e) => {
+                                clearError(field.key)
+                                setDrafts({ ...drafts, [field.key]: e.target.value })
+                            }}
+                            onBlur={() => commit(field.key, field.min, field.max)}
+                        />
+                        {errors[field.key] && (
+                            <span className="settings-error">{errors[field.key]}</span>
+                        )}
+                    </div>
+                ))}
+                {[
+                    { key: 'securityTests.rps', min: 1, placeholder: '' },
+                    { key: 'securityTests.stopOnFailures', min: 1, placeholder: '10' }
+                ].map((field) => (
+                    <div key={field.key} className="settings-row">
+                        <label htmlFor={`setting-${field.key}`} title={hintOf(field.key)}>
+                            {labelOf(field.key)}
+                        </label>
+                        <input
+                            id={`setting-${field.key}`}
+                            type="text"
+                            min={field.min}
+                            placeholder={field.placeholder}
+                            value={shown(field.key)}
+                            disabled={pending}
+                            onChange={(e) => {
+                                clearError(field.key)
+                                setDrafts({ ...drafts, [field.key]: e.target.value })
+                            }}
+                            onBlur={() => commit(field.key, field.min, undefined)}
+                        />
+                        <span className="settings-muted">
+                            {zh ? ' (vacío = deshabilitado)' : ' (empty = disabled)'}
+                        </span>
+                        {errors[field.key] && (
+                            <span className="settings-error">{errors[field.key]}</span>
+                        )}
+                    </div>
+                ))}
+                <div className="settings-row">
+                    <label
+                        className="settings-checkbox"
+                        title={hintOf('securityTests.respectRobots')}
+                    >
+                        <input
+                            id="setting-securityTests.respectRobots"
+                            type="checkbox"
+                            checked={Boolean(values['securityTests.respectRobots'])}
+                            disabled={pending}
+                            onChange={(e) => {
+                                clearError('securityTests.respectRobots')
+                                save('securityTests.respectRobots', e.target.checked)
+                            }}
+                        />
+                        {labelOf('securityTests.respectRobots')}
+                    </label>
+                </div>
+            </div>
+        </Section>
+    )
 }

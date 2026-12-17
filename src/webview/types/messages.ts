@@ -201,6 +201,8 @@ export type HostMessage =
           reset?: boolean
           result?: FuzzResult
           error?: string
+          /** One-time notice shown at the start of a run (e.g. active global delay). */
+          notice?: string
       }
     /** One session × method cell per matrix combination. */
     | { type: 'matrixResult'; results: MatrixCell[] }

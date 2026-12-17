@@ -90,6 +90,7 @@ export function useTraffic() {
         total: number
         results: FuzzResult[]
         error?: string
+        notice?: string
     }>({ running: false, done: 0, total: 0, results: [] })
     /** Sessions from `tapline.sessions` preference. */
     const [sessions, setSessionsState] = useState<Session[]>(() => state().sessions ?? [])
@@ -292,7 +293,8 @@ export function useTraffic() {
                             : message.result
                               ? [...previous.results, message.result].slice(-200)
                               : previous.results,
-                        error: message.error
+                        error: message.error,
+                        notice: message.notice
                     }))
                     return
                 case 'sessions':

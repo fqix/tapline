@@ -61,6 +61,7 @@ export interface FuzzReport {
     reset?: boolean
     result?: FuzzResult
     error?: string
+    runNotice?: string
 }
 
 export interface FuzzRun {
@@ -155,7 +156,9 @@ export function startFuzz({
     calibrate = false,
     oobUrl,
     mode = 'sniper',
-    markerToSet
+    markerToSet,
+    /** One-time notice shown at the start of the run (e.g. active global delay). */
+    runNotice
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -172,6 +175,8 @@ export function startFuzz({
     mode?: AttackMode
     /** Marker index → set index (0-based into `lists`) for Pitchfork/Cluster bomb. */
     markerToSet?: Record<number, number>
+    /** One-time notice shown at the start of the run (e.g. active global delay). */
+    runNotice?: string
 }): FuzzRun {
     const targetDomain = targetDomainOf(request.url)
     const delay = Math.max(0, Math.floor(delayMs))
@@ -263,7 +268,7 @@ export function startFuzz({
             })
             return
         }
-        report({ running: true, done: 0, total, reset: true })
+        report({ running: true, done: 0, total, reset: true, runNotice: runNotice ?? undefined })
         // Auto-calibration: random payloads show which status/size replies are just noise.
         const baseline: { status: number; bytes: number }[] = []
         if (calibrate && !variants) {

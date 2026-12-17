@@ -198,6 +198,54 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: true,
         description: 'Enable the "Test bypass WAF" security module for WAF-detected requests.'
     },
+    'securityTests.delayMs': {
+        type: 'integer',
+        minimum: 0,
+        maximum: 60000,
+        default: 0,
+        description: 'Delay between automatically generated requests, in ms.'
+    },
+    'securityTests.jitterMs': {
+        type: 'integer',
+        minimum: 0,
+        maximum: 10000,
+        default: 0,
+        description:
+            'Extra random delay added to each request, in ms (actual = delay + random(0, jitter)). Negative values clamp to 0.'
+    },
+    'securityTests.maxConcurrent': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 50,
+        default: 1,
+        description: 'Maximum automated requests in flight at once.'
+    },
+    'securityTests.rps': {
+        type: ['integer', 'null'],
+        minimum: 1,
+        default: null,
+        description:
+            'Maximum automated requests per second; empty disables it. The most restrictive of delay and RPS wins.'
+    },
+    'securityTests.stopOnFailures': {
+        type: ['integer', 'null'],
+        minimum: 1,
+        default: 10,
+        description:
+            'Stop after N consecutive failures (5xx, timeout, refused connection); empty disables it.'
+    },
+    'securityTests.respectRobots': {
+        type: 'boolean',
+        default: false,
+        description: 'Respect robots.txt during automated tests.'
+    },
+    'securityTests.timeoutMs': {
+        type: 'integer',
+        minimum: 1000,
+        maximum: 120000,
+        default: 30000,
+        description: 'Default timeout per automated request, in ms.'
+    },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),
@@ -576,6 +624,34 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'securityTests.waf': {
         en: 'Enable the "Test bypass WAF" security module for WAF-detected requests.',
         zh: '为 WAF 检测到的请求启用“测试绕过 WAF”安全模块。'
+    },
+    'securityTests.delayMs': {
+        en: 'Delay between automatically generated requests, in ms.',
+        zh: '延迟自动生成请求之间的时间，毫秒。'
+    },
+    'securityTests.jitterMs': {
+        en: 'Extra random delay added to each request, in ms (actual = delay + random(0, jitter)). Negative values clamp to 0.',
+        zh: '每个请求额外增加的随机延迟，毫秒（实际 = delay + random(0, jitter)). 负值会被截断为 0。'
+    },
+    'securityTests.maxConcurrent': {
+        en: 'Maximum automated requests in flight at once.',
+        zh: '同时在飞行的自动请求最大数。'
+    },
+    'securityTests.rps': {
+        en: 'Maximum automated requests per second; empty disables it. The most restrictive of delay and RPS wins.',
+        zh: '每秒自动请求数上限；留空表示禁用。延迟与 RPS 限制中最严格的生效。'
+    },
+    'securityTests.stopOnFailures': {
+        en: 'Stop after N consecutive failures (5xx, timeout, refused connection); empty disables it.',
+        zh: '连续 N 次失败（5xx、超时、连接被拒绝）后停止；留空表示禁用。'
+    },
+    'securityTests.respectRobots': {
+        en: 'Respect robots.txt during automated tests.',
+        zh: '自动测试期间遵守 robots.txt。'
+    },
+    'securityTests.timeoutMs': {
+        en: 'Default timeout per automated request, in ms.',
+        zh: '每个自动请求的默认超时时间，毫秒。'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [

@@ -792,11 +792,21 @@ export class TrafficPanel implements vscode.Disposable {
                         request: message.start.request,
                         mode: message.start.mode,
                         markerToSet: message.start.markerToSet,
-                        delayMs: message.start.delayMs,
+                        delayMs: Math.max(
+                            preferences.get<number>('securityTests.delayMs', 0),
+                            message.start.delayMs ?? 0
+                        ),
                         calibrate: message.start.calibrate,
                         oobUrl: oob.url,
                         send: (request) => this.actions.fuzz(request),
-                        report: (status) => this.post({ type: 'fuzzStatus', ...status })
+                        report: (status) => this.post({ type: 'fuzzStatus', ...status }),
+                        runNotice:
+                            preferences.get<number>('securityTests.delayMs', 0) > 0
+                                ? `Delaying ${preferences.get<number>(
+                                      'securityTests.delayMs',
+                                      0
+                                  )} ms between requests (Settings → Security Tests)`
+                                : undefined
                     })
                     this.fuzzRun = run
                     void run.finished.finally(() => {

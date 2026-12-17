@@ -760,6 +760,25 @@ export interface Settings {
     protoFiles: string[]
     /** Interception rules, applied in order. */
     rules: Rule[]
+    /** Rate-limiting and safety controls for automated (fuzzer/scanner) requests only. */
+    securityTests: SecurityTests
+}
+
+export interface SecurityTests {
+    /** Delay between automatically generated requests, in ms. */
+    delayMs: number
+    /** Extra random delay added to each request, in ms; actual = delay + random(0, jitter). */
+    jitterMs: number
+    /** Maximum automated requests in flight at once. */
+    maxConcurrent: number
+    /** Maximum automated requests per second; null disables it. */
+    rps: number | null
+    /** Stop after N consecutive failures; null disables it. */
+    stopOnFailures: number | null
+    /** Respect robots.txt during automated tests. */
+    respectRobots: boolean
+    /** Default timeout per automated request, in ms. */
+    timeoutMs: number
 }
 
 export const defaultSettings: Settings = {
@@ -774,7 +793,16 @@ export const defaultSettings: Settings = {
     mcpAnalysisRequestLimit: 15,
     mcpRuleChanges: false,
     protoFiles: [],
-    rules: []
+    rules: [],
+    securityTests: {
+        delayMs: 0,
+        jitterMs: 0,
+        maxConcurrent: 1,
+        rps: null,
+        stopOnFailures: 10,
+        respectRobots: false,
+        timeoutMs: 30000
+    }
 }
 
 export interface LogEntry {
