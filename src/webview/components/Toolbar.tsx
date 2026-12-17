@@ -73,7 +73,9 @@ export function Toolbar({
     intercepting,
     onIntercepting,
     hiddenHeaders,
-    onToggleHiddenHeaders
+    onToggleHiddenHeaders,
+    running,
+    onClearTraffic
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -93,7 +95,10 @@ export function Toolbar({
     authDraft?: ComposeDraft | null
     /** Whether every request and response is held at a breakpoint. */
     intercepting: boolean
+    /** Whether capture is currently running. */
+    running: boolean
     onIntercepting(active: boolean): void
+    onClearTraffic(): void
     hiddenHeaders: HiddenHeadersConfig
     onToggleHiddenHeaders(): void
 }) {
@@ -325,10 +330,25 @@ export function Toolbar({
             )}
             <span className="spacer" />
             <IconButton
+                icon={running ? 'debug-stop' : 'play'}
+                title={running ? t('stopCapture') : t('startCapture')}
+                className={running ? 'capture-stop' : 'capture-start'}
+                onClick={() =>
+                    vscode.postMessage({ type: running ? 'stopCapture' : 'startCapture' })
+                }
+            />
+            <IconButton
                 icon={intercepting ? 'debug-pause' : 'debug-continue'}
                 title={intercepting ? t('interceptActive') : t('interceptInactive')}
                 active={intercepting}
+                className="intercept-button"
                 onClick={() => onIntercepting(!intercepting)}
+            />
+            <IconButton
+                icon="trash"
+                title={t('clearTraffic')}
+                className="clear-traffic"
+                onClick={onClearTraffic}
             />
             <IconButton
                 icon="send"

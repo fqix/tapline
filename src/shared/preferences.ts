@@ -239,6 +239,14 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: false,
         description: 'Respect robots.txt during automated tests.'
     },
+    'securityTests.pathDepth': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 5,
+        default: 1,
+        description:
+            'Recursion depth for path wordlist combinations (1 = single level, 2 = two levels, etc.).'
+    },
     'securityTests.timeoutMs': {
         type: 'integer',
         minimum: 1000,
@@ -648,6 +656,10 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'securityTests.respectRobots': {
         en: 'Respect robots.txt during automated tests.',
         zh: '自动测试期间遵守 robots.txt。'
+    },
+    'securityTests.pathDepth': {
+        en: 'Recursion depth for path wordlist combinations (1 = single level, 2 = two levels, etc.).',
+        zh: '路径词表组合的递归深度（1 = 单层，2 = 双层，以此类推）。'
     },
     'securityTests.timeoutMs': {
         en: 'Default timeout per automated request, in ms.',

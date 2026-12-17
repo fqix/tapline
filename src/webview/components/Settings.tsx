@@ -30,6 +30,17 @@ import {
 import { vscode } from '../lib/vscode'
 import type { HostMessage } from '../types/messages'
 
+type VscodeProxy = Extract<HostMessage, { type: 'settings' }>['vscodeProxy']
+
+interface SettingSchema {
+    type?: string
+    minimum?: number
+    maximum?: number
+    enum?: string[]
+    items?: { enum?: string[] }
+    [key: string]: unknown
+}
+
 const isProfile = (name: unknown): name is Profile =>
     typeof name === 'string' && (PROFILES as string[]).includes(name)
 
@@ -50,6 +61,16 @@ const authModules: [string, AuthTest[]][] = Object.entries(
     }, {})
 )
 const submoduleOf = (id: string) => id.split('.').slice(1).join('.')
+const authTestsByModule = new Map(authModules)
+const MODULE_OF_CATEGORY: Record<string, string> = {
+    jwt: 'auth::jwt',
+    oauth2_oidc: 'auth::oauth2_oidc',
+    saml: 'auth::saml',
+    wsfed: 'auth::wsfed',
+    cas: 'auth::cas',
+    chain: 'auth::chain',
+    common: 'auth::common'
+}
 
 /** `NAME=value` rows for one set of profiles, resolved against this machine. */
 function VariableTable({ target, profiles }: { target: CaptureTarget; profiles: unknown }) {
@@ -126,7 +147,6 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const matches = Object.entries(preferenceSchema).filter(
         ([key]) =>
             key !== 'rules' &&
-            !key.startsWith('securityTests.') &&
             !isNoisePatternsPreferenceKey(key) &&
             !isAuthTestsPreferenceKey(key) &&
             matchesSetting(key, query)
@@ -136,9 +156,12 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             ? (values[authTestsEnabledPreferenceKey] as string[])
             : AUTH_TEST_IDS
     )
-    const visible = matches.filter(
-        ([key]) => category === 'all' || settingsCatalog[key]?.category === category
-    )
+    const visible = matches.filter(([key]) => {
+        // Security Tests are handled by specialized components when category === 'all'.
+        // When viewing a specific category (fuzzing, waf, bypass403), they show here.
+        if (category === 'all' && key.startsWith('securityTests.')) return false
+        return settingsCatalog[key]?.category === category
+    })
     // Security Tests list is filtered to the modules detected for the selected request.
     // Security Tests list shows every module regardless of the detected auth mechanism.
     const visibleAuthModules = authModules
@@ -240,11 +263,23 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             <span className="settings-count">
                                 {item.id === 'all'
                                     ? matches.length
-                                    : item.id === 'security'
-                                      ? enabledAuthTests.size
-                                      : matches.filter(
-                                            ([key]) => settingsCatalog[key]?.category === item.id
-                                        ).length}
+                                    : [
+                                            'jwt',
+                                            'oauth2_oidc',
+                                            'saml',
+                                            'wsfed',
+                                            'cas',
+                                            'chain',
+                                            'common'
+                                        ].includes(item.id)
+                                      ? authTestsByModule.get(MODULE_OF_CATEGORY[item.id])!.length
+                                      : ['fuzzing', 'waf', 'bypass403'].includes(item.id)
+                                        ? Object.values(settingsCatalog).filter(
+                                              (v) => v.category === item.id
+                                          ).length
+                                        : matches.filter(
+                                              ([key]) => settingsCatalog[key]?.category === item.id
+                                          ).length}
                             </span>
                         </button>
                     ))}
@@ -257,13 +292,28 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     <div className="settings-section-heading">
                         <h3>{categories.find((item) => item.id === category)?.[locale]}</h3>
                         <span className="muted" role="status">
-                            {category === 'security'
-                                ? zh
-                                    ? `${enabledAuthTests.size}/${authTests.length} 项已启用`
-                                    : `${enabledAuthTests.size}/${authTests.length} enabled`
-                                : zh
-                                  ? `${visible.length} 项设置`
-                                  : `${visible.length} settings`}
+                            {[
+                                'jwt',
+                                'oauth2_oidc',
+                                'saml',
+                                'wsfed',
+                                'cas',
+                                'chain',
+                                'common'
+                            ].includes(category)
+                                ? authTestsByModule
+                                      .get(MODULE_OF_CATEGORY[category])!
+                                      .filter((t) => enabledAuthTests.has(t.id)).length +
+                                  '/' +
+                                  authTestsByModule.get(MODULE_OF_CATEGORY[category])!.length +
+                                  (zh ? ' 项已启用' : ' enabled')
+                                : ['fuzzing', 'waf', 'bypass403'].includes(category)
+                                  ? Object.values(settingsCatalog).filter(
+                                        (v) => v.category === category
+                                    ).length
+                                  : zh
+                                    ? `${visible.length} 项设置`
+                                    : `${visible.length} settings`}
                         </span>
                     </div>
                     <p className="settings-save-status" role="status" aria-live="polite">
@@ -363,94 +413,45 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             </p>
                         </div>
                     )}
-                    {category === 'security' && values && (
-                        <div>
-                            <p className="settings-description muted">
-                                {zh
-                                    ? '所有测试默认启用；取消勾选子模块即可停用，取消勾选模块标题可一次性停用整个模块。'
-                                    : 'Every test starts enabled. Uncheck a submodule to disable it, or uncheck a module heading to disable the whole module at once.'}
-                            </p>
-                            {visibleAuthModules.map(([module, tests], i) => {
-                                const enabledCount = tests.filter((t) =>
-                                    enabledAuthTests.has(t.id)
-                                ).length
-                                const toggleModule = (on: boolean) => {
-                                    const next = new Set(enabledAuthTests)
-                                    for (const t of tests) on ? next.add(t.id) : next.delete(t.id)
-                                    save(authTestsEnabledPreferenceKey, [...next])
-                                }
-                                return (
-                                    <div className="settings-field" key={module}>
-                                        <label htmlFor={`auth-module-${module}`}>
-                                            {zh ? '模块' : 'Module'} {i + 1} — {module} (
-                                            {AUTH_MODULE_LABELS[module] ?? module})
-                                        </label>
-                                        <p className="settings-description muted">
-                                            {zh
-                                                ? `${enabledCount}/${tests.length} 项已启用`
-                                                : `${enabledCount}/${tests.length} enabled`}
-                                        </p>
-                                        <input
-                                            id={`auth-module-${module}`}
-                                            type="checkbox"
-                                            aria-label={
-                                                zh
-                                                    ? `启用 ${module} 的全部测试`
-                                                    : `Enable all ${module} tests`
-                                            }
-                                            checked={enabledCount === tests.length}
-                                            ref={(element) => {
-                                                if (element)
-                                                    element.indeterminate =
-                                                        enabledCount > 0 &&
-                                                        enabledCount < tests.length
-                                            }}
-                                            disabled={pending}
-                                            onChange={(e) => toggleModule(e.target.checked)}
-                                        />
-                                        <div className="settings-examples">
-                                            <div className="settings-example-list">
-                                                {tests.map((t) => (
-                                                    <div
-                                                        className="settings-example-item"
-                                                        key={t.id}
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={enabledAuthTests.has(t.id)}
-                                                            disabled={pending}
-                                                            aria-label={
-                                                                zh
-                                                                    ? `启用 ${submoduleOf(t.id)} ${t.title}`
-                                                                    : `Enable ${submoduleOf(t.id)} ${t.title}`
-                                                            }
-                                                            onChange={(e) => {
-                                                                const next = new Set(
-                                                                    enabledAuthTests
-                                                                )
-                                                                if (e.target.checked) next.add(t.id)
-                                                                else next.delete(t.id)
-                                                                save(
-                                                                    authTestsEnabledPreferenceKey,
-                                                                    [...next]
-                                                                )
-                                                            }}
-                                                        />
-                                                        <span className="settings-example">
-                                                            {submoduleOf(t.id)} · {t.title}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )
-                            })}
-                        </div>
+
+                    {category === 'fuzzing' && (
+                        <FuzzingSettings
+                            values={values ?? {}}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
                     )}
-                    {values && (category === 'all' || category === 'security') && (
-                        <SecurityTestsSettings
-                            values={values}
+                    {category === 'waf' && (
+                        <WafSettings
+                            values={values ?? {}}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
+                    )}
+                    {category === 'bypass403' && (
+                        <Bypass403Settings
+                            values={values ?? {}}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
+                    )}
+                    {['jwt', 'oauth2_oidc', 'saml', 'wsfed', 'cas', 'chain', 'common'].includes(
+                        category
+                    ) && (
+                        <AuthModuleSection
+                            module={MODULE_OF_CATEGORY[category]}
+                            tests={authTestsByModule.get(MODULE_OF_CATEGORY[category])!}
+                            enabledAuthTests={enabledAuthTests}
+                            values={values ?? {}}
                             drafts={drafts}
                             setDrafts={setDrafts}
                             save={save}
@@ -460,26 +461,167 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     )}
                     {!values ? (
                         <p className="muted">{zh ? '正在加载设置…' : 'Loading settings…'}</p>
-                    ) : !visible.length && category !== 'security' ? (
-                        <div className="settings-empty">
-                            <p>{zh ? '没有匹配的设置' : 'No matching settings'}</p>
-                            <p className="muted">
-                                {zh
-                                    ? '尝试其他关键词，或查看全部设置。'
-                                    : 'Try another keyword, or view all settings.'}
-                            </p>
-                            <button
-                                type="button"
-                                className="button secondary"
-                                onClick={clearSearch}
-                            >
-                                {zh ? '查看全部设置' : 'View all settings'}
-                            </button>
-                        </div>
+                    ) : category === 'all' ? (
+                        <>
+                            <SettingsCategoryGroup
+                                categoryId="general"
+                                title={zh ? '常规' : 'General'}
+                                visible={visible}
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                setPending={setPending}
+                                pending={pending}
+                                zh={zh}
+                                locale={locale}
+                                selectedExamples={selectedExamples}
+                                setSelectedExamples={setSelectedExamples}
+                                proxy={proxy}
+                                target={target}
+                                setStatus={setStatus}
+                            />
+                            <SettingsCategoryGroup
+                                categoryId="capture"
+                                title={zh ? 'HTTP/HTTPS' : 'HTTP/HTTPS'}
+                                visible={visible}
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                setPending={setPending}
+                                pending={pending}
+                                zh={zh}
+                                locale={locale}
+                                selectedExamples={selectedExamples}
+                                setSelectedExamples={setSelectedExamples}
+                                proxy={proxy}
+                                target={target}
+                                setStatus={setStatus}
+                            />
+                            <SettingsCategoryGroup
+                                categoryId="grpc"
+                                title={'gRPC'}
+                                visible={visible}
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                setPending={setPending}
+                                pending={pending}
+                                zh={zh}
+                                locale={locale}
+                                selectedExamples={selectedExamples}
+                                setSelectedExamples={setSelectedExamples}
+                                proxy={proxy}
+                                target={target}
+                                setStatus={setStatus}
+                            />
+                            <SettingsCategoryGroup
+                                categoryId="oob"
+                                title={zh ? 'OOB' : 'OOB'}
+                                visible={visible}
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                setPending={setPending}
+                                pending={pending}
+                                zh={zh}
+                                locale={locale}
+                                selectedExamples={selectedExamples}
+                                setSelectedExamples={setSelectedExamples}
+                                proxy={proxy}
+                                target={target}
+                                setStatus={setStatus}
+                            />
+                            <SettingsCategoryGroup
+                                categoryId="mcp"
+                                title={'MCP'}
+                                visible={visible}
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                setPending={setPending}
+                                pending={pending}
+                                zh={zh}
+                                locale={locale}
+                                selectedExamples={selectedExamples}
+                                setSelectedExamples={setSelectedExamples}
+                                proxy={proxy}
+                                target={target}
+                                setStatus={setStatus}
+                            />
+                            <SettingsCategoryGroup
+                                categoryId="environment"
+                                title={zh ? '终端与调试' : 'Terminal & Debug'}
+                                visible={visible}
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                setPending={setPending}
+                                pending={pending}
+                                zh={zh}
+                                locale={locale}
+                                selectedExamples={selectedExamples}
+                                setSelectedExamples={setSelectedExamples}
+                                proxy={proxy}
+                                target={target}
+                                setStatus={setStatus}
+                            />
+                            <div className="settings-divider" />
+                            <FuzzingSettings
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                pending={pending}
+                                zh={zh}
+                            />
+                            <div className="settings-category-group">
+                                <h4 className="settings-category-title">
+                                    {zh ? '字典列表' : 'Wordlists'}
+                                </h4>
+                            </div>
+                            <WafSettings
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                pending={pending}
+                                zh={zh}
+                            />
+                            <Bypass403Settings
+                                values={values}
+                                drafts={drafts}
+                                setDrafts={setDrafts}
+                                save={save}
+                                pending={pending}
+                                zh={zh}
+                            />
+                            {authModules.map(([module, tests]) => (
+                                <AuthModuleSection
+                                    key={module}
+                                    module={module}
+                                    tests={tests}
+                                    enabledAuthTests={enabledAuthTests}
+                                    values={values}
+                                    drafts={drafts}
+                                    setDrafts={setDrafts}
+                                    save={save}
+                                    pending={pending}
+                                    zh={zh}
+                                />
+                            ))}
+                            <div className="settings-divider" />
+                        </>
                     ) : (
                         visible.map(([key, schema]) => {
                             const value = values[key]
-                            const description = preferenceDescriptions[key][zh ? 'zh' : 'en']
+                            const description =
+                                preferenceDescriptions[key]?.[zh ? 'zh' : 'en'] ?? ''
                             const noiseGroup = key.startsWith('filter.')
                                 ? NOISE_GROUPS.find((group) => key === `filter.${group.id}`)
                                 : undefined
@@ -502,7 +644,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             const text =
                                 drafts[key] ??
                                 (schema.type === 'array'
-                                    ? (value as string[]).join('\n')
+                                    ? ((value as string[]) ?? []).join('\n')
                                     : schema.type === 'object'
                                       ? JSON.stringify(value, null, 2)
                                       : String(value))
@@ -863,6 +1005,510 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     )
 }
 
+function AuthModuleSection({
+    module,
+    tests,
+    enabledAuthTests,
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    module: string
+    tests: AuthTest[]
+    enabledAuthTests: Set<string>
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const enabledCount = tests.filter((t) => enabledAuthTests.has(t.id)).length
+    const label = AUTH_MODULE_LABELS[module] ?? module
+    const toggleModule = (on: boolean) => {
+        const next = new Set(enabledAuthTests)
+        for (const t of tests) on ? next.add(t.id) : next.delete(t.id)
+        save(authTestsEnabledPreferenceKey, [...next])
+    }
+    return (
+        <div className="settings-field">
+            <label htmlFor={`auth-module-${module}`}>
+                {zh ? '模块' : 'Module'} — {module} ({label})
+            </label>
+            <p className="settings-description muted">
+                {zh
+                    ? `${enabledCount}/${tests.length} 项已启用`
+                    : `${enabledCount}/${tests.length} enabled`}
+            </p>
+            <input
+                id={`auth-module-${module}`}
+                type="checkbox"
+                aria-label={zh ? `启用 ${module} 的全部测试` : `Enable all ${module} tests`}
+                checked={enabledCount === tests.length}
+                ref={(element) => {
+                    if (element)
+                        element.indeterminate = enabledCount > 0 && enabledCount < tests.length
+                }}
+                disabled={pending}
+                onChange={(e) => toggleModule(e.target.checked)}
+            />
+            <div className="settings-examples">
+                <div className="settings-example-list">
+                    {tests.map((t) => (
+                        <div className="settings-example-item" key={t.id}>
+                            <input
+                                type="checkbox"
+                                checked={enabledAuthTests.has(t.id)}
+                                disabled={pending}
+                                aria-label={
+                                    zh
+                                        ? `启用 ${submoduleOf(t.id)} ${t.title}`
+                                        : `Enable ${submoduleOf(t.id)} ${t.title}`
+                                }
+                                onChange={(e) => {
+                                    const next = new Set(enabledAuthTests)
+                                    if (e.target.checked) next.add(t.id)
+                                    else next.delete(t.id)
+                                    save(authTestsEnabledPreferenceKey, [...next])
+                                }}
+                            />
+                            <span className="settings-example">
+                                {submoduleOf(t.id)} · {t.title}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+function SettingItem({
+    key,
+    schema,
+    values,
+    drafts,
+    setDrafts,
+    save,
+    setPending,
+    pending,
+    zh,
+    locale,
+    selectedExamples,
+    setSelectedExamples,
+    proxy,
+    target,
+    setStatus
+}: {
+    key: string
+    schema: SettingSchema
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    setPending: (pending: boolean) => void
+    pending: boolean
+    zh: boolean
+    locale: 'en' | 'zh'
+    selectedExamples: Record<string, string>
+    setSelectedExamples: React.Dispatch<React.SetStateAction<Record<string, string>>>
+    proxy: VscodeProxy
+    target?: CaptureTarget
+    setStatus: (s: string) => void
+}) {
+    const value = values[key]
+    const description = preferenceDescriptions[key]?.[locale] ?? ''
+    const noiseGroup = key.startsWith('filter.')
+        ? NOISE_GROUPS.find((group) => key === `filter.${group.id}`)
+        : undefined
+    const patternsKey = noiseGroup ? noisePatternsPreferenceKey(noiseGroup.id) : undefined
+    const enabledPatterns = new Set(
+        noiseGroup
+            ? (Array.isArray(values[patternsKey!])
+                  ? (values[patternsKey!] as string[])
+                  : Boolean(value)
+                    ? noiseGroup.tokens
+                    : []
+              ).filter((token) => noiseGroup.tokens.includes(token))
+            : []
+    )
+    const selectedExample = noiseGroup ? selectedExamples[noiseGroup.id] : undefined
+    const text =
+        drafts[key] ??
+        (schema.type === 'array'
+            ? ((value as string[]) ?? []).join('\n')
+            : schema.type === 'object'
+              ? JSON.stringify(value, null, 2)
+              : String(value))
+    return (
+        <div className="settings-field" key={key}>
+            <label htmlFor={`setting-${key}`}>{settingsCatalog[key]?.[locale] ?? key}</label>
+            <p className="settings-description muted" id={`description-${key}`}>
+                {description}
+            </p>
+            {noiseGroup ? (
+                <input
+                    id={`setting-${key}`}
+                    aria-describedby={`description-${key}`}
+                    type="checkbox"
+                    checked={enabledPatterns.size === noiseGroup.tokens.length}
+                    ref={(element) => {
+                        if (element)
+                            element.indeterminate =
+                                enabledPatterns.size > 0 &&
+                                enabledPatterns.size < noiseGroup.tokens.length
+                    }}
+                    disabled={pending}
+                    onChange={(e) =>
+                        save(patternsKey!, e.target.checked ? [...noiseGroup.tokens] : [])
+                    }
+                />
+            ) : schema.type === 'boolean' ? (
+                <input
+                    id={`setting-${key}`}
+                    aria-describedby={`description-${key}`}
+                    type="checkbox"
+                    checked={Boolean(value)}
+                    disabled={pending}
+                    onChange={(e) => save(key, e.target.checked)}
+                />
+            ) : (
+                <>
+                    {schema.enum ? (
+                        <select
+                            id={`setting-${key}`}
+                            aria-describedby={`description-${key}`}
+                            value={String(value)}
+                            disabled={pending}
+                            onChange={(e) => save(key, e.target.value)}
+                        >
+                            {schema.enum.map((option) => (
+                                <option key={option} value={option}>
+                                    {key === 'mcp.analysisTrigger'
+                                        ? option === 'auto'
+                                            ? zh
+                                                ? '自动'
+                                                : 'Auto'
+                                            : zh
+                                              ? '手动'
+                                              : 'Manual'
+                                        : key === 'mcp.analysisMode'
+                                          ? option === 'off'
+                                              ? zh
+                                                  ? '关闭'
+                                                  : 'Off'
+                                              : option === 'metadata'
+                                                ? zh
+                                                    ? '元数据和请求头'
+                                                    : 'Metadata and headers'
+                                                : zh
+                                                  ? '完整请求和响应'
+                                                  : 'Full request and response'
+                                          : key === 'mcp.analysisScope'
+                                            ? option === 'targets'
+                                                ? zh
+                                                    ? '仅目标'
+                                                    : 'Targets'
+                                                : zh
+                                                  ? '全部请求'
+                                                  : 'All'
+                                            : option}
+                                </option>
+                            ))}
+                        </select>
+                    ) : schema.type === 'integer' ? (
+                        <input
+                            id={`setting-${key}`}
+                            aria-describedby={`description-${key}`}
+                            type="number"
+                            min={schema.minimum}
+                            max={schema.maximum}
+                            value={text}
+                            onChange={(e) =>
+                                setDrafts({
+                                    ...drafts,
+                                    [key]: e.target.value
+                                })
+                            }
+                        />
+                    ) : schema.type === 'string' ? (
+                        <>
+                            <input
+                                id={`setting-${key}`}
+                                aria-describedby={`description-${key}`}
+                                type="text"
+                                placeholder={
+                                    key === 'hiddenHeaders.list'
+                                        ? 'User-Agent, Sec-Fetch-*, Sec-Ch-Ua-*'
+                                        : undefined
+                                }
+                                value={text}
+                                disabled={pending}
+                                onChange={(e) =>
+                                    setDrafts({
+                                        ...drafts,
+                                        [key]: e.target.value
+                                    })
+                                }
+                            />
+                            {key === 'hiddenHeaders.list' && (
+                                <small className="muted">
+                                    {zh
+                                        ? '使用 Prefix-* 按前缀匹配；否则精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
+                                        : 'Use Prefix-* for prefix matching; otherwise exact (case-insensitive). Empty hides nothing.'}
+                                </small>
+                            )}
+                        </>
+                    ) : (
+                        <textarea
+                            id={`setting-${key}`}
+                            aria-describedby={`description-${key}`}
+                            rows={schema.type === 'object' ? 12 : 3}
+                            value={text}
+                            onChange={(e) =>
+                                setDrafts({
+                                    ...drafts,
+                                    [key]: e.target.value
+                                })
+                            }
+                        />
+                    )}
+                    {schema.type === 'array' && (
+                        <small className="muted">
+                            {zh ? '每行一项' : 'One item per line'}
+                            {schema.items?.enum ? `: ${schema.items.enum.join(', ')}` : ''}
+                        </small>
+                    )}
+                    {target && key === 'terminal.profiles' && (
+                        <EnvironmentPreview value={value} target={target} zh={zh} />
+                    )}
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={pending || drafts[key] === undefined}
+                        onClick={() => {
+                            try {
+                                const parsed =
+                                    schema.type === 'integer'
+                                        ? text.trim()
+                                            ? Number(text)
+                                            : NaN
+                                        : schema.type === 'string'
+                                          ? text.trim()
+                                          : schema.type === 'array'
+                                            ? text
+                                                  .split('\n')
+                                                  .map((s) => s.trim())
+                                                  .filter(Boolean)
+                                            : JSON.parse(text)
+                                save(key, parsed)
+                            } catch {
+                                setStatus(zh ? '请输入有效 JSON' : 'Enter valid JSON')
+                            }
+                        }}
+                    >
+                        {zh ? '保存' : 'Save'}
+                    </button>
+                </>
+            )}
+            {noiseGroup && (
+                <div className="settings-examples">
+                    <small className="muted">
+                        {zh ? '匹配的域名和扩展名示例' : 'Matching host and extension examples'}
+                    </small>
+                    <div className="settings-example-list">
+                        {noiseGroup.tokens.map((token) => (
+                            <div className="settings-example-item" key={token}>
+                                <input
+                                    type="checkbox"
+                                    checked={enabledPatterns.has(token)}
+                                    disabled={pending}
+                                    aria-label={zh ? `启用 ${token}` : `Enable ${token}`}
+                                    onChange={(e) => {
+                                        const next = new Set(enabledPatterns)
+                                        if (e.target.checked) next.add(token)
+                                        else next.delete(token)
+                                        save(patternsKey!, [...next])
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className="settings-example"
+                                    aria-expanded={selectedExample === token}
+                                    aria-controls={`filter-example-${noiseGroup.id}`}
+                                    onClick={() =>
+                                        setSelectedExamples((previous) => ({
+                                            ...previous,
+                                            [noiseGroup.id]:
+                                                previous[noiseGroup.id] === token ? '' : token
+                                        }))
+                                    }
+                                >
+                                    {token}
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                    <p
+                        className="settings-example-match muted"
+                        id={`filter-example-${noiseGroup.id}`}
+                        aria-live="polite"
+                    >
+                        {selectedExample
+                            ? `${zh ? '示例请求' : 'Example request'}: ${sampleRequest(selectedExample)} — ${
+                                  enabledPatterns.has(selectedExample)
+                                      ? zh
+                                          ? '启用此过滤器时会隐藏'
+                                          : 'hidden while this filter is enabled'
+                                      : zh
+                                        ? '停用此过滤器时会显示'
+                                        : 'shown while this filter is disabled'
+                              }`
+                            : zh
+                              ? '点击示例查看会被匹配的请求。'
+                              : 'Click an example to see a request it matches.'}
+                    </p>
+                </div>
+            )}
+            {key === 'port' && (
+                <div className="settings-proxy-actions">
+                    <p className="muted">
+                        {zh
+                            ? 'VS Code 用户级代理，影响共用用户配置的窗口。跟随当前抓包端口，停止或退出时恢复原用户设置。移除仅清除用户级覆盖。HTTPS 解密需要信任 Tapline 根证书。'
+                            : 'VS Code user proxy, shared by windows using this profile. Follows the live capture port and restores the previous user setting on stop or exit. Remove clears only the user override. HTTPS decryption requires trusting the Tapline root certificate.'}
+                    </p>
+                    <p className="muted">
+                        {proxy?.canSet
+                            ? `http://127.0.0.1:${target?.port}`
+                            : zh
+                              ? '请先开始抓包'
+                              : 'Start capture first'}
+                        {' · '}
+                        {proxy?.configured
+                            ? zh
+                                ? '已配置用户代理'
+                                : 'User proxy configured'
+                            : zh
+                              ? '未配置用户代理'
+                              : 'No user proxy configured'}
+                    </p>
+                    <p className="muted">
+                        {zh ? '生效代理' : 'Effective proxy'}:{' '}
+                        {proxy?.effective || (zh ? '默认 / 系统' : 'Default / system')}
+                        {' · '}
+                        {proxy?.scope === 'user'
+                            ? zh
+                                ? '用户级'
+                                : 'User'
+                            : zh
+                              ? '工作区覆盖；请在工作区设置中修改'
+                              : 'Workspace override; edit in workspace settings'}
+                        {proxy?.effective &&
+                            !proxy.matches &&
+                            (zh ? ' · 与当前抓包端口不同' : ' · Differs from current capture port')}
+                    </p>
+                    <div className="settings-proxy-buttons" aria-busy={pending}>
+                        <button
+                            type="button"
+                            className="button"
+                            disabled={pending || !proxy?.canSet}
+                            onClick={() => {
+                                setPending(true)
+                                setStatus(zh ? '正在设置代理…' : 'Setting proxy…')
+                                vscode.postMessage({
+                                    type: 'setVSCodeProxy'
+                                })
+                            }}
+                        >
+                            {zh ? '设置 VS Code 代理' : 'Set VS Code proxy'}
+                        </button>
+                        <button
+                            type="button"
+                            className="button secondary"
+                            disabled={pending || !proxy?.configured}
+                            onClick={() => {
+                                setPending(true)
+                                setStatus(zh ? '正在移除代理…' : 'Removing proxy…')
+                                vscode.postMessage({
+                                    type: 'removeVSCodeProxy'
+                                })
+                            }}
+                        >
+                            {zh ? '移除用户级代理' : 'Remove user proxy'}
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    )
+}
+
+function SettingsCategoryGroup({
+    categoryId,
+    title,
+    visible,
+    values,
+    drafts,
+    setDrafts,
+    save,
+    setPending,
+    pending,
+    zh,
+    locale,
+    selectedExamples,
+    setSelectedExamples,
+    proxy,
+    target,
+    setStatus
+}: {
+    categoryId: string
+    title: string
+    visible: [string, unknown][]
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    setPending: (pending: boolean) => void
+    pending: boolean
+    zh: boolean
+    locale: 'en' | 'zh'
+    selectedExamples: Record<string, string>
+    setSelectedExamples: React.Dispatch<React.SetStateAction<Record<string, string>>>
+    proxy: VscodeProxy
+    target?: CaptureTarget
+    setStatus: (s: string) => void
+}) {
+    const groupVisible = visible.filter(([k]) => settingsCatalog[k]?.category === categoryId)
+    if (!groupVisible.length) return null
+    return (
+        <div className="settings-category-group">
+            <h4 className="settings-category-title">{title}</h4>
+            {groupVisible.map(([key, schema]) => (
+                <SettingItem
+                    key={key}
+                    schema={schema as SettingSchema}
+                    values={values}
+                    drafts={drafts}
+                    setDrafts={setDrafts}
+                    save={save}
+                    setPending={setPending}
+                    pending={pending}
+                    zh={zh}
+                    locale={locale}
+                    selectedExamples={selectedExamples}
+                    setSelectedExamples={setSelectedExamples}
+                    proxy={proxy}
+                    target={target}
+                    setStatus={setStatus}
+                />
+            ))}
+        </div>
+    )
+}
+
 function sampleRequest(token: string): string {
     if (token.startsWith('.')) return `https://example.com/assets/sample${token}`
     const host = token.startsWith('*.') ? `api.${token.slice(2)}` : token
@@ -870,10 +1516,9 @@ function sampleRequest(token: string): string {
 }
 
 /**
- * Collapsible Security Tests section: rate-limiting and safety controls for
- * automated (fuzzer / scanner) requests only. Values are persisted globally.
+ * Shared state and helpers for the fuzzing / WAF / 401-403 settings sections.
  */
-function SecurityTestsSettings({
+function useFuzzFieldUI({
     values,
     drafts,
     setDrafts,
@@ -897,12 +1542,11 @@ function SecurityTestsSettings({
             return next
         })
     const labelOf = (key: string) => settingsCatalog[key]?.[locale] ?? key
-    const hintOf = (key: string) => preferenceDescriptions[key][locale]
+    const hintOf = (key: string) => preferenceDescriptions[key]?.[locale] ?? ''
     const shown = (key: string) => drafts[key] ?? String(values[key] ?? '')
     const note = zh
         ? 'Solo aplica a peticiones generadas automáticamente (fuzzer y futuros escáneres); no al proxy manual ni al repetidor.'
         : 'Applies to fuzzer and automated tests only; not to the manual proxy or Repeater.'
-
     const parse = (raw: string): number | null => {
         const n = Number(raw.trim())
         return Number.isFinite(n) ? n : null
@@ -931,15 +1575,41 @@ function SecurityTestsSettings({
         }
         save(key, value)
     }
+    return { errors, setErrors, clearError, labelOf, hintOf, shown, note, commit }
+}
 
+function FuzzingSettings({
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const { errors, clearError, labelOf, hintOf, shown, note, commit } = useFuzzFieldUI({
+        values,
+        drafts,
+        setDrafts,
+        save,
+        pending,
+        zh
+    })
     return (
-        <Section id="securityTests" title={zh ? 'Pruebas de seguridad' : 'Security Tests'}>
+        <Section id="fuzzing" title={zh ? '模糊测试' : 'Fuzzing'}>
             <p className="settings-description muted">{note}</p>
             <div className="settings-field">
                 {[
                     { key: 'securityTests.delayMs', min: 0, max: 60000, placeholder: '0' },
                     { key: 'securityTests.jitterMs', min: 0, max: 10000, placeholder: '0' },
                     { key: 'securityTests.maxConcurrent', min: 1, max: 50, placeholder: '1' },
+                    { key: 'securityTests.pathDepth', min: 1, max: 5, placeholder: '1' },
                     { key: 'securityTests.timeoutMs', min: 1000, max: 120000, placeholder: '30000' }
                 ].map((field) => (
                     <div key={field.key} className="settings-row">
@@ -1011,6 +1681,101 @@ function SecurityTestsSettings({
                         />
                         {labelOf('securityTests.respectRobots')}
                     </label>
+                </div>
+            </div>
+        </Section>
+    )
+}
+
+function WafSettings({
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const { clearError, labelOf, hintOf, shown, commit } = useFuzzFieldUI({
+        values,
+        drafts,
+        setDrafts,
+        save,
+        pending,
+        zh
+    })
+    return (
+        <Section id="waf" title={zh ? 'WAF 测试' : 'WAF'}>
+            <div className="settings-field">
+                <div className="settings-row">
+                    <label htmlFor="setting-securityTests.waf" title={hintOf('securityTests.waf')}>
+                        {labelOf('securityTests.waf')}
+                    </label>
+                    <input
+                        id="setting-securityTests.waf"
+                        type="checkbox"
+                        checked={Boolean(values['securityTests.waf'])}
+                        disabled={pending}
+                        onChange={(e) => {
+                            clearError('securityTests.waf')
+                            save('securityTests.waf', e.target.checked)
+                        }}
+                    />
+                </div>
+            </div>
+        </Section>
+    )
+}
+
+function Bypass403Settings({
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const { clearError, labelOf, hintOf, shown, commit } = useFuzzFieldUI({
+        values,
+        drafts,
+        setDrafts,
+        save,
+        pending,
+        zh
+    })
+    return (
+        <Section id="bypass403" title={zh ? '绕过 401/403' : '401/403 bypass'}>
+            <div className="settings-field">
+                <div className="settings-row">
+                    <label
+                        htmlFor="setting-securityTests.bypass403"
+                        title={hintOf('securityTests.bypass403')}
+                    >
+                        {labelOf('securityTests.bypass403')}
+                    </label>
+                    <input
+                        id="setting-securityTests.bypass403"
+                        type="checkbox"
+                        checked={Boolean(values['securityTests.bypass403'])}
+                        disabled={pending}
+                        onChange={(e) => {
+                            clearError('securityTests.bypass403')
+                            save('securityTests.bypass403', e.target.checked)
+                        }}
+                    />
                 </div>
             </div>
         </Section>

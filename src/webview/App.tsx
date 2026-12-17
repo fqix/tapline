@@ -10,7 +10,6 @@ import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
-import { Projects } from './components/Projects'
 import { useTraffic } from './hooks/useTraffic'
 import { isNoise } from '../shared/noise'
 import { isTargetRequest } from '../shared/targets'
@@ -68,13 +67,7 @@ export function App() {
         oobStop,
         intercepting,
         setIntercepting,
-        projects,
-        activeProjectId,
-        dirtyProject,
-        createProject,
-        saveProject,
-        loadProject,
-        deleteProject
+        captureRunning
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -324,7 +317,9 @@ export function App() {
                 oob={oob}
                 authDraft={draft}
                 intercepting={intercepting}
+                running={captureRunning}
                 onIntercepting={setIntercepting}
+                onClearTraffic={() => vscode.postMessage({ type: 'clearTraffic' })}
                 hiddenHeaders={hiddenHeaders}
                 onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}
             />
@@ -332,15 +327,6 @@ export function App() {
                 layout={layout}
                 first={
                     <>
-                        <Projects
-                            projects={projects}
-                            activeProjectId={activeProjectId}
-                            dirtyProject={dirtyProject}
-                            createProject={createProject}
-                            saveProject={saveProject}
-                            loadProject={loadProject}
-                            deleteProject={deleteProject}
-                        />
                         <SequenceTable
                             rows={visible}
                             total={rows.size}

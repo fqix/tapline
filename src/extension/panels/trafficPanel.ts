@@ -1,8 +1,8 @@
 import { preferences } from '../preferences'
 import * as vscode from 'vscode'
 import { randomBytes } from 'node:crypto'
-import { readFile, realpath } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
+import { readFile, realpath, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { importCurl } from '../../utils/curl'
 import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from '../fuzzing'
 import type { AgentClient } from '../client'
@@ -42,8 +42,12 @@ import {
     listProjects,
     loadProject,
     makeProjectId,
+    projectsRoot,
+    projectDir,
+    readMeta,
     saveProject,
-    setActiveProjectId
+    setActiveProjectId,
+    META_FILE
 } from '../projects'
 import { DEFAULT_HIDDEN_HEADERS, normalizeHiddenHeaders } from '../../shared/hiddenHeaders'
 
@@ -186,6 +190,7 @@ export class TrafficPanel implements vscode.Disposable {
                         type: 'interceptors',
                         active: event.active,
                         intercepting: event.intercepting,
+                        running: this.client.running,
                         requestInterceptors: event.requestInterceptors,
                         responseInterceptors: event.responseInterceptors
                     })
@@ -270,6 +275,7 @@ export class TrafficPanel implements vscode.Disposable {
                 type: 'interceptors',
                 active: result.active,
                 intercepting: result.intercepting,
+                running: this.client.running,
                 requestInterceptors: result.requests,
                 responseInterceptors: result.responses
             })
@@ -350,6 +356,86 @@ export class TrafficPanel implements vscode.Disposable {
         } catch {
             // Storage not ready (e.g. under test without globalStorageUri); projects stay empty.
         }
+    }
+
+    async createProject(name: string) {
+        const meta = await createProject(this.context, name)
+        this.activeProjectId = meta.id
+        this.dirtyProject = false
+        await setActiveProjectId(this.context, meta.id)
+        this.postProjectActive()
+        await this.postProjects()
+    }
+
+    async loadProject(id: string) {
+        if (this.activeProjectId && this.dirtyProject) {
+            const confirmed = await vscode.window.showWarningMessage(
+                vscode.l10n.t('The active project has unsaved changes. Load anyway?'),
+                { modal: true },
+                vscode.l10n.t('Load'),
+                vscode.l10n.t('Cancel')
+            )
+            if (confirmed !== vscode.l10n.t('Load')) return
+        }
+        await loadProject(this.context, this.client, id)
+        this.activeProjectId = id
+        this.dirtyProject = false
+        await setActiveProjectId(this.context, id)
+        this.postProjectActive()
+        await this.postProjects()
+        this.postTargets()
+        this.postSessions()
+    }
+
+    async deleteProject(id: string) {
+        const confirmed = await vscode.window.showWarningMessage(
+            vscode.l10n.t('Delete project "{0}"? This cannot be undone.', id),
+            { modal: true },
+            vscode.l10n.t('Delete'),
+            vscode.l10n.t('Cancel')
+        )
+        if (confirmed !== vscode.l10n.t('Delete')) return
+        await deleteProject(this.context, id)
+        if (this.activeProjectId === id) {
+            this.activeProjectId = undefined
+            this.dirtyProject = false
+            await setActiveProjectId(this.context, undefined)
+            this.postProjectActive()
+        }
+        await this.postProjects()
+    }
+
+    async renameProject(id: string, newName: string) {
+        const root = projectsRoot(this.context)
+        const dir = projectDir(root, id)
+        const meta = await readMeta(root, id)
+        if (!meta) throw new Error(vscode.l10n.t('Project not found'))
+        meta.name = newName.trim() || id
+        meta.updatedAt = Date.now()
+        await writeFile(join(dir, META_FILE), JSON.stringify(meta, null, 2))
+        await this.postProjects()
+    }
+
+    async renameSession(id: string, newName: string) {
+        const sessions = this.client.sessions()
+        const session = sessions.find((s) => s.id === id)
+        if (!session) throw new Error(vscode.l10n.t('Session not found'))
+        session.name = newName.trim() || session.name
+        await this.client.setSessions(sessions)
+        this.postSessions()
+    }
+
+    async deleteSession(id: string) {
+        const confirmed = await vscode.window.showWarningMessage(
+            vscode.l10n.t('Delete session "{0}"? This cannot be undone.', id),
+            { modal: true },
+            vscode.l10n.t('Delete'),
+            vscode.l10n.t('Cancel')
+        )
+        if (confirmed !== vscode.l10n.t('Delete')) return
+        const sessions = this.client.sessions().filter((s) => s.id !== id)
+        await this.client.setSessions(sessions)
+        this.postSessions()
     }
 
     private postProjectActive() {
@@ -712,6 +798,15 @@ export class TrafficPanel implements vscode.Disposable {
                     await vscode.env.clipboard.writeText(message.text)
                     void vscode.window.showInformationMessage(vscode.l10n.t('Copied'))
                     return
+                case 'startCapture':
+                    await this.client.start()
+                    return
+                case 'stopCapture':
+                    await this.client.stop()
+                    return
+                case 'clearTraffic':
+                    await this.client.clear()
+                    return
                 case 'compareOriginal':
                 case 'editNote':
                 case 'copyResponse':
@@ -798,6 +893,7 @@ export class TrafficPanel implements vscode.Disposable {
                         ),
                         calibrate: message.start.calibrate,
                         oobUrl: oob.url,
+                        pathDepth: preferences.get<number>('securityTests.pathDepth', 1),
                         send: (request) => this.actions.fuzz(request),
                         report: (status) => this.post({ type: 'fuzzStatus', ...status }),
                         runNotice:
@@ -1064,6 +1160,7 @@ export class TrafficPanel implements vscode.Disposable {
                         type: 'interceptors',
                         active: result.active,
                         intercepting: result.intercepting,
+                        running: this.client.running,
                         requestInterceptors: result.requests,
                         responseInterceptors: result.responses
                     })
@@ -1420,6 +1517,9 @@ function panelStrings(): Record<string, string> {
         fuzzStart: vscode.l10n.t('Start fuzzing'),
         interceptActive: vscode.l10n.t('Intercepting requests and responses; click to stop'),
         interceptInactive: vscode.l10n.t('Intercept requests and responses; click to start'),
+        startCapture: vscode.l10n.t('Start capture'),
+        stopCapture: vscode.l10n.t('Stop capture'),
+        clearTraffic: vscode.l10n.t('Clear traffic'),
         fuzzStop: vscode.l10n.t('Stop'),
         fuzzProgress: vscode.l10n.t('{0} / {1} requests sent'),
         fuzzResults: vscode.l10n.t('Results'),

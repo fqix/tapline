@@ -144,6 +144,20 @@ button {
     border-color: var(--vscode-inputOption-activeBorder, transparent);
     color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
 }
+.capture-start .codicon {
+    color: var(--vscode-foreground, #cccccc);
+    opacity: 0.6;
+}
+.capture-stop .codicon {
+    color: var(--testing-icon-failed, #f44336);
+}
+.intercept-button .codicon {
+    color: var(--charts-blue, #007acc);
+}
+.clear-traffic .codicon {
+    color: var(--vscode-foreground, #cccccc);
+    opacity: 0.6;
+}
 .link {
     padding: 0;
     border: none;

@@ -10,7 +10,7 @@ import { emptyProjectData } from '../shared/model'
 import type { Session } from '../shared/model'
 
 const PROJECTS_DIR = 'projects'
-const META_FILE = 'project.json'
+export const META_FILE = 'project.json'
 const DATA_FILE = 'data.json'
 const ACTIVE_KEY = 'activeProjectId'
 const MAX_NAME = 80
@@ -43,7 +43,7 @@ export function isValidProjectId(id: string): boolean {
     return id.length > 0 && id.length <= 64 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(id)
 }
 
-async function readMeta(root: string, id: string): Promise<ProjectMeta | undefined> {
+export async function readMeta(root: string, id: string): Promise<ProjectMeta | undefined> {
     try {
         const raw = await fs.readFile(path.join(projectDir(root, id), META_FILE), 'utf8')
         return JSON.parse(raw) as ProjectMeta

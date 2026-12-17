@@ -86,6 +86,33 @@ function cartesian<T>(sets: T[][]): T[][] {
     return out
 }
 
+/**
+ * Generate path combinations from a wordlist up to a given depth.
+ * Each combination joins segments with '/'.
+ * Depth 1 returns the original payloads.
+ * Depth 2 returns all combinations of 2 segments, etc.
+ */
+function generatePathCombinations(payloads: string[], depth: number): string[] {
+    if (depth <= 1) return payloads
+    const results: string[] = [...payloads]
+    let current = payloads
+    for (let d = 2; d <= depth; d++) {
+        const next: string[] = []
+        for (const base of current) {
+            for (const segment of payloads) {
+                // Avoid double slashes and ensure proper path joining
+                const combined = base.endsWith('/')
+                    ? `${base}${segment}`
+                    : `${base}/${segment.replace(/^\//, '')}`
+                next.push(combined)
+            }
+        }
+        results.push(...next)
+        current = next
+    }
+    return results
+}
+
 function applyPlan(request: ComposeRequest, plan: Plan): ComposeRequest {
     const assignments: Record<number, string> = {}
     let next = request
@@ -158,7 +185,9 @@ export function startFuzz({
     mode = 'sniper',
     markerToSet,
     /** One-time notice shown at the start of the run (e.g. active global delay). */
-    runNotice
+    runNotice,
+    /** Recursion depth for path wordlist combinations (default: 1). */
+    pathDepth = 1
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -177,6 +206,8 @@ export function startFuzz({
     markerToSet?: Record<number, number>
     /** One-time notice shown at the start of the run (e.g. active global delay). */
     runNotice?: string
+    /** Recursion depth for path wordlist combinations (default: 1). */
+    pathDepth?: number
 }): FuzzRun {
     const targetDomain = targetDomainOf(request.url)
     const delay = Math.max(0, Math.floor(delayMs))
@@ -248,8 +279,10 @@ export function startFuzz({
     // Legacy single-wordlist path: every non-marker target × every payload of set 0.
     // Also applies when there are no `$FUZZ$` markers (the historical behaviour).
     if (!variants && plans.length === 0) {
+        const depth = Math.max(1, Math.floor(pathDepth ?? 1))
+        const pathPayloads = generatePathCombinations(primarySet, depth)
         for (const target of otherTargets) {
-            for (const payload of primarySet) {
+            for (const payload of pathPayloads) {
                 plans.push([{ kind: 'target', target, payload }])
             }
         }

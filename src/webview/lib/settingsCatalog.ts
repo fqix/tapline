@@ -3,13 +3,22 @@ import { NOISE_GROUPS, noisePreferenceKey } from '../../shared/noise'
 
 export const settingsCategories = [
     { id: 'general', en: 'General', zh: '常规' },
-    { id: 'capture', en: 'Capture & HTTPS', zh: '抓包与 HTTPS' },
-    { id: 'environment', en: 'Terminal & Debug', zh: '终端与调试' },
-    { id: 'filters', en: 'Filters', zh: '过滤' },
-    { id: 'security', en: 'Security tests', zh: '安全测试' },
-    { id: 'oob', en: 'Out-of-band (OOB)', zh: '带外检测 (OOB)' },
+    { id: 'capture', en: 'HTTP/HTTPS', zh: 'HTTP/HTTPS' },
+    { id: 'grpc', en: 'gRPC', zh: 'gRPC' },
+    { id: 'oob', en: 'OOB', zh: 'OOB' },
     { id: 'mcp', en: 'MCP', zh: 'MCP' },
-    { id: 'grpc', en: 'gRPC', zh: 'gRPC' }
+    { id: 'environment', en: 'Terminal & Debug', zh: '终端与调试' },
+    { id: 'fuzzing', en: 'Fuzzing', zh: '模糊测试' },
+    { id: 'wordlists', en: 'Wordlists', zh: '字典列表' },
+    { id: 'waf', en: 'WAF', zh: 'WAF' },
+    { id: 'bypass403', en: '401/403 bypass', zh: '绕过 401/403' },
+    { id: 'jwt', en: 'JWT', zh: 'JWT' },
+    { id: 'oauth2_oidc', en: 'OAuth 2.0 / OIDC', zh: 'OAuth 2.0 / OIDC' },
+    { id: 'saml', en: 'SAML 2.0', zh: 'SAML 2.0' },
+    { id: 'wsfed', en: 'WS-Federation', zh: 'WS-Federation' },
+    { id: 'cas', en: 'CAS', zh: 'CAS' },
+    { id: 'chain', en: 'SSO chain', zh: 'SSO 链' },
+    { id: 'common', en: 'Cross-cutting', zh: '通用' }
 ] as const
 export type SettingsCategory = (typeof settingsCategories)[number]['id'] | 'all'
 export const settingsCatalog: Record<
@@ -87,67 +96,72 @@ export const settingsCatalog: Record<
     'oob.enabled': { category: 'oob', en: 'Enable OOB', zh: '启用 OOB' },
     'oob.autoStart': { category: 'oob', en: 'Start on startup', zh: '启动时自动开始' },
     'oob.server': { category: 'oob', en: 'Interactsh server', zh: 'Interactsh 服务器' },
-    targets: { category: 'filters', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
+    targets: { category: 'capture', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
     sessions: { category: 'capture', en: 'Sessions', zh: '会话' },
     'securityTests.bypass403': {
-        category: 'security',
+        category: 'bypass403',
         en: 'Test bypass 401/403',
         zh: '测试绕过 401/403'
     },
     'securityTests.waf': {
-        category: 'security',
+        category: 'waf',
         en: 'Test bypass WAF',
         zh: '测试绕过 WAF'
     },
     'securityTests.delayMs': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'Delay between requests (ms)',
         zh: '延迟请求之间的时间（毫秒）'
     },
     'securityTests.jitterMs': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'Jitter (ms)',
         zh: '抖动（毫秒）'
     },
     'securityTests.maxConcurrent': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'Max concurrent requests',
         zh: '并发请求上限'
     },
     'securityTests.rps': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'RPS limit',
         zh: 'RPS 限制'
     },
     'securityTests.stopOnFailures': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'Stop on N consecutive failures',
         zh: '连续 N 次失败后停止'
     },
     'securityTests.respectRobots': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'Respect robots.txt',
         zh: '遵守 robots.txt'
     },
+    'securityTests.pathDepth': {
+        category: 'fuzzing',
+        en: 'Path wordlist depth',
+        zh: '路径词表深度'
+    },
     'securityTests.timeoutMs': {
-        category: 'security',
+        category: 'fuzzing',
         en: 'Default timeout per request (ms)',
         zh: '默认每个请求的超时时间（毫秒）'
     },
     'hiddenHeaders.enabled': {
-        category: 'general',
+        category: 'capture',
         en: 'Hide noisy headers (visualization only)',
         zh: '隐藏噪声请求头（仅显示）'
     },
     'hiddenHeaders.list': {
-        category: 'general',
+        category: 'capture',
         en: 'Hidden headers (comma-separated)',
         zh: '隐藏的请求头（逗号分隔）'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),
-            { category: 'filters' as const, en: group.en, zh: group.zh }
+            { category: 'capture' as const, en: group.en, zh: group.zh }
         ])
     )
 }

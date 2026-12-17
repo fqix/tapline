@@ -213,6 +213,7 @@ export type HostMessage =
           type: 'interceptors'
           active: boolean
           intercepting: boolean
+          running: boolean
           requestInterceptors: (RequestInterceptor & { enabled: boolean })[]
           responseInterceptors: (ResponseInterceptor & { enabled: boolean })[]
       }
@@ -301,6 +302,10 @@ export type PanelMessage =
     | { type: 'setInterceptorsActive'; active: boolean }
     /** Hold every request and response at a breakpoint while active. */
     | { type: 'setIntercepting'; active: boolean }
+    /** Start or stop capture. */
+    | { type: 'startCapture' | 'stopCapture' }
+    /** Clear all captured traffic. */
+    | { type: 'clearTraffic' }
 
 /** One payload sent by the fuzzer; the request itself is in the traffic table. */
 export interface FuzzResult {

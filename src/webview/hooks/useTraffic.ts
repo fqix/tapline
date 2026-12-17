@@ -109,6 +109,8 @@ export function useTraffic() {
     const [interceptorsActive, setInterceptorsActiveState] = useState(false)
     /** Whether every request and response is held at a breakpoint. */
     const [intercepting, setInterceptingState] = useState(false)
+    /** Whether capture is currently running. */
+    const [captureRunning, setCaptureRunningState] = useState(false)
     const [requestInterceptors, setRequestInterceptorsState] = useState<
         (RequestInterceptor & { enabled: boolean })[]
     >([])
@@ -316,6 +318,7 @@ export function useTraffic() {
                 case 'interceptors':
                     setInterceptorsActiveState(message.active)
                     setInterceptingState(message.intercepting)
+                    setCaptureRunningState(message.running)
                     setRequestInterceptorsState(message.requestInterceptors)
                     setResponseInterceptorsState(message.responseInterceptors)
                     return
@@ -471,6 +474,7 @@ export function useTraffic() {
         oobStop,
         interceptorsActive,
         intercepting,
+        captureRunning,
         requestInterceptors,
         responseInterceptors,
         listInterceptors,

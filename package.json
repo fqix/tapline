@@ -468,6 +468,28 @@
                 "title": "%command.settings%",
                 "icon": "$(settings-gear)",
                 "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.create",
+                "title": "%command.project.create%",
+                "icon": "$(new-file)",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.load",
+                "title": "%command.project.load%",
+                "icon": "$(folder-library)",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.rename",
+                "title": "%command.project.rename%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.delete",
+                "title": "%command.project.delete%",
+                "category": "Tapline"
             }
         ],
         "submenus": [
@@ -601,6 +623,16 @@
                     "command": "tapline.settings",
                     "when": "view == tapline.traffic",
                     "group": "navigation@5"
+                },
+                {
+                    "command": "tapline.project.create",
+                    "when": "view == tapline.traffic",
+                    "group": "navigation@6"
+                },
+                {
+                    "command": "tapline.project.load",
+                    "when": "view == tapline.traffic",
+                    "group": "navigation@7"
                 }
             ],
             "view/item/context": [
@@ -643,6 +675,16 @@
                     "command": "tapline.clearSingleSession",
                     "when": "view == tapline.traffic && (viewItem == sessionLeaf || viewItem == session)",
                     "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.session.rename",
+                    "when": "view == tapline.traffic && viewItem == session",
+                    "group": "1_project@1"
+                },
+                {
+                    "command": "tapline.session.delete",
+                    "when": "view == tapline.traffic && viewItem == session",
+                    "group": "1_project@3"
                 },
                 {
                     "command": "tapline.replay",
@@ -728,6 +770,26 @@
                     "command": "tapline.addBreakpoint",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "3_act@3"
+                },
+                {
+                    "command": "tapline.project.create",
+                    "when": "view == tapline.traffic && viewItem == project-group",
+                    "group": "1_project@1"
+                },
+                {
+                    "command": "tapline.project.load",
+                    "when": "view == tapline.traffic && viewItem == project",
+                    "group": "1_project@1"
+                },
+                {
+                    "command": "tapline.project.rename",
+                    "when": "view == tapline.traffic && viewItem == project",
+                    "group": "1_project@2"
+                },
+                {
+                    "command": "tapline.project.delete",
+                    "when": "view == tapline.traffic && viewItem == project",
+                    "group": "1_project@3"
                 }
             ],
             "commandPalette": [
