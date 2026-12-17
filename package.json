@@ -1111,5 +1111,8 @@
     "galleryBanner": {
         "color": "#0f172a",
         "theme": "dark"
+    },
+    "overrides": {
+        "glob": "^14.0.6"
     }
 }
