@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-    applyHiddenHeaders,
-    hiddenNameCount,
-    isHiddenHeaderName
-} from '../../webview/components/HiddenHeaders'
+import { applyHiddenHeaders, hiddenNameCount, isHiddenHeaderName } from '../../shared/hiddenHeaders'
 
 const headers = {
     'User-Agent': 'tapline',
