@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { AgentClient } from '../client'
 import { preferences } from '../preferences'
 import { oob } from '../oob'
+import { normalizeHiddenHeaders } from '../../shared/hiddenHeaders'
 import type { ComposeDraft, HostMessage, PanelMessage } from '../../webview/types/messages'
 
 type ProxyClient = Pick<AgentClient, 'running' | 'port'>
@@ -177,7 +178,11 @@ export class SettingsPanel implements vscode.Disposable {
                 return
             case 'saveSetting':
                 try {
-                    await preferences.update(message.key, message.value)
+                    const value =
+                        message.key === 'hiddenHeaders.list' && typeof message.value === 'string'
+                            ? normalizeHiddenHeaders(message.value)
+                            : message.value
+                    await preferences.update(message.key, value)
                     // The enable switch is the master gate: flipping it starts or stops now.
                     if (message.key === 'oob.enabled') {
                         if (message.value) await oob.start()

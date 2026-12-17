@@ -8,6 +8,12 @@ import { parseFormBody, serializeFormBody, type FormPair } from '../lib/form'
 import { detectJunkKind, junkFragment, randomParamName } from '../lib/junk'
 import { transformPipeline, transforms, type TransformKey } from '../lib/transform'
 import { t } from '../lib/i18n'
+import {
+    HiddenHeadersNotice,
+    hiddenNameCount,
+    isHiddenHeaderName,
+    type HiddenHeadersConfig
+} from './HiddenHeaders'
 import { IconButton } from './IconButton'
 import { PairsEditor } from './PairsEditor'
 import { methodClass } from './StatusBadge'
@@ -110,7 +116,9 @@ export function Editor({
     action,
     onCurl,
     allowFiles = false,
-    fuzzTab
+    fuzzTab,
+    hiddenHeaders,
+    onDisableHiddenHeaders
 }: {
     phase: 'request' | 'response'
     value: EditorValue
@@ -123,6 +131,8 @@ export function Editor({
     onCurl?(text: string): void
     /** Contents of the first request tab, supplied by Fuzz. */
     fuzzTab?: ReactNode
+    hiddenHeaders?: HiddenHeadersConfig
+    onDisableHiddenHeaders?(): void
 }) {
     const set = (patch: Partial<EditorValue>) => onChange({ ...value, ...patch })
     const editorRef = useRef<HTMLDivElement>(null)
@@ -235,6 +245,42 @@ export function Editor({
         setHeaderState({ text, pairs })
         set({ headers: text })
     }
+    const hiddenHeaderCount = hiddenNameCount(
+        headerPairs.map((p) => p.name),
+        hiddenHeaders
+    )
+    const visibleEnabledHeaders = hiddenHeaders?.enabled
+        ? enabledHeaders.filter((p) => !isHiddenHeaderName(p.name, hiddenHeaders))
+        : enabledHeaders
+    const visibleHeaderPairs = hiddenHeaderCount
+        ? headerPairs.filter((p) => !isHiddenHeaderName(p.name, hiddenHeaders))
+        : headerPairs
+    /** Put hidden rows back in their original slot while editing only visible rows. */
+    const setVisibleHeaderPairs = (nextVisible: FormPair[]) => {
+        if (!hiddenHeaderCount) {
+            setHeaderPairs(nextVisible)
+            return
+        }
+        const queue = [...nextVisible]
+        const merged: FormPair[] = []
+        for (const pair of headerPairs) {
+            if (isHiddenHeaderName(pair.name, hiddenHeaders)) merged.push(pair)
+            else if (queue.length) merged.push(queue.shift()!)
+        }
+        merged.push(...queue)
+        setHeaderPairs(merged)
+    }
+    const isHiddenHeaderLine = (line: string) => {
+        const at = line.indexOf(':')
+        const name = (at > 0 ? line.slice(0, at) : line).trim()
+        return isHiddenHeaderName(name, hiddenHeaders)
+    }
+    const visibleHeaderText = hiddenHeaderCount
+        ? value.headers
+              .split('\n')
+              .filter((line) => !isHiddenHeaderLine(line))
+              .join('\n')
+        : value.headers
     const url = parseUrl(value.url)
     const [paramsState, setParamsState] = useState(() => ({
         url: value.url,
@@ -491,8 +537,8 @@ export function Editor({
                         onClick={() => setTab(name)}
                     >
                         {t(name)}
-                        {name === 'headers' && enabledHeaders.length > 0 && (
-                            <span className="editor-tab-count">{enabledHeaders.length}</span>
+                        {name === 'headers' && visibleEnabledHeaders.length > 0 && (
+                            <span className="editor-tab-count">{visibleEnabledHeaders.length}</span>
                         )}
                         {populated(name) && (
                             <span className="editor-tab-dot" aria-label={t('hasContent')} />
@@ -631,34 +677,65 @@ export function Editor({
                         }}
                     />
                 )}
-                {active === 'headers' &&
-                    (bulk ? (
-                        <textarea
-                            className="mono"
-                            spellCheck={false}
-                            rows={Math.min(14, Math.max(4, value.headers.split('\n').length + 1))}
-                            placeholder="Content-Type: application/json"
-                            value={value.headers}
-                            onChange={(e) => {
-                                const text = e.target.value
-                                setHeaderState({
-                                    text,
-                                    pairs: [
-                                        ...textToPairs(text),
-                                        ...headerPairs.filter((p) => p.enabled === false)
-                                    ]
-                                })
-                                set({ headers: text })
-                            }}
+                {active === 'headers' && (
+                    <>
+                        <HiddenHeadersNotice
+                            hidden={hiddenHeaderCount}
+                            onDisable={onDisableHiddenHeaders}
                         />
-                    ) : (
-                        <PairsEditor
-                            pairs={headerPairs}
-                            onChange={setHeaderPairs}
-                            suggestions={headerSuggestions}
-                            toggles
-                        />
-                    ))}
+                        {bulk ? (
+                            <textarea
+                                className="mono"
+                                spellCheck={false}
+                                rows={Math.min(
+                                    14,
+                                    Math.max(4, visibleHeaderText.split('\n').length + 1)
+                                )}
+                                placeholder="Content-Type: application/json"
+                                value={visibleHeaderText}
+                                onChange={(e) => {
+                                    const text = e.target.value
+                                    if (!hiddenHeaderCount) {
+                                        setHeaderState({
+                                            text,
+                                            pairs: [
+                                                ...textToPairs(text),
+                                                ...headerPairs.filter((p) => p.enabled === false)
+                                            ]
+                                        })
+                                        set({ headers: text })
+                                        return
+                                    }
+                                    const original =
+                                        value.headers === '' ? [] : value.headers.split('\n')
+                                    const queue = text === '' ? [] : text.split('\n')
+                                    const merged: string[] = []
+                                    for (const line of original) {
+                                        if (isHiddenHeaderLine(line)) merged.push(line)
+                                        else if (queue.length) merged.push(queue.shift()!)
+                                    }
+                                    merged.push(...queue)
+                                    const next = merged.join('\n')
+                                    setHeaderState({
+                                        text: next,
+                                        pairs: [
+                                            ...textToPairs(next),
+                                            ...headerPairs.filter((p) => p.enabled === false)
+                                        ]
+                                    })
+                                    set({ headers: next })
+                                }}
+                            />
+                        ) : (
+                            <PairsEditor
+                                pairs={visibleHeaderPairs}
+                                onChange={setVisibleHeaderPairs}
+                                suggestions={headerSuggestions}
+                                toggles
+                            />
+                        )}
+                    </>
+                )}
                 <div hidden={active !== 'body'}>
                     <>
                         {phase === 'request' && !bodyDisabled && (

@@ -1,4 +1,5 @@
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
+import { DEFAULT_HIDDEN_HEADERS } from './hiddenHeaders'
 
 /** Auth security test modules in catalog order: [module id, submodule count]. */
 export const AUTH_TEST_MODULES = [
@@ -440,6 +441,16 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
                 }
             }
         }
+    },
+    'hiddenHeaders.enabled': {
+        type: 'boolean',
+        default: false,
+        description: '%config.hiddenHeaders.enabled%'
+    },
+    'hiddenHeaders.list': {
+        type: 'string',
+        default: DEFAULT_HIDDEN_HEADERS.join(', '),
+        markdownDescription: '%config.hiddenHeaders.list%'
     }
 }
 
@@ -587,5 +598,13 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'sessions.headers': {
         en: 'Headers merged into every captured and replayed request of the session, e.g. Authorization.',
         zh: '合并到该会话每个已捕获和重放请求的头部，例如 Authorization。'
+    },
+    'hiddenHeaders.enabled': {
+        en: 'Hide noisy headers from request/response and fuzzer views (visualization only; capture, sending and storage stay intact).',
+        zh: '在请求/响应和模糊测试视图中隐藏常见的噪声请求头（仅视觉隐藏；抓包、发送和存储保持不变）。'
+    },
+    'hiddenHeaders.list': {
+        en: 'Comma-separated header names to hide. `Prefix-*` hides by prefix; without `*` it matches exactly (case-insensitive). Leave empty to hide nothing.',
+        zh: '逗号分隔的请求头名称。`Prefix-*` 按前缀隐藏；不带 `*` 时精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
     }
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
+import type { HiddenHeadersConfig } from '../components/HiddenHeaders'
 import type {
     RequestInterceptor,
     ResponseInterceptor,
@@ -42,6 +43,11 @@ export function useTraffic() {
     }))
     /** Noise groups enabled in Settings; all on until the host says otherwise. */
     const [noise, setNoise] = useState<NoiseFilters>(defaultNoiseFilters)
+    /** Noisy-header display filter; mirrored from the host preference. */
+    const [hiddenHeaders, setHiddenHeaders] = useState<HiddenHeadersConfig>({
+        enabled: false,
+        list: ''
+    })
     /** Local projects, the active one and whether it has unsaved changes. */
     const [projects, setProjects] = useState<ProjectMeta[]>([])
     const [activeProjectId, setActiveProjectIdState] = useState<string | undefined>(undefined)
@@ -230,6 +236,9 @@ export function useTraffic() {
                 case 'noise':
                     setNoise(message.groups)
                     return
+                case 'uiHiddenHeaders':
+                    setHiddenHeaders({ enabled: message.enabled, list: message.list })
+                    return
                 case 'search':
                     setRemote((previous) =>
                         message.scanned && previous?.query === message.query
@@ -326,8 +335,14 @@ export function useTraffic() {
         }
         window.addEventListener('message', listener)
         vscode.postMessage({ type: 'ready' })
+        vscode.postMessage({ type: 'uiHiddenHeadersGet' })
         return () => window.removeEventListener('message', listener)
     }, [select, setFilters, setPane, setDraft])
+
+    const setHiddenHeadersEnabled = useCallback((enabled: boolean) => {
+        setHiddenHeaders((previous) => ({ ...previous, enabled }))
+        vscode.postMessage({ type: 'uiHiddenHeadersSetEnabled', enabled })
+    }, [])
 
     // Clicking a row fills the editor with that request; later updates to the same
     // transaction must not overwrite edits made there.
@@ -445,6 +460,8 @@ export function useTraffic() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        hiddenHeaders,
+        setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
         oob,

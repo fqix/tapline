@@ -11,6 +11,7 @@ import {
 import { composeRequest } from './Composer'
 import { Editor, headersToText, textToHeaders, type EditorValue } from './Editor'
 import { Frames, ServerEvents } from './Frames'
+import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
 import { Matrix } from './Matrix'
 import { MessagePane } from './MessagePane'
@@ -107,7 +108,9 @@ export function Inspector({
     onFuzz,
     sessions,
     matrixResults,
-    runMatrix
+    runMatrix,
+    hiddenHeaders,
+    onDisableHiddenHeaders
 }: {
     x: Transaction
     onFocus(id: string): void
@@ -116,6 +119,8 @@ export function Inspector({
     sessions: Session[]
     matrixResults: MatrixCell[]
     runMatrix(spec: MatrixSpec): void
+    hiddenHeaders?: HiddenHeadersConfig
+    onDisableHiddenHeaders?(): void
 }) {
     const [tab, setTab] = useState<Tab>(() => (state().tab as Tab) ?? 'overview')
     const choose = (next: Tab) => {
@@ -250,8 +255,26 @@ export function Inspector({
                         layout={width >= SIDE_BY_SIDE_MIN ? 'side' : 'stacked'}
                         stateKey="inspectorRatio"
                         minimum={0.2}
-                        first={<MessagePane key={x.id} x={x} side="request" onFocus={onFocus} />}
-                        second={<MessagePane key={x.id} x={x} side="response" onFocus={onFocus} />}
+                        first={
+                            <MessagePane
+                                key={x.id}
+                                x={x}
+                                side="request"
+                                onFocus={onFocus}
+                                hiddenHeaders={hiddenHeaders}
+                                onDisableHiddenHeaders={onDisableHiddenHeaders}
+                            />
+                        }
+                        second={
+                            <MessagePane
+                                key={x.id}
+                                x={x}
+                                side="response"
+                                onFocus={onFocus}
+                                hiddenHeaders={hiddenHeaders}
+                                onDisableHiddenHeaders={onDisableHiddenHeaders}
+                            />
+                        }
                     />
                 </div>
             )}
@@ -280,8 +303,24 @@ export function Inspector({
             {!showMatrix && mode === 'tabs' && (
                 <div className="inspector-body">
                     {active === 'overview' && <Overview x={x} onFocus={onFocus} />}
-                    {active === 'request' && <MessageView key={x.id} x={x} side="request" />}
-                    {active === 'response' && <MessageView key={x.id} x={x} side="response" />}
+                    {active === 'request' && (
+                        <MessageView
+                            key={x.id}
+                            x={x}
+                            side="request"
+                            hiddenHeaders={hiddenHeaders}
+                            onDisableHiddenHeaders={onDisableHiddenHeaders}
+                        />
+                    )}
+                    {active === 'response' && (
+                        <MessageView
+                            key={x.id}
+                            x={x}
+                            side="response"
+                            hiddenHeaders={hiddenHeaders}
+                            onDisableHiddenHeaders={onDisableHiddenHeaders}
+                        />
+                    )}
                     {active === 'frames' && <Frames key={x.id} x={x} />}
                     {active === 'events' && <ServerEvents key={x.id} x={x} />}
                 </div>

@@ -59,6 +59,8 @@ export function App() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        hiddenHeaders,
+        setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
         oob,
@@ -240,6 +242,8 @@ export function App() {
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
                 oobUrl={oob.url}
+                hiddenHeaders={hiddenHeaders}
+                onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
                 below={
                     <>
                         {draft && (
@@ -292,6 +296,8 @@ export function App() {
                 sessions={sessions}
                 matrixResults={matrixResults}
                 runMatrix={runMatrix}
+                hiddenHeaders={hiddenHeaders}
+                onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
             />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
@@ -319,6 +325,8 @@ export function App() {
                 authDraft={draft}
                 intercepting={intercepting}
                 onIntercepting={setIntercepting}
+                hiddenHeaders={hiddenHeaders}
+                onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}
             />
             <SplitPane
                 layout={layout}

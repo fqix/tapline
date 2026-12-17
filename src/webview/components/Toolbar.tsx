@@ -4,6 +4,7 @@ import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
 import type { ComposeDraft, Layout, OobState, Pane } from '../types/messages'
+import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
 
 const syntax = [
@@ -70,7 +71,9 @@ export function Toolbar({
     oob,
     authDraft,
     intercepting,
-    onIntercepting
+    onIntercepting,
+    hiddenHeaders,
+    onToggleHiddenHeaders
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -91,6 +94,8 @@ export function Toolbar({
     /** Whether every request and response is held at a breakpoint. */
     intercepting: boolean
     onIntercepting(active: boolean): void
+    hiddenHeaders: HiddenHeadersConfig
+    onToggleHiddenHeaders(): void
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
@@ -223,6 +228,16 @@ export function Toolbar({
                 title={t('hideTunnels')}
                 active={filters.hideTunnels}
                 onClick={() => onChange({ ...filters, hideTunnels: !filters.hideTunnels })}
+            />
+            <IconButton
+                icon={hiddenHeaders.enabled ? 'eye-closed' : 'eye'}
+                title={
+                    hiddenHeaders.enabled
+                        ? t('hiddenHeadersToggleActive')
+                        : t('hiddenHeadersToggle')
+                }
+                active={hiddenHeaders.enabled}
+                onClick={onToggleHiddenHeaders}
             />
             <span className="count muted">
                 {isFiltered(filters) ? t('rowsCount', visible, total) : total}

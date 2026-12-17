@@ -222,6 +222,8 @@ export type HostMessage =
     | { type: 'projectSaved'; id: string }
     /** A project operation failed. */
     | { type: 'projectError'; error: string }
+    /** Hidden-headers state: enabled + comma-separated list. */
+    | { type: 'uiHiddenHeaders'; enabled: boolean; list: string }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
@@ -271,6 +273,12 @@ export type PanelMessage =
     | { type: 'projectLoad'; id: string }
     /** Delete a project from disk. */
     | { type: 'projectDelete'; id: string }
+    /** Read hidden-headers state from the host. */
+    | { type: 'uiHiddenHeadersGet' }
+    /** Persist whether hidden headers are enabled. */
+    | { type: 'uiHiddenHeadersSetEnabled'; enabled: boolean }
+    /** Persist the comma-separated hidden-headers list. */
+    | { type: 'uiHiddenHeadersSetList'; list: string }
     /**
      * Evaluate the host-side terms of a filter query; `ids` restricts the scan to the
      * rows the panel has not had an answer for yet.

@@ -99,6 +99,16 @@ export const settingsCatalog: Record<
         en: 'Test bypass WAF',
         zh: '测试绕过 WAF'
     },
+    'hiddenHeaders.enabled': {
+        category: 'general',
+        en: 'Hide noisy headers (visualization only)',
+        zh: '隐藏噪声请求头（仅显示）'
+    },
+    'hiddenHeaders.list': {
+        category: 'general',
+        en: 'Hidden headers (comma-separated)',
+        zh: '隐藏的请求头（逗号分隔）'
+    },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
             noisePreferenceKey(group.id),

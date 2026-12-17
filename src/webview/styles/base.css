@@ -758,3 +758,19 @@ input[type='checkbox'] {
 .env-legend .env-table {
     margin-top: 6px;
 }
+.hidden-headers-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--vscode-inputValidation-infoBorder, var(--border));
+    border-radius: var(--radius);
+    background: var(--vscode-inputValidation-infoBackground, transparent);
+    font-size: var(--font-size-small);
+}
+.hidden-headers-notice .button {
+    margin-left: auto;
+    padding: 1px 8px;
+}

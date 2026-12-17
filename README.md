@@ -184,6 +184,11 @@ own proxy at the live capture port, and take it back off again.
 | `tapline.filter.*`                          | all `true`       | Hide CDN, analytics, font, media, widget, auth/payment and extension rows |
 | `tapline.rules`                             | `[]`             | Interception rules, edited with _Tapline: Rules…_                         |
 
+The eye button in the request table hides noisy headers in the request/response and fuzzer
+views only; capture, sending, storage and rules are untouched. Its comma-separated list lives
+under Settings → General (`hiddenHeaders.list`): `Prefix-*` matches by prefix, a name without
+`*` matches exactly, both case-insensitively, and an empty list hides nothing.
+
 ## Rules
 
 Rules apply in order to every request whose URL matches the wildcard pattern (`*`

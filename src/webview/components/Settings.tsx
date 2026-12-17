@@ -597,19 +597,33 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                                     }
                                                 />
                                             ) : schema.type === 'string' ? (
-                                                <input
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    type="text"
-                                                    value={text}
-                                                    disabled={pending}
-                                                    onChange={(e) =>
-                                                        setDrafts({
-                                                            ...drafts,
-                                                            [key]: e.target.value
-                                                        })
-                                                    }
-                                                />
+                                                <>
+                                                    <input
+                                                        id={`setting-${key}`}
+                                                        aria-describedby={`description-${key}`}
+                                                        type="text"
+                                                        placeholder={
+                                                            key === 'hiddenHeaders.list'
+                                                                ? 'User-Agent, Sec-Fetch-*, Sec-Ch-Ua-*'
+                                                                : undefined
+                                                        }
+                                                        value={text}
+                                                        disabled={pending}
+                                                        onChange={(e) =>
+                                                            setDrafts({
+                                                                ...drafts,
+                                                                [key]: e.target.value
+                                                            })
+                                                        }
+                                                    />
+                                                    {key === 'hiddenHeaders.list' && (
+                                                        <small className="muted">
+                                                            {zh
+                                                                ? '使用 Prefix-* 按前缀匹配；否则精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
+                                                                : 'Use Prefix-* for prefix matching; otherwise exact (case-insensitive). Empty hides nothing.'}
+                                                        </small>
+                                                    )}
+                                                </>
                                             ) : (
                                                 <textarea
                                                     id={`setting-${key}`}

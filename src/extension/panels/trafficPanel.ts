@@ -45,6 +45,7 @@ import {
     saveProject,
     setActiveProjectId
 } from '../projects'
+import { DEFAULT_HIDDEN_HEADERS, normalizeHiddenHeaders } from '../../shared/hiddenHeaders'
 
 const MAX_PROJECT_NAME = 80
 
@@ -193,6 +194,7 @@ export class TrafficPanel implements vscode.Disposable {
             preferences.onDidChange((change) => {
                 if (change.affectsConfiguration('tapline.rules')) this.postRules()
                 if (change.affectsConfiguration('tapline.filter')) this.postNoise()
+                if (change.affectsConfiguration('tapline.hiddenHeaders')) this.postHiddenHeaders()
                 if (change.affectsConfiguration('tapline.targets')) this.postTargets()
                 if (change.affectsConfiguration('tapline.sessions')) this.postSessions()
                 if (
@@ -309,6 +311,19 @@ export class TrafficPanel implements vscode.Disposable {
                     ]
                 })
             )
+        })
+    }
+
+    /** Whether noisy headers are hidden in the render views, and which patterns. */
+    private postHiddenHeaders() {
+        const list = preferences.get<string>(
+            'hiddenHeaders.list',
+            DEFAULT_HIDDEN_HEADERS.join(', ')
+        )
+        this.post({
+            type: 'uiHiddenHeaders',
+            enabled: preferences.get<boolean>('hiddenHeaders.enabled', false),
+            list: normalizeHiddenHeaders(list)
         })
     }
 
@@ -681,6 +696,7 @@ export class TrafficPanel implements vscode.Disposable {
                     this.postAll()
                     this.postRules()
                     this.postNoise()
+                    this.postHiddenHeaders()
                     this.postTargets()
                     this.postSessions()
                     this.postInterceptors()
@@ -881,6 +897,22 @@ export class TrafficPanel implements vscode.Disposable {
                     }
                     return
                 }
+                case 'uiHiddenHeadersGet':
+                    this.postHiddenHeaders()
+                    return
+                case 'uiHiddenHeadersSetEnabled':
+                    if (typeof message.enabled !== 'boolean') return
+                    await preferences.update('hiddenHeaders.enabled', message.enabled)
+                    this.postHiddenHeaders()
+                    return
+                case 'uiHiddenHeadersSetList':
+                    if (typeof message.list !== 'string') return
+                    await preferences.update(
+                        'hiddenHeaders.list',
+                        normalizeHiddenHeaders(message.list)
+                    )
+                    this.postHiddenHeaders()
+                    return
                 case 'importCurl': {
                     try {
                         const { warnings, ...draft } = await importCurl(
@@ -1254,6 +1286,10 @@ function panelStrings(): Record<string, string> {
         quickHtml: vscode.l10n.t('HTML'),
         quickWs: vscode.l10n.t('WS'),
         hideTunnels: vscode.l10n.t('Hide CONNECT tunnels'),
+        hiddenHeadersToggle: vscode.l10n.t('Hide noisy headers (visualization only)'),
+        hiddenHeadersToggleActive: vscode.l10n.t('Show hidden headers'),
+        hiddenHeadersNotice: vscode.l10n.t('{0} headers hidden'),
+        hiddenHeadersShowAll: vscode.l10n.t('Show all headers'),
         clearFilters: vscode.l10n.t('Clear filters'),
         layoutStacked: vscode.l10n.t('Inspector below'),
         layoutSide: vscode.l10n.t('Inspector to the right'),

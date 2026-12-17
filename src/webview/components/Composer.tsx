@@ -5,6 +5,7 @@ import { vscode } from '../lib/vscode'
 import type { ComposeDraft, FuzzDraft, FuzzFile } from '../types/messages'
 import { Editor, textToHeaders } from './Editor'
 import { FuzzConfig, type FuzzStatus } from './Fuzzer'
+import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
 
 export const emptyDraft: ComposeDraft = { method: 'GET', url: '', headers: '', body: '' }
@@ -37,6 +38,8 @@ export function Composer({
     fuzzStatus,
     onPickFiles,
     oobUrl,
+    hiddenHeaders,
+    onDisableHiddenHeaders,
     below
 }: {
     draft: ComposeDraft
@@ -54,6 +57,8 @@ export function Composer({
     fuzzStatus: FuzzStatus
     onPickFiles(): void
     oobUrl?: string
+    hiddenHeaders?: HiddenHeadersConfig
+    onDisableHiddenHeaders?(): void
     /** Extra sections (matrix, OOB) rendered under the editor. */
     below?: ReactNode
 }) {
@@ -159,6 +164,8 @@ export function Composer({
                     onCurl={importCurl}
                     allowFiles
                     autoFocus={!importing}
+                    hiddenHeaders={hiddenHeaders}
+                    onDisableHiddenHeaders={onDisableHiddenHeaders}
                     fuzzTab={
                         <FuzzConfig
                             request={draft}
