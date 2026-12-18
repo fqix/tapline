@@ -1590,11 +1590,19 @@ function panelStrings(): Record<string, string> {
         fuzzEditNote: vscode.l10n.t('Edits apply to this run only and are not saved to the file'),
         fuzzInsertion: vscode.l10n.t('Insertion points'),
         fuzzMarker: vscode.l10n.t('Marker {0}'),
+        fuzzDeleteSet: vscode.l10n.t('Delete set'),
+        fuzzInsertTarget: vscode.l10n.t('Insert {0}'),
         setFuzz: vscode.l10n.t('Set Fuzz'),
         setFuzzHint: vscode.l10n.t(
             'Select URL, header or body text, then insert the $FUZZ$ marker'
         ),
         fuzzNoTargets: vscode.l10n.t('No fuzzable request values found'),
+        fuzzSetAdded: vscode.l10n.t('Set added'),
+        fuzzFilesAdded: vscode.l10n.t('{0} wordlist(s) added'),
+        fuzzStarted: vscode.l10n.t('Fuzzing started'),
+        fuzzSelectHint: vscode.l10n.t(
+            'Select URL, header or body text in the request editor above, then insert the $FUZZ$ marker.'
+        ),
         fuzzStart: vscode.l10n.t('Start fuzzing'),
         interceptActive: vscode.l10n.t('Intercepting requests and responses; click to stop'),
         interceptInactive: vscode.l10n.t('Intercept requests and responses; click to start'),
@@ -1605,6 +1613,12 @@ function panelStrings(): Record<string, string> {
         fuzzProgress: vscode.l10n.t('{0} / {1} requests sent'),
         fuzzResults: vscode.l10n.t('Results'),
         fuzzNoResults: vscode.l10n.t('No payloads sent yet'),
+        fuzzColumnNo: vscode.l10n.t('#'),
+        fuzzColumnPayload: vscode.l10n.t('Payload'),
+        fuzzColumnStatus: vscode.l10n.t('Status'),
+        fuzzColumnError: vscode.l10n.t('Error'),
+        fuzzFilterStatus: vscode.l10n.t('Filter by status'),
+        fuzzFilterAll: vscode.l10n.t('All'),
         fuzzInvalidUrl: vscode.l10n.t('Enter an http:// or https:// URL'),
         fuzzMissing: vscode.l10n.t('Select a fuzz target and a wordlist'),
         fuzzDelay: vscode.l10n.t('Delay'),
@@ -1745,6 +1759,7 @@ function panelStrings(): Record<string, string> {
         oobStartPolling: vscode.l10n.t('Start OOB'),
         oobStopPolling: vscode.l10n.t('Stop OOB'),
         oobEndpoint: vscode.l10n.t('Endpoint'),
+        oobReady: vscode.l10n.t('Ready'),
         oobStoppedHint: vscode.l10n.t('OOB is stopped. Start it here or in Settings.'),
         oobPlaceholderHint: vscode.l10n.t(
             'Fuzz payloads replace {{OUT-OF-BAND}} with this hostname.'

@@ -497,8 +497,14 @@ pre.body.hex {
 .request-line .button kbd {
     font: inherit;
     font-size: var(--font-size-small);
-    opacity: 0.7;
-    margin-left: 2px;
+    opacity: 0.85;
+    margin-left: 6px;
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-descriptionForeground);
+    white-space: nowrap;
 }
 .editor-tabs {
     display: flex;
@@ -538,6 +544,9 @@ pre.body.hex {
     border-radius: 50%;
     background: #35b76e;
     flex-shrink: 0;
+}
+.editor-tab-dot.editor-tab-dot-warn {
+    background: #d18a1e;
 }
 .auth-editor {
     max-width: 640px;
@@ -1247,30 +1256,70 @@ table.stats td.seq {
     flex-direction: column;
     gap: 10px;
 }
+.fuzz-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: start;
+}
+@media (max-width: 700px) {
+    .fuzz-columns {
+        grid-template-columns: 1fr;
+    }
+}
+.fuzz-column-left,
+.fuzz-column-right {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+.fuzz-column-left section,
+.fuzz-column-right section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.fuzz-column-left section,
+.fuzz-column-right section {
+    min-width: 0;
+}
 .fuzz-head {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 0 0 4px;
+    margin: 0 0 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border-faint);
     font-size: var(--font-size-small);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--vscode-descriptionForeground);
+    letter-spacing: 0.06em;
+    color: var(--vscode-foreground);
+    font-weight: 600;
 }
 .fuzz-head .button {
     height: 20px;
     text-transform: none;
     letter-spacing: 0;
+    font-size: var(--font-size-xx-small);
 }
 .fuzz-head .muted {
     text-transform: none;
     letter-spacing: 0;
+    color: var(--vscode-descriptionForeground);
+    font-weight: 400;
 }
 .fuzz-list {
     display: flex;
     flex-direction: column;
     border: 1px solid var(--border-faint);
     border-radius: var(--radius);
+}
+.fuzz-column-right .fuzz-list {
+    flex: 1;
+    min-height: 0;
+    max-height: 420px;
+    overflow: auto;
 }
 .fuzz-item {
     display: flex;
@@ -1291,8 +1340,40 @@ table.stats td.seq {
     flex-wrap: wrap;
     gap: 6px;
 }
+.fuzz-suggestions-scroll {
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+}
+.fuzz-suggestions-scroll::-webkit-scrollbar {
+    height: 6px;
+}
+.fuzz-suggestions-scroll::-webkit-scrollbar-thumb {
+    background: var(--vscode-scrollbarSlider-background);
+    border-radius: 3px;
+}
+.fuzz-suggestions-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+.fuzz-suggestions-scroll::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 12px;
+    background: linear-gradient(to left, var(--vscode-editor-background), transparent);
+    pointer-events: none;
+}
+.fuzz-suggestions-scroll {
+    position: relative;
+}
 .fuzz-suggestions .button {
     height: 22px;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .fuzz-item .status {
     flex: none;
@@ -1353,9 +1434,45 @@ table.stats td.seq {
     font-size: var(--font-size-small);
     line-height: 1.45;
     resize: vertical;
+    overflow: auto;
 }
 .fuzz-payloads:disabled {
     opacity: 0.6;
+}
+.fuzz-set-actions {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    flex-shrink: 0;
+}
+.fuzz-set-actions .button.secondary {
+    font-size: var(--font-size-xx-small);
+    padding: 1px 6px;
+    height: auto;
+    margin: 0;
+}
+.fuzz-delete-set {
+    margin-left: 4px;
+    padding: 2px;
+    min-width: 22px;
+    min-height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.fuzz-edit-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-size: var(--font-size-small);
+}
+.fuzz-info-icon {
+    flex-shrink: 0;
+    opacity: 0.8;
+}
+.fuzz-info-icon .codicon {
+    font-size: var(--font-size-small);
 }
 .fuzz-note {
     margin: 0;
@@ -1400,6 +1517,47 @@ table.stats td.seq {
     align-items: center;
     gap: 12px;
 }
+.fuzz-mode-label {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+    white-space: nowrap;
+}
+.fuzz-empty {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--border-faint);
+    border-radius: var(--radius);
+    background: var(--vscode-input-background);
+    font-size: var(--font-size-small);
+}
+.fuzz-empty .codicon {
+    color: var(--warn);
+}
+.fuzz-oob-callout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-faint);
+    border-radius: var(--radius);
+    background: var(--vscode-input-background);
+    font-size: var(--font-size-small);
+}
+.fuzz-oob-callout strong {
+    color: var(--vscode-foreground);
+}
+.fuzz-oob-status {
+    color: #35b76e;
+    font-size: var(--font-size-small);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.fuzz-oob-callout .mono {
+    flex: 1;
+    min-width: 0;
+}
 .fuzz-bar {
     height: 3px;
     margin-bottom: 6px;
@@ -1435,12 +1593,73 @@ table.stats td.seq {
 }
 .fuzz-start {
     margin-left: auto;
+    background: var(--redirect);
+    border-color: var(--redirect);
+    color: #fff;
+}
+.fuzz-start:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+.fuzz-feedback {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    font-size: var(--font-size-small);
+    margin-bottom: 8px;
+    border: 1px solid transparent;
+}
+.fuzz-feedback.ok {
+    background: rgba(46, 160, 67, 0.12);
+    color: var(--ok);
+    border-color: rgba(46, 160, 67, 0.3);
+}
+.fuzz-feedback.warn {
+    background: rgba(209, 134, 22, 0.12);
+    color: var(--warn);
+    border-color: rgba(209, 134, 22, 0.3);
+}
+.fuzz-feedback.error {
+    background: rgba(241, 76, 76, 0.12);
+    color: var(--bad);
+    border-color: rgba(241, 76, 76, 0.3);
 }
 .fuzz-delay input {
     width: 72px;
 }
 .fuzz-item.baseline {
     opacity: 0.55;
+}
+.fuzz-status-filter {
+    margin: 6px 0;
+    font-size: var(--font-size-small);
+    padding: 3px 6px;
+    border: 1px solid var(--vscode-input-border, var(--border));
+    border-radius: var(--radius);
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground, inherit);
+}
+.fuzz-skeleton {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--font-size-small);
+    margin-top: 6px;
+}
+.fuzz-skeleton th {
+    text-align: left;
+    padding: 3px 6px;
+    color: var(--vscode-descriptionForeground);
+    font-weight: 600;
+    border-bottom: 1px solid var(--border-faint);
+}
+.fuzz-skeleton td {
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--border-faint);
+}
+.fuzz-skeleton-cell {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-xx-small);
 }
 .transform-menu {
     position: relative;
@@ -1527,4 +1746,170 @@ table.stats td.seq {
 .authorizer-identical {
     color: var(--vscode-editorWarning-foreground);
     background: var(--vscode-inputValidation-warningBackground);
+}
+
+/* ---- request matrix (sessions × methods grid) ---- */
+.matrix-base {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+.matrix-request-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.method-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 3px;
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border);
+    color: var(--vscode-input-foreground);
+    font-size: var(--font-size-xx-small);
+    font-weight: 600;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.matrix-selections {
+    margin-top: 10px;
+}
+.matrix-selection-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+.selection-label {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.selection-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--vscode-input-border);
+    border-radius: 12px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    font-size: var(--font-size-small);
+    cursor: pointer;
+    user-select: none;
+}
+.chip input {
+    margin: 0;
+}
+.chip.active {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-list-activeSelectionBackground);
+    color: var(--vscode-list-activeSelectionForeground);
+}
+.chip.disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.selection-group-label {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+    font-weight: 600;
+}
+.matrix-actions {
+    margin-top: 10px;
+    display: flex;
+    justify-content: flex-start;
+}
+.matrix-run {
+    height: 28px;
+    padding: 0 12px;
+}
+.matrix-grid {
+    display: grid;
+    gap: 1px;
+    margin-top: 10px;
+    background: var(--border-faint);
+    overflow-x: auto;
+}
+.matrix-header-cell {
+    padding: 6px 8px;
+    background: var(--vscode-editorBackground);
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+    font-weight: 600;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--border-faint);
+}
+.matrix-row {
+    display: contents;
+}
+.matrix-row-label {
+    padding: 6px 8px;
+    background: var(--vscode-editorBackground);
+    color: var(--vscode-foreground);
+    font-size: var(--font-size-small);
+    border-bottom: 1px solid var(--border-faint);
+    white-space: nowrap;
+    overflow-wrap: anywhere;
+}
+.matrix-cell {
+    padding: 6px 8px;
+    background: var(--vscode-editorBackground);
+    color: var(--vscode-foreground);
+    font-size: var(--font-size-small);
+    font-weight: 600;
+    text-align: center;
+    min-width: 5rem;
+    border-bottom: 1px solid var(--border-faint);
+    white-space: nowrap;
+}
+.matrix-cell.empty {
+    color: var(--vscode-descriptionForeground);
+}
+.matrix-privilege-group {
+    display: contents;
+}
+.matrix-group-label {
+    grid-column: 1 / -1;
+    padding: 4px 8px;
+    background: var(--vscode-editorBackground);
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+    font-weight: 600;
+    border-bottom: 1px solid var(--border-faint);
+}
+.matrix-summary {
+    margin-top: 12px;
+    display: grid;
+    gap: 1px;
+    background: var(--border-faint);
+}
+.matrix-summary .matrix-row-label {
+    padding: 4px 8px;
+}
+.matrix-summary .matrix-cell {
+    padding: 4px 8px;
+}
+.matrix-summary .matrix-cell.ok {
+    color: #35b76e;
+}
+.matrix-summary .matrix-cell.error {
+    color: var(--vscode-errorForeground);
+}
+.matrix-summary .matrix-cell.muted {
+    color: var(--vscode-descriptionForeground);
 }

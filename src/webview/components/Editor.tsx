@@ -473,6 +473,18 @@ export function Editor({
               : name === 'authorization'
                 ? !!authorization
                 : false
+    const count = (name: Tab) =>
+        name === 'params'
+            ? params.filter((p) => p.enabled !== false && (p.name || p.value)).length
+            : name === 'headers'
+              ? visibleEnabledHeaders.length
+              : name === 'authorization'
+                ? !!authorization
+                    ? 1
+                    : 0
+                : !!value.body
+                  ? 1
+                  : 0
     return (
         <div
             ref={editorRef}
@@ -537,11 +549,12 @@ export function Editor({
                         onClick={() => setTab(name)}
                     >
                         {t(name)}
-                        {name === 'headers' && visibleEnabledHeaders.length > 0 && (
-                            <span className="editor-tab-count">{visibleEnabledHeaders.length}</span>
-                        )}
+                        {!!count(name) && <span className="editor-tab-count">{count(name)}</span>}
                         {populated(name) && (
-                            <span className="editor-tab-dot" aria-label={t('hasContent')} />
+                            <span
+                                className={`editor-tab-dot${name === 'body' && value.bodyError ? ' editor-tab-dot-warn' : ''}`}
+                                aria-label={t('hasContent')}
+                            />
                         )}
                     </button>
                 ))}
