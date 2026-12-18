@@ -8,7 +8,12 @@ import { loadWordlist, MAX_LINES, startFuzz, type FuzzRun, type Wordlist } from 
 import type { AgentClient } from '../client'
 import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import { bypassVariants } from '../../shared/bypass'
-import { securityVariants, type SecurityModule } from '../../shared/security'
+import {
+    securityVariants,
+    type SecurityModule,
+    WAF_SUBMODULES,
+    BYPASS403_SUBMODULES
+} from '../../shared/security'
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
 import { isTargetRequest } from '../../shared/targets'
 import type {
@@ -273,11 +278,31 @@ export class TrafficPanel implements vscode.Disposable {
     /** Run module-specific auth/security probes against a captured request. */
     runSecurityTest(request: ComposeRequest, module: SecurityModule) {
         if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
+        let masterOn = true
+        let enabledTests: Set<string> | undefined
+        if (module === 'security::waf') {
+            masterOn = preferences.get<boolean>('securityTests.waf', true)
+            enabledTests = new Set(
+                preferences.get<string[]>('securityTests.waf.enabledTests', WAF_SUBMODULES)
+            )
+        } else if (module === 'security::bypass403') {
+            masterOn = preferences.get<boolean>('securityTests.bypass403', true)
+            enabledTests = new Set(
+                preferences.get<string[]>(
+                    'securityTests.bypass403.enabledTests',
+                    BYPASS403_SUBMODULES
+                )
+            )
+        }
+        if (!masterOn) {
+            this.post({ type: 'fuzzStatus', running: false, done: 0, total: 0, reset: true })
+            return
+        }
         const run = startFuzz({
             lists: [],
             targets: [],
             request,
-            variants: securityVariants(request, module),
+            variants: securityVariants(request, module, enabledTests),
             delayMs: preferences.get<number>('securityTests.delayMs', 0),
             jitterMs: preferences.get<number>('securityTests.jitterMs', 0),
             maxConcurrent: preferences.get<number>('securityTests.maxConcurrent', 1),

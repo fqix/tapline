@@ -13,7 +13,9 @@ import {
     authTestsEnabledPreferenceKey,
     isAuthTestsPreferenceKey
 } from '../../shared/preferences'
+import { WAF_SUBMODULES, BYPASS403_SUBMODULES } from '../../shared/security'
 import { authTests, type AuthTest } from '../lib/authTests'
+import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import {
     captureEnvironment,
     PROFILES,
@@ -60,7 +62,6 @@ const authModules: [string, AuthTest[]][] = Object.entries(
         return acc
     }, {})
 )
-const submoduleOf = (id: string) => id.split('.').slice(1).join('.')
 const authTestsByModule = new Map(authModules)
 const MODULE_OF_CATEGORY: Record<string, string> = {
     jwt: 'auth::jwt',
@@ -70,6 +71,16 @@ const MODULE_OF_CATEGORY: Record<string, string> = {
     cas: 'auth::cas',
     chain: 'auth::chain',
     common: 'auth::common'
+}
+/** Settings rendered by a custom section, so the generic group must not repeat them. */
+const CUSTOM_CATEGORY_KEYS: Partial<Record<string, string>> = {
+    waf: 'securityTests.waf',
+    bypass403: 'securityTests.bypass403'
+}
+/** Number of selectable submodules shown inside each custom category section. */
+const SUBMODULE_COUNT: Record<string, number> = {
+    waf: WAF_SUBMODULES.length,
+    bypass403: BYPASS403_SUBMODULES.length
 }
 
 /** `NAME=value` rows for one set of profiles, resolved against this machine. */
@@ -130,7 +141,15 @@ function EnvironmentPreview({
     )
 }
 
-export function Settings({ onClose, onRules }: { onClose(): void; onRules(): void }) {
+export function Settings({
+    onClose,
+    onRules,
+    initialCategory
+}: {
+    onClose(): void
+    onRules(): void
+    initialCategory?: SettingsCategory
+}) {
     const zh = document.documentElement.lang.toLowerCase().startsWith('zh')
     const [values, setValues] = useState<Record<string, unknown>>({})
     const [target, setTarget] = useState<CaptureTarget>()
@@ -141,7 +160,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [status, setStatus] = useState('')
     const [pending, setPending] = useState(false)
     const [query, setQuery] = useState('')
-    const [category, setCategory] = useState<SettingsCategory>('general')
+    const [category, setCategory] = useState<SettingsCategory>(initialCategory ?? 'general')
     const [selectedExamples, setSelectedExamples] = useState<Record<string, string>>({})
     const locale = zh ? 'zh' : 'en'
     const matches = Object.entries(preferenceSchema).filter(
@@ -151,6 +170,12 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             !isAuthTestsPreferenceKey(key) &&
             matchesSetting(key, query)
     )
+    const storedWordlists = Array.isArray(values.wordlists)
+        ? (values.wordlists as Array<{ path: string }>)
+        : []
+    const wordlistCount =
+        DEFAULT_WORDLISTS.length +
+        storedWordlists.filter((w) => !w.path.startsWith('builtin/')).length
     const enabledAuthTests = new Set(
         values && Array.isArray(values[authTestsEnabledPreferenceKey])
             ? (values[authTestsEnabledPreferenceKey] as string[])
@@ -265,12 +290,15 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                 ].includes(item.id)
                                     ? authTestsByModule.get(MODULE_OF_CATEGORY[item.id])!.length
                                     : ['fuzzing', 'waf', 'bypass403'].includes(item.id)
-                                      ? Object.values(settingsCatalog).filter(
+                                      ? (SUBMODULE_COUNT[item.id] ??
+                                        Object.values(settingsCatalog).filter(
                                             (v) => v.category === item.id
-                                        ).length
-                                      : matches.filter(
-                                            ([key]) => settingsCatalog[key]?.category === item.id
-                                        ).length}
+                                        ).length)
+                                      : item.id === 'wordlists'
+                                        ? wordlistCount
+                                        : matches.filter(
+                                              ([key]) => settingsCatalog[key]?.category === item.id
+                                          ).length}
                             </span>
                         </button>
                     ))}
@@ -299,12 +327,15 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                                   authTestsByModule.get(MODULE_OF_CATEGORY[category])!.length +
                                   (zh ? ' 项已启用' : ' enabled')
                                 : ['fuzzing', 'waf', 'bypass403'].includes(category)
-                                  ? Object.values(settingsCatalog).filter(
+                                  ? (SUBMODULE_COUNT[category] ??
+                                    Object.values(settingsCatalog).filter(
                                         (v) => v.category === category
-                                    ).length
-                                  : zh
-                                    ? `${visible.length} 项设置`
-                                    : `${visible.length} settings`}
+                                    ).length)
+                                  : category === 'wordlists'
+                                    ? wordlistCount
+                                    : zh
+                                      ? `${visible.length} 项设置`
+                                      : `${visible.length} settings`}
                         </span>
                     </div>
                     <p className="settings-save-status" role="status" aria-live="polite">
@@ -416,20 +447,28 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                         />
                     )}
                     {category === 'waf' && (
-                        <WafSettings
+                        <SecurityModuleSection
+                            module="security::waf"
+                            title={zh ? 'WAF' : 'WAF'}
+                            masterKey="securityTests.waf"
+                            enabledKey="securityTests.waf.enabledTests"
+                            tests={WAF_SUBMODULES}
+                            labels={WAF_LABELS}
                             values={values ?? {}}
-                            drafts={drafts}
-                            setDrafts={setDrafts}
                             save={save}
                             pending={pending}
                             zh={zh}
                         />
                     )}
                     {category === 'bypass403' && (
-                        <Bypass403Settings
+                        <SecurityModuleSection
+                            module="security::bypass403"
+                            title={zh ? '绕过 401/403' : '401/403 bypass'}
+                            masterKey="securityTests.bypass403"
+                            enabledKey="securityTests.bypass403.enabledTests"
+                            tests={BYPASS403_SUBMODULES}
+                            labels={BYPASS403_LABELS}
                             values={values ?? {}}
-                            drafts={drafts}
-                            setDrafts={setDrafts}
                             save={save}
                             pending={pending}
                             zh={zh}
@@ -549,11 +588,7 @@ function AuthModuleSection({
                                 type="checkbox"
                                 checked={enabledAuthTests.has(t.id)}
                                 disabled={pending}
-                                aria-label={
-                                    zh
-                                        ? `启用 ${submoduleOf(t.id)} ${t.title}`
-                                        : `Enable ${submoduleOf(t.id)} ${t.title}`
-                                }
+                                aria-label={zh ? `启用 ${t.title}` : `Enable ${t.title}`}
                                 onChange={(e) => {
                                     const next = new Set(enabledAuthTests)
                                     if (e.target.checked) next.add(t.id)
@@ -561,9 +596,7 @@ function AuthModuleSection({
                                     save(authTestsEnabledPreferenceKey, [...next])
                                 }}
                             />
-                            <span className="settings-example">
-                                {submoduleOf(t.id)} · {t.title}
-                            </span>
+                            <span className="settings-example">{t.title}</span>
                         </div>
                     ))}
                 </div>
@@ -969,7 +1002,10 @@ function SettingsCategoryGroup({
     target?: CaptureTarget
     setStatus: (s: string) => void
 }) {
-    const groupVisible = visible.filter(([k]) => settingsCatalog[k]?.category === categoryId)
+    const groupVisible = visible.filter(
+        ([k]) =>
+            settingsCatalog[k]?.category === categoryId && k !== CUSTOM_CATEGORY_KEYS[categoryId]
+    )
     if (!groupVisible.length) return null
     return (
         <div className="settings-category-group">
@@ -1083,8 +1119,12 @@ function WordlistsSettings({
     zh: boolean
 }) {
     const wordlists = (values.wordlists as Array<{ path: string; words: string[] }>) ?? []
+    const stored = new Map(wordlists.map((w) => [w.path, w.words]))
     const customWordlists = wordlists.filter((w) => isCustom(w.path))
-    const builtinWordlists = wordlists.filter((w) => !isCustom(w.path))
+    const builtinWordlists = DEFAULT_WORDLISTS.map((wl) => ({
+        ...wl,
+        words: stored.get(wl.path) ?? wl.words
+    }))
 
     function isCustom(path: string) {
         return !path.startsWith('builtin/')
@@ -1109,7 +1149,7 @@ function WordlistsSettings({
     const resetWordlists = () => {
         if (!confirm(zh ? '确定要重置所有字典为默认值吗？' : 'Reset all wordlists to defaults?'))
             return
-        save('wordlists', [])
+        save('wordlists', DEFAULT_WORDLISTS)
     }
 
     return (
@@ -1210,15 +1250,82 @@ function WordlistsSettings({
                     <h4 className="settings-category-title">
                         {zh ? '内置字典' : 'Built-in wordlists'}
                     </h4>
-                    {builtinWordlists.map((wl) => (
-                        <div key={wl.path} className="settings-field">
-                            <div className="settings-row">
-                                <span>
-                                    {wl.path} ({wl.words.length} {zh ? '载荷' : 'payloads'})
-                                </span>
+                    {builtinWordlists.map((wl) => {
+                        const editing = drafts[`wordlists:${wl.path}`] !== undefined
+                        return (
+                            <div key={wl.path} className="settings-field">
+                                <div className="settings-row">
+                                    <span>
+                                        {wl.path} ({wl.words.length} {zh ? '载荷' : 'payloads'})
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="button secondary"
+                                        disabled={pending}
+                                        onClick={() => {
+                                            setDrafts({
+                                                ...drafts,
+                                                [`wordlists:${wl.path}`]: wl.words.join('\n')
+                                            })
+                                        }}
+                                    >
+                                        {zh ? '编辑' : 'Edit'}
+                                    </button>
+                                </div>
+                                {editing && (
+                                    <div className="settings-row">
+                                        <textarea
+                                            id={`wordlist-${wl.path}`}
+                                            value={drafts[`wordlists:${wl.path}`]}
+                                            onChange={(e) =>
+                                                setDrafts({
+                                                    ...drafts,
+                                                    [`wordlists:${wl.path}`]: e.target.value
+                                                })
+                                            }
+                                            rows={5}
+                                            style={{
+                                                width: '100%',
+                                                fontFamily: 'monospace',
+                                                fontSize: '12px'
+                                            }}
+                                            disabled={pending}
+                                        />
+                                        <div className="settings-row">
+                                            <button
+                                                type="button"
+                                                className="button"
+                                                disabled={pending}
+                                                onClick={() => {
+                                                    const words = drafts[`wordlists:${wl.path}`]
+                                                        .split('\n')
+                                                        .filter(Boolean)
+                                                    updateWordlist(wl.path, words)
+                                                    const next = { ...drafts }
+                                                    delete next[`wordlists:${wl.path}`]
+                                                    setDrafts(next)
+                                                }}
+                                            >
+                                                {zh ? '保存' : 'Save'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="button secondary"
+                                                disabled={pending}
+                                                onClick={() => {
+                                                    const next = { ...drafts }
+                                                    delete next[`wordlists:${wl.path}`]
+                                                    setDrafts(next)
+                                                }}
+                                            >
+                                                {zh ? '取消' : 'Cancel'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                        </div>
-                    ))}
+                        )
+                    })}
                 </div>
             )}
             <div className="settings-row">
@@ -1352,97 +1459,96 @@ function FuzzingSettings({
     )
 }
 
-function WafSettings({
-    values,
-    drafts,
-    setDrafts,
-    save,
-    pending,
-    zh
-}: {
-    values: Record<string, unknown>
-    drafts: Record<string, string>
-    setDrafts: (drafts: Record<string, string>) => void
-    save: (key: string, value: unknown) => void
-    pending: boolean
-    zh: boolean
-}) {
-    const { clearError, labelOf, hintOf, shown, commit } = useFuzzFieldUI({
-        values,
-        drafts,
-        setDrafts,
-        save,
-        pending,
-        zh
-    })
-    return (
-        <Section id="waf" title={zh ? 'WAF 测试' : 'WAF'}>
-            <div className="settings-field">
-                <div className="settings-row">
-                    <label htmlFor="setting-securityTests.waf" title={hintOf('securityTests.waf')}>
-                        {labelOf('securityTests.waf')}
-                    </label>
-                    <input
-                        id="setting-securityTests.waf"
-                        type="checkbox"
-                        checked={Boolean(values['securityTests.waf'])}
-                        disabled={pending}
-                        onChange={(e) => {
-                            clearError('securityTests.waf')
-                            save('securityTests.waf', e.target.checked)
-                        }}
-                    />
-                </div>
-            </div>
-        </Section>
-    )
+const WAF_LABELS: Record<string, { en: string; zh: string }> = {
+    'security::waf.padding': { en: 'Body / param padding', zh: 'Body / 参数填充' },
+    'security::waf.headers': { en: 'Extra / duplicate headers', zh: '额外 / 重复请求头' },
+    'security::waf.content-type': { en: 'Content-type switch', zh: 'Content-Type 切换' },
+    'security::waf.transfer-encoding': {
+        en: 'Transfer-encoding / smuggling',
+        zh: '传输编码 / 走私'
+    },
+    'security::waf.encoding': { en: 'Query / path encoding', zh: '查询 / 路径编码' },
+    'security::waf.protocol': { en: 'Protocol downgrade', zh: '协议降级' }
+}
+const BYPASS403_LABELS: Record<string, { en: string; zh: string }> = {
+    'security::bypass403.path': { en: 'Path traversal', zh: '路径遍历' },
+    'security::bypass403.method': { en: 'Method override', zh: '方法覆盖' },
+    'security::bypass403.header': { en: 'Header injection', zh: '请求头注入' },
+    'security::bypass403.ip': { en: 'Client IP spoof', zh: '客户端 IP 欺骗' },
+    'security::bypass403.host': { en: 'Host override', zh: 'Host 覆盖' },
+    'security::bypass403.encoding': { en: 'Encoding tricks', zh: '编码技巧' },
+    'security::bypass403.case': { en: 'Case variation', zh: '大小写变体' },
+    'security::bypass403.original': { en: 'Original request', zh: '原始请求' }
 }
 
-function Bypass403Settings({
+function SecurityModuleSection({
+    module,
+    title,
+    masterKey,
+    enabledKey,
+    tests,
+    labels,
     values,
-    drafts,
-    setDrafts,
     save,
     pending,
     zh
 }: {
+    module: string
+    title: string
+    masterKey: string
+    enabledKey: string
+    tests: string[]
+    labels: Record<string, { en: string; zh: string }>
     values: Record<string, unknown>
-    drafts: Record<string, string>
-    setDrafts: (drafts: Record<string, string>) => void
     save: (key: string, value: unknown) => void
     pending: boolean
     zh: boolean
 }) {
-    const { clearError, labelOf, hintOf, shown, commit } = useFuzzFieldUI({
-        values,
-        drafts,
-        setDrafts,
-        save,
-        pending,
-        zh
-    })
+    const enabled = new Set((values[enabledKey] as string[] | undefined) ?? tests)
+    const masterOn = Boolean(values[masterKey])
+    const enabledCount = tests.filter((t) => enabled.has(t)).length
+    const toggleMaster = (on: boolean) => save(masterKey, on)
+    const toggleTest = (id: string, checked: boolean) => {
+        const next = new Set(enabled)
+        if (checked) next.add(id)
+        else next.delete(id)
+        save(enabledKey, [...next])
+    }
+    const labelOf = (id: string) => labels[id]?.[zh ? 'zh' : 'en'] ?? id
     return (
-        <Section id="bypass403" title={zh ? '绕过 401/403' : '401/403 bypass'}>
-            <div className="settings-field">
-                <div className="settings-row">
-                    <label
-                        htmlFor="setting-securityTests.bypass403"
-                        title={hintOf('securityTests.bypass403')}
-                    >
-                        {labelOf('securityTests.bypass403')}
-                    </label>
-                    <input
-                        id="setting-securityTests.bypass403"
-                        type="checkbox"
-                        checked={Boolean(values['securityTests.bypass403'])}
-                        disabled={pending}
-                        onChange={(e) => {
-                            clearError('securityTests.bypass403')
-                            save('securityTests.bypass403', e.target.checked)
-                        }}
-                    />
+        <div className="settings-field">
+            <label htmlFor={`security-module-${module}`}>
+                {zh ? '模块' : 'Module'} — {module} ({title})
+            </label>
+            <p className="settings-description muted">
+                {zh
+                    ? `${enabledCount}/${tests.length} 项已启用`
+                    : `${enabledCount}/${tests.length} enabled`}
+            </p>
+            <input
+                id={`security-module-${module}`}
+                type="checkbox"
+                aria-label={zh ? `启用 ${module}` : `Enable ${module}`}
+                checked={masterOn}
+                disabled={pending}
+                onChange={(e) => toggleMaster(e.target.checked)}
+            />
+            <div className="settings-examples">
+                <div className="settings-example-list">
+                    {tests.map((id) => (
+                        <div className="settings-example-item" key={id}>
+                            <input
+                                type="checkbox"
+                                checked={enabled.has(id)}
+                                disabled={pending}
+                                aria-label={labelOf(id)}
+                                onChange={(e) => toggleTest(id, e.target.checked)}
+                            />
+                            <span className="settings-example">{labelOf(id)}</span>
+                        </div>
+                    ))}
                 </div>
             </div>
-        </Section>
+        </div>
     )
 }

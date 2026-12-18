@@ -31,6 +31,25 @@ export type WafSubmodule =
 export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf'
 export type SecuritySubmodule = Bypass403Submodule | WafSubmodule
 
+export const WAF_SUBMODULES: WafSubmodule[] = [
+    'security::waf.padding',
+    'security::waf.headers',
+    'security::waf.content-type',
+    'security::waf.transfer-encoding',
+    'security::waf.encoding',
+    'security::waf.protocol'
+]
+export const BYPASS403_SUBMODULES: Bypass403Submodule[] = [
+    'security::bypass403.path',
+    'security::bypass403.method',
+    'security::bypass403.header',
+    'security::bypass403.ip',
+    'security::bypass403.host',
+    'security::bypass403.encoding',
+    'security::bypass403.case',
+    'security::bypass403.original'
+]
+
 const header = (headers: Headers, name: string): string | undefined =>
     Object.entries(headers).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1]
 
@@ -215,10 +234,13 @@ function withoutHeader(request: ComposeRequest, name: string): ComposeRequest {
 /** One fuzz probe per supported security module; `auth::common` is always present. */
 export function securityVariants(
     request: ComposeRequest,
-    module: SecurityModule | SecuritySubmodule
+    module: SecurityModule | SecuritySubmodule,
+    enabledTests?: Set<string>
 ): BypassVariant[] {
     const variants: BypassVariant[] = []
     const push = (label: string, req: ComposeRequest) => variants.push({ label, request: req })
+
+    const enabled = enabledTests ?? new Set([...BYPASS403_SUBMODULES, ...WAF_SUBMODULES])
 
     /** Cross-cutting probes that apply to every authenticated request. */
     const shared: [string, ComposeRequest][] = [
@@ -262,13 +284,15 @@ export function securityVariants(
     } else if (module === 'security::bypass403' || module.startsWith('security::bypass403.')) {
         for (const variant of categorizedBypassVariants(
             request,
-            module as 'security::bypass403' | Bypass403Submodule
+            module as 'security::bypass403' | Bypass403Submodule,
+            enabled
         ))
             push(variant.label, variant.request)
     } else if (module === 'security::waf' || module.startsWith('security::waf.')) {
         for (const [label, req] of categorizedWafVariants(
             request,
-            module as 'security::waf' | WafSubmodule
+            module as 'security::waf' | WafSubmodule,
+            enabled
         ))
             push(label, req)
     }
@@ -279,7 +303,8 @@ export function securityVariants(
 /** Categorized bypass403 variants by submodule. */
 export function categorizedBypassVariants(
     request: ComposeRequest,
-    module: 'security::bypass403' | Bypass403Submodule
+    module: 'security::bypass403' | Bypass403Submodule,
+    enabledTests: Set<string>
 ): BypassVariant[] {
     const url = new URL(request.url)
     const path = url.pathname
@@ -299,8 +324,8 @@ export function categorizedBypassVariants(
     const isCase = module === 'security::bypass403' || module === 'security::bypass403.case'
     const isOriginal = module === 'security::bypass403' || module === 'security::bypass403.original'
 
-    if (isOriginal) add('original', request)
-    if (isPath) {
+    if (isOriginal && enabledTests.has('security::bypass403.original')) add('original', request)
+    if (isPath && enabledTests.has('security::bypass403.path')) {
         const suffix = [
             '/',
             '//',
@@ -363,12 +388,12 @@ export function categorizedBypassVariants(
             add(`mid:${filler}/`, withPath(request, `${trimmed}/${filler}`))
         }
     }
-    if (isCase) {
+    if (isCase && enabledTests.has('security::bypass403.case')) {
         add('case:upper', withPath(request, path.toUpperCase()))
         add('case:lower', withPath(request, path.toLowerCase()))
         add('case:last', withPath(request, trimmed.slice(0, -1) + last.slice(-1).toUpperCase()))
     }
-    if (isEncoding && last) {
+    if (isEncoding && enabledTests.has('security::bypass403.encoding') && last) {
         const pct = (char: string) => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')
         add(
             `encode:first:${pct(last[0])}`,
@@ -383,12 +408,12 @@ export function categorizedBypassVariants(
             withPath(request, `${parent}/${last.slice(0, -1)}%25${pct(last.slice(-1)).slice(1)}`)
         )
     }
-    if (isMethod) {
+    if (isMethod && enabledTests.has('security::bypass403.method')) {
         const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE', 'HEAD']
         for (const method of methods)
             if (method !== request.method) add(`method:${method}`, { ...request, method })
     }
-    if (isHeader) {
+    if (isHeader && enabledTests.has('security::bypass403.header')) {
         const urlHeaders = [
             'X-Original-URL',
             'X-Rewrite-URL',
@@ -402,7 +427,7 @@ export function categorizedBypassVariants(
             add(`root:${name}`, withHeader(withPath(request, '/'), name, `${path}${url.search}`))
         }
     }
-    if (isIp) {
+    if (isIp && enabledTests.has('security::bypass403.ip')) {
         const ipHeaders = [
             'X-Forwarded-For',
             'X-Real-IP',
@@ -415,7 +440,7 @@ export function categorizedBypassVariants(
         ]
         for (const name of ipHeaders) add(`ip:${name}`, withHeader(request, name, '127.0.0.1'))
     }
-    if (isHost) {
+    if (isHost && enabledTests.has('security::bypass403.host')) {
         for (const [name, value] of [
             ['X-Forwarded-Host', 'localhost'],
             ['X-Host', 'localhost'],
@@ -446,7 +471,8 @@ export function categorizedBypassVariants(
 /** Categorized WAF variants by submodule. */
 export function categorizedWafVariants(
     request: ComposeRequest,
-    module: 'security::waf' | WafSubmodule
+    module: 'security::waf' | WafSubmodule,
+    enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const isPadding = module === 'security::waf' || module === 'security::waf.padding'
     const isHeaders = module === 'security::waf' || module === 'security::waf.headers'
@@ -457,29 +483,29 @@ export function categorizedWafVariants(
     const isProtocol = module === 'security::waf' || module === 'security::waf.protocol'
 
     const techniques: [string, (request: ComposeRequest) => ComposeRequest][] = []
-    if (isPadding) {
+    if (isPadding && enabledTests.has('security::waf.padding')) {
         techniques.push(['WAF: pad body', padBody])
         techniques.push(['WAF: pad param', padParam])
     }
-    if (isHeaders) {
+    if (isHeaders && enabledTests.has('security::waf.headers')) {
         techniques.push(['WAF: X-Forwarded-For', hdrXff])
         techniques.push(['WAF: duplicate headers', hdrDupe])
     }
-    if (isContentType) {
+    if (isContentType && enabledTests.has('security::waf.content-type')) {
         techniques.push(['WAF: switch content-type', ctSwitch])
         techniques.push(['WAF: force JSON parse', parseJson])
         techniques.push(['WAF: force multipart parse', parseMultipart])
         techniques.push(['WAF: force XML parse', parseXml])
     }
-    if (isTransferEncoding) {
+    if (isTransferEncoding && enabledTests.has('security::waf.transfer-encoding')) {
         techniques.push(['WAF: chunked transfer-encoding', chunked])
         techniques.push(['WAF: smuggle CL/TE', smuggleClte])
     }
-    if (isEncoding) {
+    if (isEncoding && enabledTests.has('security::waf.encoding')) {
         techniques.push(['WAF: double-encode query', encodeDouble])
         techniques.push(['WAF: unicode-escape path', encodeUnicode])
     }
-    if (isProtocol) {
+    if (isProtocol && enabledTests.has('security::waf.protocol')) {
         techniques.push(['WAF: downgrade https to http', protoDowngrade])
     }
     return techniques.map(([label, apply]) => [label, apply(request)])
