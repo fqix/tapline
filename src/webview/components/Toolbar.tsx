@@ -169,6 +169,7 @@ export function Toolbar({
                     </div>
                 )}
             </label>
+            <span className="toolbar-sep" />
             <div className="chips" role="group" aria-label="Request filters">
                 {quickFilters.map((quick) => (
                     <button
@@ -329,27 +330,32 @@ export function Toolbar({
                 </button>
             )}
             <span className="spacer" />
-            <IconButton
-                icon={running ? 'debug-stop' : 'play'}
-                title={running ? t('stopCapture') : t('startCapture')}
-                className={running ? 'capture-stop' : 'capture-start'}
-                onClick={() =>
-                    vscode.postMessage({ type: running ? 'stopCapture' : 'startCapture' })
-                }
-            />
-            <IconButton
-                icon={intercepting ? 'debug-pause' : 'debug-continue'}
-                title={intercepting ? t('interceptActive') : t('interceptInactive')}
-                active={intercepting}
-                className="intercept-button"
-                onClick={() => onIntercepting(!intercepting)}
-            />
-            <IconButton
-                icon="trash"
-                title={t('clearTraffic')}
-                className="clear-traffic"
-                onClick={onClearTraffic}
-            />
+            <div className="capture-group">
+                <IconButton
+                    icon={running ? 'debug-stop' : 'play'}
+                    title={running ? t('stopCapture') : t('startCapture')}
+                    label={running ? t('stopCapture') : t('startCapture')}
+                    className={running ? 'capture-stop' : 'capture-start'}
+                    onClick={() =>
+                        vscode.postMessage({ type: running ? 'stopCapture' : 'startCapture' })
+                    }
+                />
+                <IconButton
+                    icon={intercepting ? 'debug-pause' : 'debug-continue'}
+                    title={intercepting ? t('interceptActive') : t('interceptInactive')}
+                    label={intercepting ? t('interceptActive') : t('interceptInactive')}
+                    active={intercepting}
+                    className="intercept-button"
+                    onClick={() => onIntercepting(!intercepting)}
+                />
+                <IconButton
+                    icon="trash"
+                    title={t('clearTraffic')}
+                    label={t('clearTraffic')}
+                    className="clear-traffic"
+                    onClick={onClearTraffic}
+                />
+            </div>
             <IconButton
                 icon="send"
                 title={t('composer')}

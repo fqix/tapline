@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatHttpVersion, type Transaction } from '../../shared/model'
+import { formatHttpVersion, formatTime, type Transaction } from '../../shared/model'
 import { searchTransactions } from '../../utils/search'
 import {
     defaultFilters,
@@ -749,7 +749,7 @@ describe('body helpers', () => {
             label: 'Audience',
             value: 'a.example.com, b.example.com'
         })
-        expect(claims[3].value).toBe(new Date(1700000000 * 1000).toLocaleString())
+        expect(claims[3].value).toBe(formatTime(1700000000 * 1000))
         expect(jwtClaims('not an object', labels)).toEqual([])
     })
 

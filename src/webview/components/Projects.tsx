@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { formatTime } from '../../shared/model'
 import type { ProjectMeta } from '../types/messages'
 import { t } from '../lib/i18n'
 import { saveState, state, vscode } from '../lib/vscode'
@@ -112,7 +113,7 @@ export function Projects({
                                             </button>
                                         </div>
                                         <time className="muted projects-updated">
-                                            {new Date(project.updatedAt).toLocaleString()}
+                                            {formatTime(project.updatedAt)}
                                         </time>
                                     </li>
                                 )

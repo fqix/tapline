@@ -604,7 +604,10 @@ export class TrafficPanel implements vscode.Disposable {
         }
     }
 
-    private enqueueAnalysis(transaction: Transaction, manual = false) {
+    /** One-time consent before captured traffic is sent to the LLM endpoint. */
+    private analysisConsent: 'none' | 'allowed' | 'denied' = 'none'
+
+    private async enqueueAnalysis(transaction: Transaction, manual = false) {
         const config = this.analysisConfig()
         const supported = config.mode === 'metadata' || config.mode === 'full'
         const matchesScope =
@@ -640,6 +643,20 @@ export class TrafficPanel implements vscode.Disposable {
             (!manual && this.analysisModes.get(transaction.id) === config.key)
         )
             return
+        if (this.analysisConsent === 'denied') return
+        if (this.analysisConsent === 'none') {
+            const confirmed = await vscode.window.showWarningMessage(
+                vscode.l10n.t(
+                    'This will send captured request and response data, including headers and bodies, to {0}.',
+                    config.endpoint
+                ),
+                { modal: true },
+                vscode.l10n.t('Allow'),
+                vscode.l10n.t("Don't allow")
+            )
+            this.analysisConsent = confirmed === vscode.l10n.t('Allow') ? 'allowed' : 'denied'
+            if (this.analysisConsent !== 'allowed') return
+        }
         if (manual) this.analysisManual.add(transaction.id)
         this.analysisStarted.add(transaction.id)
         this.analysisQueued.add(transaction.id)

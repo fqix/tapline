@@ -304,12 +304,24 @@ body.resizing-column {
     color: inherit;
 }
 .grid-row .seq,
-.grid-row .c-proto {
+.grid-row .c-proto,
+.grid-row .c-server,
+.grid-row .c-start,
+.grid-row .c-duration,
+.grid-row .c-size {
     color: var(--vscode-descriptionForeground);
 }
 .grid-row.selected .seq,
-.grid-row.selected .c-proto {
+.grid-row.selected .c-proto,
+.grid-row.selected .c-server,
+.grid-row.selected .c-start,
+.grid-row.selected .c-duration,
+.grid-row.selected .c-size {
     color: inherit;
+}
+.grid-row.selected > span:first-child {
+    border-left: 3px solid var(--vscode-focusBorder, #007acc);
+    padding-left: 5px;
 }
 .grid-row .dim {
     margin-right: 4px;

@@ -785,11 +785,11 @@ export const defaultSettings: Settings = {
     port: 3606,
     sslHosts: ['*'],
     sslNoHosts: [],
-    insecureUpstream: true,
+    insecureUpstream: false,
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
     maxDecodedBodyBytes: 64 * 1024 * 1024,
-    mcpPort: 3607,
+    mcpPort: 0,
     mcpAnalysisRequestLimit: 15,
     mcpRuleChanges: false,
     protoFiles: [],
@@ -798,7 +798,7 @@ export const defaultSettings: Settings = {
         delayMs: 0,
         jitterMs: 0,
         maxConcurrent: 1,
-        rps: null,
+        rps: 10,
         stopOnFailures: 10,
         respectRobots: false,
         timeoutMs: 30000
@@ -1140,19 +1140,24 @@ export function pretty(text: string): string {
 
 export function bytes(n: number): string {
     return n < 1024
-        ? `${n} B`
+        ? `${n}B`
         : n < 1048576
-          ? `${(n / 1024).toFixed(1)} KB`
-          : `${(n / 1048576).toFixed(1)} MB`
+          ? `${(n / 1024).toFixed(1)}K`
+          : `${(n / 1048576).toFixed(1)}M`
 }
 
 export function duration(ms: number): string {
-    return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`
+    return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
 export function formatHttpVersion(v?: string): string {
     if (!v) return ''
     return v.startsWith('HTTP/') ? v : `HTTP/${v}`
+}
+
+/** Consistent local time (HH:MM:SS) across the webview; avoids mixed date formats. */
+export function formatTime(ts: number): string {
+    return new Date(ts).toLocaleTimeString(undefined, { hour12: false })
 }
 
 /** HAR 1.2 export of completed HTTP transactions. */

@@ -57,7 +57,8 @@ vi.mock('vscode', () => ({
             dispose() {}
         }),
         showErrorMessage: ui.error,
-        showOpenDialog: vi.fn(async () => ui.pick)
+        showOpenDialog: vi.fn(async () => ui.pick),
+        showWarningMessage: vi.fn(async () => ui.settings['analysis.allow'] ?? 'Allow')
     }
 }))
 

@@ -278,9 +278,14 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             const item = new vscode.TreeItem('Tapline', vscode.TreeItemCollapsibleState.Expanded)
             item.id = 'main-screen'
             item.description = this.client.running
-                ? vscode.l10n.t('Capture is running; no requests yet.')
+                ? vscode.l10n.t('Capture is running')
                 : vscode.l10n.t('Capture is stopped')
-            item.iconPath = new vscode.ThemeIcon('broadcast')
+            item.iconPath = new vscode.ThemeIcon(
+                this.client.running ? 'play' : 'stop',
+                this.client.running
+                    ? new vscode.ThemeColor('testing.iconPassed')
+                    : new vscode.ThemeColor('button.secondaryForeground')
+            )
             item.contextValue = 'main-screen'
             return item
         }
@@ -452,11 +457,21 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                 : `host:${node.host}`
             item.description = String(items.length)
             const target = isTargetHost(node.host, this.targets)
-            item.iconPath = target
-                ? new vscode.ThemeIcon('target', new vscode.ThemeColor('charts.yellow'))
-                : new vscode.ThemeIcon(
-                      items.some((t) => t.tls || t.scheme === 'connect') ? 'lock' : 'globe'
-                  )
+            // Red dot when any request on the host errored (4xx/5xx).
+            const errored = items.some((t) => t.status !== undefined && t.status >= 400)
+            const iconColor = errored
+                ? new vscode.ThemeColor('testing.iconFailed')
+                : target
+                  ? new vscode.ThemeColor('charts.yellow')
+                  : undefined
+            item.iconPath = errored
+                ? new vscode.ThemeIcon('error', iconColor)
+                : target
+                  ? new vscode.ThemeIcon('target', iconColor)
+                  : new vscode.ThemeIcon(
+                        items.some((t) => t.tls || t.scheme === 'connect') ? 'lock' : 'globe',
+                        iconColor
+                    )
             item.contextValue = target ? 'host-target' : 'host'
             item.tooltip = vscode.l10n.t(
                 '{0} requests · {1} received',

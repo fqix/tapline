@@ -344,6 +344,7 @@ describeCore('interceptors with the bundled core', () => {
         })
         try {
             const root = readFileSync(engine.certificatePath, 'utf8')
+            engine.settings.insecureUpstream = true
             const url = `https://127.0.0.1:${secure.port}/page`
             engine.addRequestInterceptor({
                 id: 'tag',
@@ -375,6 +376,7 @@ describeCore('interceptors with the bundled core', () => {
             res.writeHead(200, { 'content-type': 'text/plain' })
             res.end(`tag=${req.headers['x-tag'] ?? 'none'} ${req.url}`)
         })
+        engine.settings.insecureUpstream = true
         const socket = await new Promise<import('node:net').Socket>((resolve, reject) => {
             const req = http.request({
                 host: '127.0.0.1',

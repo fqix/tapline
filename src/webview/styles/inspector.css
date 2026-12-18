@@ -1124,6 +1124,11 @@ table.stats td.seq {
 .pane-tabs button {
     height: 28px;
 }
+.pane-tabs button.active {
+    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
+    border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
+    margin-bottom: -2px;
+}
 .pane-badge {
     display: inline-flex;
     align-items: center;

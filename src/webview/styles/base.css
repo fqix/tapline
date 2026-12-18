@@ -280,6 +280,9 @@ button {
 .status.pending .codicon {
     font-size: 12px;
 }
+.status.s1 .codicon {
+    color: var(--vscode-charts-cyan, #22b8cf);
+}
 .status.s2 .codicon {
     color: var(--ok);
 }
@@ -436,6 +439,14 @@ input[type='checkbox'] {
     height: 16px;
     margin: 0 2px;
     background: var(--border);
+}
+.capture-group {
+    display: inline-flex;
+    gap: 2px;
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.1));
 }
 .status.paused .codicon {
     color: var(--warn);

@@ -97,9 +97,9 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
     },
     'mcp.port': {
         type: 'integer',
-        minimum: 1024,
+        minimum: 0,
         maximum: 65535,
-        default: 3607,
+        default: 0,
         description: '%config.mcp.port%'
     },
     'mcp.allowRuleChanges': {
@@ -111,7 +111,7 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
     'mcp.analysisTrigger': {
         type: 'string',
         enum: ['auto', 'manual'],
-        default: 'auto',
+        default: 'manual',
         description:
             'Send completed captured traffic to MCP analysis automatically or only on demand.'
     },
@@ -223,7 +223,7 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
     'securityTests.rps': {
         type: ['integer', 'null'],
         minimum: 1,
-        default: null,
+        default: 10,
         description:
             'Maximum automated requests per second; empty disables it. The most restrictive of delay and RPS wins.'
     },
