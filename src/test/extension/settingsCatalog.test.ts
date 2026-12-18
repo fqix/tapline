@@ -40,7 +40,7 @@ describe('settings navigation and search', () => {
         expect(matchesSetting('ssl.noProxy', 'NO_PROXY')).toBe(true)
         expect(matchesSetting('ssl.noProxy', '绕过代理')).toBe(true)
         expect(matchesSetting('grpc.protoFiles', 'protoFiles')).toBe(true)
-        expect(matchesSetting('terminal.profiles', '终端与调试')).toBe(true)
+        expect(matchesSetting('terminal.profiles', '新终端')).toBe(true)
         expect(matchesSetting('ssl.hosts', '  HOST   patterns ')).toBe(true)
         expect(matchesSetting('mcp.port', 'grpc')).toBe(false)
         expect(matchesSetting('maxEntries', 'limit nonexistent')).toBe(false)

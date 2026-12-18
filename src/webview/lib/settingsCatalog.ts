@@ -7,7 +7,6 @@ export const settingsCategories = [
     { id: 'grpc', en: 'gRPC', zh: 'gRPC' },
     { id: 'oob', en: 'OOB', zh: 'OOB' },
     { id: 'mcp', en: 'MCP', zh: 'MCP' },
-    { id: 'environment', en: 'Terminal & Debug', zh: '终端与调试' },
     { id: 'fuzzing', en: 'Fuzzing', zh: '模糊测试' },
     { id: 'wordlists', en: 'Wordlists', zh: '字典列表' },
     { id: 'waf', en: 'WAF', zh: 'WAF' },
@@ -20,7 +19,7 @@ export const settingsCategories = [
     { id: 'chain', en: 'SSO chain', zh: 'SSO 链' },
     { id: 'common', en: 'Cross-cutting', zh: '通用' }
 ] as const
-export type SettingsCategory = (typeof settingsCategories)[number]['id'] | 'all'
+export type SettingsCategory = (typeof settingsCategories)[number]['id']
 export const settingsCatalog: Record<
     string,
     { category: SettingsCategory; en: string; zh: string }
@@ -51,9 +50,14 @@ export const settingsCatalog: Record<
         zh: '解码正文大小上限（KiB）'
     },
     'terminal.profiles': {
-        category: 'environment',
+        category: 'general',
         en: 'Environment variables for new terminals',
         zh: '新终端注入的环境变量'
+    },
+    wordlists: {
+        category: 'wordlists',
+        en: 'Custom wordlists for fuzzing',
+        zh: '用于模糊测试的自定义字典'
     },
     'mcp.enabled': { category: 'mcp', en: 'Enable MCP server', zh: '启用 MCP 服务' },
     'mcp.port': { category: 'mcp', en: 'MCP port', zh: 'MCP 端口' },

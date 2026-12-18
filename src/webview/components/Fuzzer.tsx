@@ -18,8 +18,7 @@ import { StatusBadge } from './StatusBadge'
 
 export const emptyFuzzDraft = (): FuzzDraft => ({
     mode: 'sniper',
-    files: [],
-    delayMs: 0
+    files: []
 })
 
 export interface FuzzStatus {
@@ -155,7 +154,6 @@ export function FuzzConfig({
             files: draft.files,
             targets,
             words,
-            delayMs: Math.max(0, Math.floor(draft.delayMs ?? 0)),
             calibrate: draft.calibrate ?? false
         }
         if (draft.mode === 'pitchfork' || draft.mode === 'clusterBomb')
@@ -231,22 +229,6 @@ export function FuzzConfig({
                         onChange={(e) => onChange({ ...draft, calibrate: e.target.checked })}
                     />
                     {t('fuzzCalibrate')}
-                </label>
-                <label className="fuzz-delay muted">
-                    {t('fuzzDelay')}
-                    <input
-                        type="number"
-                        min={0}
-                        step={100}
-                        value={draft.delayMs ?? 0}
-                        onChange={(e) =>
-                            onChange({
-                                ...draft,
-                                delayMs: Math.max(0, Number(e.target.value) || 0)
-                            })
-                        }
-                    />
-                    ms
                 </label>
             </section>
             <section>

@@ -132,7 +132,7 @@ function EnvironmentPreview({
 
 export function Settings({ onClose, onRules }: { onClose(): void; onRules(): void }) {
     const zh = document.documentElement.lang.toLowerCase().startsWith('zh')
-    const [values, setValues] = useState<Record<string, unknown>>()
+    const [values, setValues] = useState<Record<string, unknown>>({})
     const [target, setTarget] = useState<CaptureTarget>()
     const [proxy, setProxy] = useState<Extract<HostMessage, { type: 'settings' }>['vscodeProxy']>()
     const [mcp, setMcp] = useState<Extract<HostMessage, { type: 'settings' }>['mcp']>()
@@ -141,7 +141,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [status, setStatus] = useState('')
     const [pending, setPending] = useState(false)
     const [query, setQuery] = useState('')
-    const [category, setCategory] = useState<SettingsCategory>('all')
+    const [category, setCategory] = useState<SettingsCategory>('general')
     const [selectedExamples, setSelectedExamples] = useState<Record<string, string>>({})
     const locale = zh ? 'zh' : 'en'
     const matches = Object.entries(preferenceSchema).filter(
@@ -157,21 +157,15 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             : AUTH_TEST_IDS
     )
     const visible = matches.filter(([key]) => {
-        // Security Tests are handled by specialized components when category === 'all'.
-        // When viewing a specific category (fuzzing, waf, bypass403), they show here.
-        if (category === 'all' && key.startsWith('securityTests.')) return false
         return settingsCatalog[key]?.category === category
     })
     // Security Tests list is filtered to the modules detected for the selected request.
     // Security Tests list shows every module regardless of the detected auth mechanism.
     const visibleAuthModules = authModules
-    const categories = [
-        { id: 'all' as const, en: 'All settings', zh: '全部设置' },
-        ...settingsCategories
-    ]
+    const categories = [...settingsCategories]
     const clearSearch = () => {
         setQuery('')
-        setCategory('all')
+        setCategory('general')
     }
 
     useEffect(() => {
@@ -241,7 +235,6 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                         value={query}
                         onChange={(e) => {
                             setQuery(e.target.value)
-                            setCategory('all')
                         }}
                     />
                     {query && (
@@ -261,25 +254,23 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                         >
                             <span>{item[locale]}</span>
                             <span className="settings-count">
-                                {item.id === 'all'
-                                    ? matches.length
-                                    : [
-                                            'jwt',
-                                            'oauth2_oidc',
-                                            'saml',
-                                            'wsfed',
-                                            'cas',
-                                            'chain',
-                                            'common'
-                                        ].includes(item.id)
-                                      ? authTestsByModule.get(MODULE_OF_CATEGORY[item.id])!.length
-                                      : ['fuzzing', 'waf', 'bypass403'].includes(item.id)
-                                        ? Object.values(settingsCatalog).filter(
-                                              (v) => v.category === item.id
-                                          ).length
-                                        : matches.filter(
-                                              ([key]) => settingsCatalog[key]?.category === item.id
-                                          ).length}
+                                {[
+                                    'jwt',
+                                    'oauth2_oidc',
+                                    'saml',
+                                    'wsfed',
+                                    'cas',
+                                    'chain',
+                                    'common'
+                                ].includes(item.id)
+                                    ? authTestsByModule.get(MODULE_OF_CATEGORY[item.id])!.length
+                                    : ['fuzzing', 'waf', 'bypass403'].includes(item.id)
+                                      ? Object.values(settingsCatalog).filter(
+                                            (v) => v.category === item.id
+                                        ).length
+                                      : matches.filter(
+                                            ([key]) => settingsCatalog[key]?.category === item.id
+                                        ).length}
                             </span>
                         </button>
                     ))}
@@ -444,6 +435,17 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             zh={zh}
                         />
                     )}
+
+                    {category === 'wordlists' && (
+                        <WordlistsSettings
+                            values={values ?? {}}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
+                    )}
                     {['jwt', 'oauth2_oidc', 'saml', 'wsfed', 'cas', 'chain', 'common'].includes(
                         category
                     ) && (
@@ -461,550 +463,34 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     )}
                     {!values ? (
                         <p className="muted">{zh ? '正在加载设置…' : 'Loading settings…'}</p>
-                    ) : category === 'all' ? (
-                        <>
-                            <SettingsCategoryGroup
-                                categoryId="general"
-                                title={zh ? '常规' : 'General'}
-                                visible={visible}
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                setPending={setPending}
-                                pending={pending}
-                                zh={zh}
-                                locale={locale}
-                                selectedExamples={selectedExamples}
-                                setSelectedExamples={setSelectedExamples}
-                                proxy={proxy}
-                                target={target}
-                                setStatus={setStatus}
-                            />
-                            <SettingsCategoryGroup
-                                categoryId="capture"
-                                title={zh ? 'HTTP/HTTPS' : 'HTTP/HTTPS'}
-                                visible={visible}
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                setPending={setPending}
-                                pending={pending}
-                                zh={zh}
-                                locale={locale}
-                                selectedExamples={selectedExamples}
-                                setSelectedExamples={setSelectedExamples}
-                                proxy={proxy}
-                                target={target}
-                                setStatus={setStatus}
-                            />
-                            <SettingsCategoryGroup
-                                categoryId="grpc"
-                                title={'gRPC'}
-                                visible={visible}
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                setPending={setPending}
-                                pending={pending}
-                                zh={zh}
-                                locale={locale}
-                                selectedExamples={selectedExamples}
-                                setSelectedExamples={setSelectedExamples}
-                                proxy={proxy}
-                                target={target}
-                                setStatus={setStatus}
-                            />
-                            <SettingsCategoryGroup
-                                categoryId="oob"
-                                title={zh ? 'OOB' : 'OOB'}
-                                visible={visible}
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                setPending={setPending}
-                                pending={pending}
-                                zh={zh}
-                                locale={locale}
-                                selectedExamples={selectedExamples}
-                                setSelectedExamples={setSelectedExamples}
-                                proxy={proxy}
-                                target={target}
-                                setStatus={setStatus}
-                            />
-                            <SettingsCategoryGroup
-                                categoryId="mcp"
-                                title={'MCP'}
-                                visible={visible}
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                setPending={setPending}
-                                pending={pending}
-                                zh={zh}
-                                locale={locale}
-                                selectedExamples={selectedExamples}
-                                setSelectedExamples={setSelectedExamples}
-                                proxy={proxy}
-                                target={target}
-                                setStatus={setStatus}
-                            />
-                            <SettingsCategoryGroup
-                                categoryId="environment"
-                                title={zh ? '终端与调试' : 'Terminal & Debug'}
-                                visible={visible}
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                setPending={setPending}
-                                pending={pending}
-                                zh={zh}
-                                locale={locale}
-                                selectedExamples={selectedExamples}
-                                setSelectedExamples={setSelectedExamples}
-                                proxy={proxy}
-                                target={target}
-                                setStatus={setStatus}
-                            />
-                            <div className="settings-divider" />
-                            <FuzzingSettings
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                pending={pending}
-                                zh={zh}
-                            />
-                            <div className="settings-category-group">
-                                <h4 className="settings-category-title">
-                                    {zh ? '字典列表' : 'Wordlists'}
-                                </h4>
-                            </div>
-                            <WafSettings
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                pending={pending}
-                                zh={zh}
-                            />
-                            <Bypass403Settings
-                                values={values}
-                                drafts={drafts}
-                                setDrafts={setDrafts}
-                                save={save}
-                                pending={pending}
-                                zh={zh}
-                            />
-                            {authModules.map(([module, tests]) => (
-                                <AuthModuleSection
-                                    key={module}
-                                    module={module}
-                                    tests={tests}
-                                    enabledAuthTests={enabledAuthTests}
-                                    values={values}
-                                    drafts={drafts}
-                                    setDrafts={setDrafts}
-                                    save={save}
-                                    pending={pending}
-                                    zh={zh}
-                                />
-                            ))}
-                            <div className="settings-divider" />
-                        </>
                     ) : (
-                        visible.map(([key, schema]) => {
-                            const value = values[key]
-                            const description =
-                                preferenceDescriptions[key]?.[zh ? 'zh' : 'en'] ?? ''
-                            const noiseGroup = key.startsWith('filter.')
-                                ? NOISE_GROUPS.find((group) => key === `filter.${group.id}`)
-                                : undefined
-                            const patternsKey = noiseGroup
-                                ? noisePatternsPreferenceKey(noiseGroup.id)
-                                : undefined
-                            const enabledPatterns = new Set(
-                                noiseGroup
-                                    ? (Array.isArray(values[patternsKey!])
-                                          ? (values[patternsKey!] as string[])
-                                          : Boolean(value)
-                                            ? noiseGroup.tokens
-                                            : []
-                                      ).filter((token) => noiseGroup.tokens.includes(token))
-                                    : []
-                            )
-                            const selectedExample = noiseGroup
-                                ? selectedExamples[noiseGroup.id]
-                                : undefined
-                            const text =
-                                drafts[key] ??
-                                (schema.type === 'array'
-                                    ? ((value as string[]) ?? []).join('\n')
-                                    : schema.type === 'object'
-                                      ? JSON.stringify(value, null, 2)
-                                      : String(value))
-                            return (
-                                <div className="settings-field" key={key}>
-                                    <label htmlFor={`setting-${key}`}>
-                                        {settingsCatalog[key]?.[locale] ?? key}
-                                    </label>
-                                    <p
-                                        className="settings-description muted"
-                                        id={`description-${key}`}
-                                    >
-                                        {description}
-                                    </p>
-                                    {noiseGroup ? (
-                                        <input
-                                            id={`setting-${key}`}
-                                            aria-describedby={`description-${key}`}
-                                            type="checkbox"
-                                            checked={
-                                                enabledPatterns.size === noiseGroup.tokens.length
-                                            }
-                                            ref={(element) => {
-                                                if (element)
-                                                    element.indeterminate =
-                                                        enabledPatterns.size > 0 &&
-                                                        enabledPatterns.size <
-                                                            noiseGroup.tokens.length
-                                            }}
-                                            disabled={pending}
-                                            onChange={(e) =>
-                                                save(
-                                                    patternsKey!,
-                                                    e.target.checked ? [...noiseGroup.tokens] : []
-                                                )
-                                            }
-                                        />
-                                    ) : schema.type === 'boolean' ? (
-                                        <input
-                                            id={`setting-${key}`}
-                                            aria-describedby={`description-${key}`}
-                                            type="checkbox"
-                                            checked={Boolean(value)}
-                                            disabled={pending}
-                                            onChange={(e) => save(key, e.target.checked)}
-                                        />
-                                    ) : (
-                                        <>
-                                            {schema.enum ? (
-                                                <select
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    value={String(value)}
-                                                    disabled={pending}
-                                                    onChange={(e) => save(key, e.target.value)}
-                                                >
-                                                    {schema.enum.map((option) => (
-                                                        <option key={option} value={option}>
-                                                            {key === 'mcp.analysisTrigger'
-                                                                ? option === 'auto'
-                                                                    ? zh
-                                                                        ? '自动'
-                                                                        : 'Auto'
-                                                                    : zh
-                                                                      ? '手动'
-                                                                      : 'Manual'
-                                                                : key === 'mcp.analysisMode'
-                                                                  ? option === 'off'
-                                                                      ? zh
-                                                                          ? '关闭'
-                                                                          : 'Off'
-                                                                      : option === 'metadata'
-                                                                        ? zh
-                                                                            ? '元数据和请求头'
-                                                                            : 'Metadata and headers'
-                                                                        : zh
-                                                                          ? '完整请求和响应'
-                                                                          : 'Full request and response'
-                                                                  : key === 'mcp.analysisScope'
-                                                                    ? option === 'targets'
-                                                                        ? zh
-                                                                            ? '仅目标'
-                                                                            : 'Targets'
-                                                                        : zh
-                                                                          ? '全部请求'
-                                                                          : 'All'
-                                                                    : option}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            ) : schema.type === 'integer' ? (
-                                                <input
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    type="number"
-                                                    min={schema.minimum}
-                                                    max={schema.maximum}
-                                                    value={text}
-                                                    onChange={(e) =>
-                                                        setDrafts({
-                                                            ...drafts,
-                                                            [key]: e.target.value
-                                                        })
-                                                    }
-                                                />
-                                            ) : schema.type === 'string' ? (
-                                                <>
-                                                    <input
-                                                        id={`setting-${key}`}
-                                                        aria-describedby={`description-${key}`}
-                                                        type="text"
-                                                        placeholder={
-                                                            key === 'hiddenHeaders.list'
-                                                                ? 'User-Agent, Sec-Fetch-*, Sec-Ch-Ua-*'
-                                                                : undefined
-                                                        }
-                                                        value={text}
-                                                        disabled={pending}
-                                                        onChange={(e) =>
-                                                            setDrafts({
-                                                                ...drafts,
-                                                                [key]: e.target.value
-                                                            })
-                                                        }
-                                                    />
-                                                    {key === 'hiddenHeaders.list' && (
-                                                        <small className="muted">
-                                                            {zh
-                                                                ? '使用 Prefix-* 按前缀匹配；否则精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
-                                                                : 'Use Prefix-* for prefix matching; otherwise exact (case-insensitive). Empty hides nothing.'}
-                                                        </small>
-                                                    )}
-                                                </>
-                                            ) : (
-                                                <textarea
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    rows={schema.type === 'object' ? 12 : 3}
-                                                    value={text}
-                                                    onChange={(e) =>
-                                                        setDrafts({
-                                                            ...drafts,
-                                                            [key]: e.target.value
-                                                        })
-                                                    }
-                                                />
-                                            )}
-                                            {schema.type === 'array' && (
-                                                <small className="muted">
-                                                    {zh ? '每行一项' : 'One item per line'}
-                                                    {schema.items?.enum
-                                                        ? `: ${schema.items.enum.join(', ')}`
-                                                        : ''}
-                                                </small>
-                                            )}
-                                            {target && key === 'terminal.profiles' && (
-                                                <EnvironmentPreview
-                                                    value={value}
-                                                    target={target}
-                                                    zh={zh}
-                                                />
-                                            )}
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={pending || drafts[key] === undefined}
-                                                onClick={() => {
-                                                    try {
-                                                        const parsed =
-                                                            schema.type === 'integer'
-                                                                ? text.trim()
-                                                                    ? Number(text)
-                                                                    : NaN
-                                                                : schema.type === 'string'
-                                                                  ? text.trim()
-                                                                  : schema.type === 'array'
-                                                                    ? text
-                                                                          .split('\n')
-                                                                          .map((s) => s.trim())
-                                                                          .filter(Boolean)
-                                                                    : JSON.parse(text)
-                                                        save(key, parsed)
-                                                    } catch {
-                                                        setStatus(
-                                                            zh
-                                                                ? '请输入有效 JSON'
-                                                                : 'Enter valid JSON'
-                                                        )
-                                                    }
-                                                }}
-                                            >
-                                                {zh ? '保存' : 'Save'}
-                                            </button>
-                                        </>
-                                    )}
-                                    {noiseGroup && (
-                                        <div className="settings-examples">
-                                            <small className="muted">
-                                                {zh
-                                                    ? '匹配的域名和扩展名示例'
-                                                    : 'Matching host and extension examples'}
-                                            </small>
-                                            <div className="settings-example-list">
-                                                {noiseGroup.tokens.map((token) => (
-                                                    <div
-                                                        className="settings-example-item"
-                                                        key={token}
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={enabledPatterns.has(token)}
-                                                            disabled={pending}
-                                                            aria-label={
-                                                                zh
-                                                                    ? `启用 ${token}`
-                                                                    : `Enable ${token}`
-                                                            }
-                                                            onChange={(e) => {
-                                                                const next = new Set(
-                                                                    enabledPatterns
-                                                                )
-                                                                if (e.target.checked)
-                                                                    next.add(token)
-                                                                else next.delete(token)
-                                                                save(patternsKey!, [...next])
-                                                            }}
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            className="settings-example"
-                                                            aria-expanded={
-                                                                selectedExample === token
-                                                            }
-                                                            aria-controls={`filter-example-${noiseGroup.id}`}
-                                                            onClick={() =>
-                                                                setSelectedExamples((previous) => ({
-                                                                    ...previous,
-                                                                    [noiseGroup.id]:
-                                                                        previous[noiseGroup.id] ===
-                                                                        token
-                                                                            ? ''
-                                                                            : token
-                                                                }))
-                                                            }
-                                                        >
-                                                            {token}
-                                                        </button>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                            <p
-                                                className="settings-example-match muted"
-                                                id={`filter-example-${noiseGroup.id}`}
-                                                aria-live="polite"
-                                            >
-                                                {selectedExample
-                                                    ? `${zh ? '示例请求' : 'Example request'}: ${sampleRequest(selectedExample)} — ${
-                                                          enabledPatterns.has(selectedExample)
-                                                              ? zh
-                                                                  ? '启用此过滤器时会隐藏'
-                                                                  : 'hidden while this filter is enabled'
-                                                              : zh
-                                                                ? '停用此过滤器时会显示'
-                                                                : 'shown while this filter is disabled'
-                                                      }`
-                                                    : zh
-                                                      ? '点击示例查看会被匹配的请求。'
-                                                      : 'Click an example to see a request it matches.'}
-                                            </p>
-                                        </div>
-                                    )}
-                                    {key === 'port' && (
-                                        <div className="settings-proxy-actions">
-                                            <p className="muted">
-                                                {zh
-                                                    ? 'VS Code 用户级代理，影响共用用户配置的窗口。跟随当前抓包端口，停止或退出时恢复原用户设置。移除仅清除用户级覆盖。HTTPS 解密需要信任 Tapline 根证书。'
-                                                    : 'VS Code user proxy, shared by windows using this profile. Follows the live capture port and restores the previous user setting on stop or exit. Remove clears only the user override. HTTPS decryption requires trusting the Tapline root certificate.'}
-                                            </p>
-                                            <p className="muted">
-                                                {proxy?.canSet
-                                                    ? `http://127.0.0.1:${target?.port}`
-                                                    : zh
-                                                      ? '请先开始抓包'
-                                                      : 'Start capture first'}
-                                                {' · '}
-                                                {proxy?.configured
-                                                    ? zh
-                                                        ? '已配置用户代理'
-                                                        : 'User proxy configured'
-                                                    : zh
-                                                      ? '未配置用户代理'
-                                                      : 'No user proxy configured'}
-                                            </p>
-                                            <p className="muted">
-                                                {zh ? '生效代理' : 'Effective proxy'}:{' '}
-                                                {proxy?.effective ||
-                                                    (zh ? '默认 / 系统' : 'Default / system')}
-                                                {' · '}
-                                                {proxy?.scope === 'user'
-                                                    ? zh
-                                                        ? '用户级'
-                                                        : 'User'
-                                                    : zh
-                                                      ? '工作区覆盖；请在工作区设置中修改'
-                                                      : 'Workspace override; edit in workspace settings'}
-                                                {proxy?.effective &&
-                                                    !proxy.matches &&
-                                                    (zh
-                                                        ? ' · 与当前抓包端口不同'
-                                                        : ' · Differs from current capture port')}
-                                            </p>
-                                            <div
-                                                className="settings-proxy-buttons"
-                                                aria-busy={pending}
-                                            >
-                                                <button
-                                                    type="button"
-                                                    className="button"
-                                                    disabled={pending || !proxy?.canSet}
-                                                    onClick={() => {
-                                                        setPending(true)
-                                                        setStatus(
-                                                            zh ? '正在设置代理…' : 'Setting proxy…'
-                                                        )
-                                                        vscode.postMessage({
-                                                            type: 'setVSCodeProxy'
-                                                        })
-                                                    }}
-                                                >
-                                                    {zh ? '设置 VS Code 代理' : 'Set VS Code proxy'}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="button secondary"
-                                                    disabled={pending || !proxy?.configured}
-                                                    onClick={() => {
-                                                        setPending(true)
-                                                        setStatus(
-                                                            zh ? '正在移除代理…' : 'Removing proxy…'
-                                                        )
-                                                        vscode.postMessage({
-                                                            type: 'removeVSCodeProxy'
-                                                        })
-                                                    }}
-                                                >
-                                                    {zh ? '移除用户级代理' : 'Remove user proxy'}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )
-                        })
+                        <SettingsCategoryGroup
+                            categoryId={category}
+                            title={
+                                settingsCategories.find((c) => c.id === category)?.[locale] ??
+                                category
+                            }
+                            visible={visible}
+                            values={values}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            setPending={setPending}
+                            pending={pending}
+                            zh={zh}
+                            locale={locale}
+                            selectedExamples={selectedExamples}
+                            setSelectedExamples={setSelectedExamples}
+                            proxy={proxy}
+                            target={target}
+                            setStatus={setStatus}
+                        />
                     )}
                 </main>
             </div>
         </section>
     )
 }
-
 function AuthModuleSection({
     module,
     tests,
@@ -1087,7 +573,7 @@ function AuthModuleSection({
 }
 
 function SettingItem({
-    key,
+    settingKey,
     schema,
     values,
     drafts,
@@ -1103,7 +589,7 @@ function SettingItem({
     target,
     setStatus
 }: {
-    key: string
+    settingKey: string
     schema: SettingSchema
     values: Record<string, unknown>
     drafts: Record<string, string>
@@ -1119,10 +605,10 @@ function SettingItem({
     target?: CaptureTarget
     setStatus: (s: string) => void
 }) {
-    const value = values[key]
-    const description = preferenceDescriptions[key]?.[locale] ?? ''
-    const noiseGroup = key.startsWith('filter.')
-        ? NOISE_GROUPS.find((group) => key === `filter.${group.id}`)
+    const value = values[settingKey]
+    const description = preferenceDescriptions[settingKey]?.[locale] ?? ''
+    const noiseGroup = settingKey.startsWith('filter.')
+        ? NOISE_GROUPS.find((group) => settingKey === `filter.${group.id}`)
         : undefined
     const patternsKey = noiseGroup ? noisePatternsPreferenceKey(noiseGroup.id) : undefined
     const enabledPatterns = new Set(
@@ -1137,22 +623,24 @@ function SettingItem({
     )
     const selectedExample = noiseGroup ? selectedExamples[noiseGroup.id] : undefined
     const text =
-        drafts[key] ??
+        drafts[settingKey] ??
         (schema.type === 'array'
             ? ((value as string[]) ?? []).join('\n')
             : schema.type === 'object'
               ? JSON.stringify(value, null, 2)
               : String(value))
     return (
-        <div className="settings-field" key={key}>
-            <label htmlFor={`setting-${key}`}>{settingsCatalog[key]?.[locale] ?? key}</label>
-            <p className="settings-description muted" id={`description-${key}`}>
+        <div className="settings-field" key={settingKey}>
+            <label htmlFor={`setting-${settingKey}`}>
+                {settingsCatalog[settingKey]?.[locale] ?? settingKey}
+            </label>
+            <p className="settings-description muted" id={`description-${settingKey}`}>
                 {description}
             </p>
             {noiseGroup ? (
                 <input
-                    id={`setting-${key}`}
-                    aria-describedby={`description-${key}`}
+                    id={`setting-${settingKey}`}
+                    aria-describedby={`description-${settingKey}`}
                     type="checkbox"
                     checked={enabledPatterns.size === noiseGroup.tokens.length}
                     ref={(element) => {
@@ -1168,26 +656,26 @@ function SettingItem({
                 />
             ) : schema.type === 'boolean' ? (
                 <input
-                    id={`setting-${key}`}
-                    aria-describedby={`description-${key}`}
+                    id={`setting-${settingKey}`}
+                    aria-describedby={`description-${settingKey}`}
                     type="checkbox"
                     checked={Boolean(value)}
                     disabled={pending}
-                    onChange={(e) => save(key, e.target.checked)}
+                    onChange={(e) => save(settingKey, e.target.checked)}
                 />
             ) : (
                 <>
                     {schema.enum ? (
                         <select
-                            id={`setting-${key}`}
-                            aria-describedby={`description-${key}`}
+                            id={`setting-${settingKey}`}
+                            aria-describedby={`description-${settingKey}`}
                             value={String(value)}
                             disabled={pending}
-                            onChange={(e) => save(key, e.target.value)}
+                            onChange={(e) => save(settingKey, e.target.value)}
                         >
                             {schema.enum.map((option) => (
                                 <option key={option} value={option}>
-                                    {key === 'mcp.analysisTrigger'
+                                    {settingKey === 'mcp.analysisTrigger'
                                         ? option === 'auto'
                                             ? zh
                                                 ? '自动'
@@ -1195,7 +683,7 @@ function SettingItem({
                                             : zh
                                               ? '手动'
                                               : 'Manual'
-                                        : key === 'mcp.analysisMode'
+                                        : settingKey === 'mcp.analysisMode'
                                           ? option === 'off'
                                               ? zh
                                                   ? '关闭'
@@ -1207,7 +695,7 @@ function SettingItem({
                                                 : zh
                                                   ? '完整请求和响应'
                                                   : 'Full request and response'
-                                          : key === 'mcp.analysisScope'
+                                          : settingKey === 'mcp.analysisScope'
                                             ? option === 'targets'
                                                 ? zh
                                                     ? '仅目标'
@@ -1221,8 +709,8 @@ function SettingItem({
                         </select>
                     ) : schema.type === 'integer' ? (
                         <input
-                            id={`setting-${key}`}
-                            aria-describedby={`description-${key}`}
+                            id={`setting-${settingKey}`}
+                            aria-describedby={`description-${settingKey}`}
                             type="number"
                             min={schema.minimum}
                             max={schema.maximum}
@@ -1230,18 +718,18 @@ function SettingItem({
                             onChange={(e) =>
                                 setDrafts({
                                     ...drafts,
-                                    [key]: e.target.value
+                                    [settingKey]: e.target.value
                                 })
                             }
                         />
                     ) : schema.type === 'string' ? (
                         <>
                             <input
-                                id={`setting-${key}`}
-                                aria-describedby={`description-${key}`}
+                                id={`setting-${settingKey}`}
+                                aria-describedby={`description-${settingKey}`}
                                 type="text"
                                 placeholder={
-                                    key === 'hiddenHeaders.list'
+                                    settingKey === 'hiddenHeaders.list'
                                         ? 'User-Agent, Sec-Fetch-*, Sec-Ch-Ua-*'
                                         : undefined
                                 }
@@ -1250,11 +738,11 @@ function SettingItem({
                                 onChange={(e) =>
                                     setDrafts({
                                         ...drafts,
-                                        [key]: e.target.value
+                                        [settingKey]: e.target.value
                                     })
                                 }
                             />
-                            {key === 'hiddenHeaders.list' && (
+                            {settingKey === 'hiddenHeaders.list' && (
                                 <small className="muted">
                                     {zh
                                         ? '使用 Prefix-* 按前缀匹配；否则精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
@@ -1264,14 +752,14 @@ function SettingItem({
                         </>
                     ) : (
                         <textarea
-                            id={`setting-${key}`}
-                            aria-describedby={`description-${key}`}
+                            id={`setting-${settingKey}`}
+                            aria-describedby={`description-${settingKey}`}
                             rows={schema.type === 'object' ? 12 : 3}
                             value={text}
                             onChange={(e) =>
                                 setDrafts({
                                     ...drafts,
-                                    [key]: e.target.value
+                                    [settingKey]: e.target.value
                                 })
                             }
                         />
@@ -1282,13 +770,13 @@ function SettingItem({
                             {schema.items?.enum ? `: ${schema.items.enum.join(', ')}` : ''}
                         </small>
                     )}
-                    {target && key === 'terminal.profiles' && (
+                    {target && settingKey === 'terminal.profiles' && (
                         <EnvironmentPreview value={value} target={target} zh={zh} />
                     )}
                     <button
                         type="button"
                         className="button"
-                        disabled={pending || drafts[key] === undefined}
+                        disabled={pending || drafts[settingKey] === undefined}
                         onClick={() => {
                             try {
                                 const parsed =
@@ -1304,7 +792,7 @@ function SettingItem({
                                                   .map((s) => s.trim())
                                                   .filter(Boolean)
                                             : JSON.parse(text)
-                                save(key, parsed)
+                                save(settingKey, parsed)
                             } catch {
                                 setStatus(zh ? '请输入有效 JSON' : 'Enter valid JSON')
                             }
@@ -1373,7 +861,7 @@ function SettingItem({
                     </p>
                 </div>
             )}
-            {key === 'port' && (
+            {settingKey === 'port' && (
                 <div className="settings-proxy-actions">
                     <p className="muted">
                         {zh
@@ -1489,6 +977,7 @@ function SettingsCategoryGroup({
             {groupVisible.map(([key, schema]) => (
                 <SettingItem
                     key={key}
+                    settingKey={key}
                     schema={schema as SettingSchema}
                     values={values}
                     drafts={drafts}
@@ -1576,6 +1065,182 @@ function useFuzzFieldUI({
         save(key, value)
     }
     return { errors, setErrors, clearError, labelOf, hintOf, shown, note, commit }
+}
+
+function WordlistsSettings({
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const wordlists = (values.wordlists as Array<{ path: string; words: string[] }>) ?? []
+    const customWordlists = wordlists.filter((w) => isCustom(w.path))
+    const builtinWordlists = wordlists.filter((w) => !isCustom(w.path))
+
+    function isCustom(path: string) {
+        return !path.startsWith('builtin/')
+    }
+
+    const addWordlist = async () => {
+        const newPath = `custom/wordlist-${Date.now()}.txt`
+        const newWordlists = [...wordlists, { path: newPath, words: [] }]
+        save('wordlists', newWordlists)
+    }
+
+    const removeWordlist = (path: string) => {
+        const newWordlists = wordlists.filter((w) => w.path !== path)
+        save('wordlists', newWordlists)
+    }
+
+    const updateWordlist = (path: string, words: string[]) => {
+        const newWordlists = wordlists.map((w) => (w.path === path ? { ...w, words } : w))
+        save('wordlists', newWordlists)
+    }
+
+    const resetWordlists = () => {
+        if (!confirm(zh ? '确定要重置所有字典为默认值吗？' : 'Reset all wordlists to defaults?'))
+            return
+        save('wordlists', [])
+    }
+
+    return (
+        <Section id="wordlists" title={zh ? '字典列表' : 'Wordlists'}>
+            <p className="settings-description muted">
+                {zh
+                    ? '管理用于模糊测试的自定义字典。内置字典是只读的，但在模糊测试视图中可用。'
+                    : 'Manage custom wordlists for fuzzing. Built-in wordlists are read-only but available in the Fuzz view.'}
+            </p>
+            {customWordlists.length > 0 && (
+                <div className="settings-category-group">
+                    <h4 className="settings-category-title">
+                        {zh ? '自定义字典' : 'Custom wordlists'}
+                    </h4>
+                    {customWordlists.map((wl) => (
+                        <div key={wl.path} className="settings-field">
+                            <div className="settings-row">
+                                <label htmlFor={`wordlist-${wl.path}`}>{wl.path}</label>
+                                <button
+                                    type="button"
+                                    className="button secondary"
+                                    disabled={pending}
+                                    onClick={() => {
+                                        setDrafts({
+                                            ...drafts,
+                                            [`wordlists:${wl.path}`]: wl.words.join('\n')
+                                        })
+                                    }}
+                                >
+                                    {zh ? '编辑' : 'Edit'}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="button secondary"
+                                    disabled={pending}
+                                    onClick={() => removeWordlist(wl.path)}
+                                >
+                                    {zh ? '删除' : 'Remove'}
+                                </button>
+                            </div>
+                            {drafts[`wordlists:${wl.path}`] !== undefined && (
+                                <div className="settings-row">
+                                    <textarea
+                                        id={`wordlist-${wl.path}`}
+                                        value={drafts[`wordlists:${wl.path}`]}
+                                        onChange={(e) =>
+                                            setDrafts({
+                                                ...drafts,
+                                                [`wordlists:${wl.path}`]: e.target.value
+                                            })
+                                        }
+                                        rows={5}
+                                        style={{
+                                            width: '100%',
+                                            fontFamily: 'monospace',
+                                            fontSize: '12px'
+                                        }}
+                                        disabled={pending}
+                                    />
+                                    <div className="settings-row">
+                                        <button
+                                            type="button"
+                                            className="button"
+                                            disabled={pending}
+                                            onClick={() => {
+                                                const words = drafts[`wordlists:${wl.path}`]
+                                                    .split('\n')
+                                                    .filter(Boolean)
+                                                updateWordlist(wl.path, words)
+                                                const next = { ...drafts }
+                                                delete next[`wordlists:${wl.path}`]
+                                                setDrafts(next)
+                                            }}
+                                        >
+                                            {zh ? '保存' : 'Save'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="button secondary"
+                                            disabled={pending}
+                                            onClick={() => {
+                                                const next = { ...drafts }
+                                                delete next[`wordlists:${wl.path}`]
+                                                setDrafts(next)
+                                            }}
+                                        >
+                                            {zh ? '取消' : 'Cancel'}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
+            {builtinWordlists.length > 0 && (
+                <div className="settings-category-group">
+                    <h4 className="settings-category-title">
+                        {zh ? '内置字典' : 'Built-in wordlists'}
+                    </h4>
+                    {builtinWordlists.map((wl) => (
+                        <div key={wl.path} className="settings-field">
+                            <div className="settings-row">
+                                <span>
+                                    {wl.path} ({wl.words.length} {zh ? '载荷' : 'payloads'})
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+            <div className="settings-row">
+                <button
+                    type="button"
+                    className="button secondary"
+                    disabled={pending}
+                    onClick={addWordlist}
+                >
+                    {zh ? '添加字典…' : 'Add wordlist…'}
+                </button>
+                <button
+                    type="button"
+                    className="button secondary"
+                    disabled={pending}
+                    onClick={resetWordlists}
+                >
+                    {zh ? '重置为默认值' : 'Reset to defaults'}
+                </button>
+            </div>
+        </Section>
+    )
 }
 
 function FuzzingSettings({

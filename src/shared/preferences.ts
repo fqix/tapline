@@ -507,6 +507,20 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         type: 'string',
         default: DEFAULT_HIDDEN_HEADERS.join(', '),
         markdownDescription: '%config.hiddenHeaders.list%'
+    },
+    wordlists: {
+        type: 'array',
+        items: {
+            type: 'object',
+            properties: {
+                path: { type: 'string' },
+                words: { type: 'array', items: { type: 'string' } }
+            },
+            required: ['path', 'words'],
+            additionalProperties: false
+        },
+        default: [],
+        description: '%config.wordlists%'
     }
 }
 
@@ -694,5 +708,9 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'hiddenHeaders.list': {
         en: 'Comma-separated header names to hide. `Prefix-*` hides by prefix; without `*` it matches exactly (case-insensitive). Leave empty to hide nothing.',
         zh: '逗号分隔的请求头名称。`Prefix-*` 按前缀隐藏；不带 `*` 时精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
+    },
+    wordlists: {
+        en: 'Custom wordlists for fuzzing. Each wordlist is an object with a path and an array of words.',
+        zh: '用于模糊测试的自定义字典。每个字典包含路径和词数组。'
     }
 }

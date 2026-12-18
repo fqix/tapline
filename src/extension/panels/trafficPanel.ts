@@ -123,13 +123,27 @@ export class TrafficPanel implements vscode.Disposable {
     /** Transactions already revealed for a breakpoint, so updates do not steal focus twice. */
     private revealed = new Set<string>()
     /** Wordlists loaded for the fuzzer, keyed by path; built-ins are always present. */
-    private fuzzLists = new Map<string, Wordlist>(
-        DEFAULT_WORDLISTS.map((list) => [
-            list.path,
-            { path: list.path, lines: list.words.length, words: list.words }
-        ])
-    )
+    private fuzzLists = new Map<string, Wordlist>()
     private fuzzRun?: FuzzRun
+
+    private async loadWordlists() {
+        const custom = preferences.get<Array<{ path: string; words: string[] }>>('wordlists', [])
+        const all = [...DEFAULT_WORDLISTS, ...custom]
+        this.fuzzLists.clear()
+        for (const list of all) {
+            this.fuzzLists.set(list.path, {
+                path: list.path,
+                lines: list.words.length,
+                words: list.words
+            })
+        }
+        if (this.panel) this.postFuzzFiles()
+    }
+
+    private saveWordlists(lists: Array<{ path: string; words: string[] }>) {
+        const custom = lists.filter((l) => !l.path.startsWith('builtin/'))
+        preferences.update('wordlists', custom)
+    }
     /** Id of the project whose snapshot is loaded in memory, undefined when none. */
     private activeProjectId?: string
     /** The active project has unsaved changes in memory. */
@@ -153,6 +167,7 @@ export class TrafficPanel implements vscode.Disposable {
         private client: AgentClient,
         private actions: PanelActions
     ) {
+        this.loadWordlists()
         this.disposables.push(
             client.onEvent((event) => {
                 if (event.type === 'transaction') {
@@ -202,6 +217,7 @@ export class TrafficPanel implements vscode.Disposable {
                 if (change.affectsConfiguration('tapline.hiddenHeaders')) this.postHiddenHeaders()
                 if (change.affectsConfiguration('tapline.targets')) this.postTargets()
                 if (change.affectsConfiguration('tapline.sessions')) this.postSessions()
+                if (change.affectsConfiguration('tapline.wordlists')) this.loadWordlists()
                 if (
                     change.affectsConfiguration('tapline.mcp.enabled') ||
                     change.affectsConfiguration('tapline.mcp.analysisTrigger') ||
@@ -238,6 +254,13 @@ export class TrafficPanel implements vscode.Disposable {
             targets: [],
             request,
             variants: bypassVariants(request),
+            delayMs: preferences.get<number>('securityTests.delayMs', 0),
+            jitterMs: preferences.get<number>('securityTests.jitterMs', 0),
+            maxConcurrent: preferences.get<number>('securityTests.maxConcurrent', 1),
+            rps: preferences.get<number | null>('securityTests.rps', null),
+            stopOnFailures: preferences.get<number | null>('securityTests.stopOnFailures', 10),
+            respectRobots: preferences.get<boolean>('securityTests.respectRobots', false),
+            timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
             send: (next) => this.actions.fuzz(next),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
         })
@@ -255,6 +278,13 @@ export class TrafficPanel implements vscode.Disposable {
             targets: [],
             request,
             variants: securityVariants(request, module),
+            delayMs: preferences.get<number>('securityTests.delayMs', 0),
+            jitterMs: preferences.get<number>('securityTests.jitterMs', 0),
+            maxConcurrent: preferences.get<number>('securityTests.maxConcurrent', 1),
+            rps: preferences.get<number | null>('securityTests.rps', null),
+            stopOnFailures: preferences.get<number | null>('securityTests.stopOnFailures', 10),
+            respectRobots: preferences.get<boolean>('securityTests.respectRobots', false),
+            timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
             send: (next) => this.actions.fuzz(next),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
         })
@@ -887,10 +917,19 @@ export class TrafficPanel implements vscode.Disposable {
                         request: message.start.request,
                         mode: message.start.mode,
                         markerToSet: message.start.markerToSet,
-                        delayMs: Math.max(
-                            preferences.get<number>('securityTests.delayMs', 0),
-                            message.start.delayMs ?? 0
+                        delayMs: preferences.get<number>('securityTests.delayMs', 0),
+                        jitterMs: preferences.get<number>('securityTests.jitterMs', 0),
+                        maxConcurrent: preferences.get<number>('securityTests.maxConcurrent', 1),
+                        rps: preferences.get<number | null>('securityTests.rps', null),
+                        stopOnFailures: preferences.get<number | null>(
+                            'securityTests.stopOnFailures',
+                            10
                         ),
+                        respectRobots: preferences.get<boolean>(
+                            'securityTests.respectRobots',
+                            false
+                        ),
+                        timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
                         calibrate: message.start.calibrate,
                         oobUrl: oob.url,
                         pathDepth: preferences.get<number>('securityTests.pathDepth', 1),

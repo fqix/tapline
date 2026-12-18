@@ -342,8 +342,6 @@ export interface FuzzStart {
     targets: FuzzTarget[]
     /** Payloads edited in the webview, keyed by set path; used instead of file contents. */
     words?: Record<string, string[]>
-    /** Delay between requests in ms; 0 sends as fast as possible. */
-    delayMs?: number
     /** Send random-payload baseline requests and mark matching replies as noise. */
     calibrate?: boolean
     /** Marker index → set index (0-based into `files`) for Pitchfork/Cluster bomb. */
@@ -362,8 +360,6 @@ export interface FuzzDraft {
     files: FuzzPayloadSet[]
     /** Enabled request locations, stored as `fuzzTargetKey` values. */
     targetKeys?: string[]
-    /** Delay between requests in ms; 0 sends as fast as possible. */
-    delayMs?: number
     /** Send random-payload baseline requests and mark matching replies as noise. */
     calibrate?: boolean
     /** Marker index → set index (0-based into `files`) for Pitchfork/Cluster bomb. */
