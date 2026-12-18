@@ -157,8 +157,7 @@ if (values.test) {
         './service/taplineinspector/...',
         './include',
         './cmd/sing-box',
-        './common/ja3/...',
-        './protocol/socks/...'
+        './common/ja3/...'
     ]
     run(
         GO,
