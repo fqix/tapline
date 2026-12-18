@@ -22,6 +22,12 @@ All notable changes to Tapline are documented here. The format follows
   aborted, so the browser's navigation stops at the request and again at the response for
   editing.
 
+### Changed
+
+- Upgrade bundled sing-box core from 1.14.4 to 1.14.10 and align the inspection engine's
+  QUIC dependency with upstream. Upstream fixed the SOCKS5 UDP reply race, allowing patch
+  0002 to be dropped.
+
 ## [0.16.0]
 
 ### Changed
