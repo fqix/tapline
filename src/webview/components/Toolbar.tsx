@@ -466,48 +466,16 @@ export function Toolbar({
             )}
             <span className="spacer" />
             <IconButton
-                icon="globe"
-                title={t('openBrowser')}
-                onClick={() => vscode.postMessage({ type: 'openBrowser' })}
+                icon="layout-panel"
+                title={t('layoutStacked')}
+                active={layout === 'stacked'}
+                onClick={() => onLayout('stacked')}
             />
             <IconButton
-                icon={captureRunning ? 'stop' : 'play'}
-                title={captureRunning ? t('stopCapture') : t('startCapture')}
-                active={captureRunning}
-                className="capture-toggle"
-                onClick={() =>
-                    vscode.postMessage({
-                        type: captureRunning ? 'stopCapture' : 'startCapture'
-                    })
-                }
-            />
-            <IconButton
-                icon="trash"
-                title={t('clearTraffic')}
-                onClick={() => vscode.postMessage({ type: 'clearTraffic' })}
-            />
-            <DropdownButton
-                icon="kebab-horizontal"
-                title={t('moreActions')}
-                label={t('moreActions')}
-                items={[
-                    { value: 'composer', label: t('composer'), icon: 'send' },
-                    { value: 'rules', label: t('rules'), icon: 'symbol-ruler' },
-                    { value: 'stats', label: t('stats'), icon: 'graph' },
-                    { value: 'settings', label: t('settings'), icon: 'settings-gear' },
-                    { value: 'layoutStacked', label: t('layoutStacked'), icon: 'layout-panel' },
-                    { value: 'layoutSide', label: t('layoutSide'), icon: 'layout-sidebar-right' }
-                ]}
-                selected={new Set(layout === 'stacked' ? ['layoutStacked'] : ['layoutSide'])}
-                onSelect={(value) => {
-                    if (value === 'composer') onPane('composer')
-                    else if (value === 'rules') onPane('rules')
-                    else if (value === 'stats') onPane('stats')
-                    else if (value === 'settings')
-                        vscode.postMessage({ type: 'openSettings', draft: authDraft })
-                    else if (value === 'layoutStacked') onLayout('stacked')
-                    else if (value === 'layoutSide') onLayout('side')
-                }}
+                icon="layout-sidebar-right"
+                title={t('layoutSide')}
+                active={layout === 'side'}
+                onClick={() => onLayout('side')}
             />
         </div>
     )

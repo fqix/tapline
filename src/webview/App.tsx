@@ -1,7 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Composer, emptyDraft } from './components/Composer'
 import { emptyFuzzDraft } from './components/Fuzzer'
-import { HostOverview } from './components/Overview'
 import { Inspector } from './components/Inspector'
 import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
@@ -12,7 +11,6 @@ import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
 import { useTraffic } from './hooks/useTraffic'
 import { isNoise } from '../shared/noise'
-import { isTargetRequest } from '../shared/targets'
 import {
     defaultSort,
     matches,
@@ -122,17 +120,6 @@ export function App() {
             ),
         [rows, deferred, terms, remoteIds, sort, noise]
     )
-    const hostRows = useMemo(
-        () =>
-            deferred.host
-                ? [...rows.values()].filter((r) =>
-                      deferred.hostTarget
-                          ? isTargetRequest(r.host, r.path, [deferred.host!])
-                          : r.host === deferred.host
-                  )
-                : [],
-        [rows, deferred.host, deferred.hostTarget]
-    )
     const setLayout = (next: Layout) => {
         setLayoutState(next)
         saveState({ layout: next })
@@ -203,7 +190,7 @@ export function App() {
         (host: string) => {
             setFilters((current) => resetFilters(current, { host }))
             onSelect(undefined)
-            setPane('inspector')
+            setPane('stats')
         },
         [setFilters, onSelect, setPane]
     )
@@ -260,7 +247,13 @@ export function App() {
                 }
             />
         ) : pane === 'stats' ? (
-            <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
+            <Stats
+                rows={visible}
+                onSelect={focusRow}
+                onHost={showHost}
+                onClose={closePane}
+                host={filters.host}
+            />
         ) : authorizerDetail ? (
             <Matrix
                 request={composeRequest(composeDraft(authorizerDetail))}
@@ -295,8 +288,6 @@ export function App() {
             />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
-        ) : filters.host ? (
-            <HostOverview host={filters.host} rows={hostRows} />
         ) : (
             <div className="empty">{t('selectRow')}</div>
         )
