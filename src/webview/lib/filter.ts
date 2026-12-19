@@ -15,13 +15,11 @@ export type Quick =
     | 'js'
     | 'html'
     | 'ws'
-    | 'target'
     | 'params'
     | 'noparams'
     | `vuln:${string}`
     | `color:${HighlightColor}`
 export const quickFilters: (Quick | 'all')[] = [
-    'target',
     'all',
     '2xx',
     '3xx',
@@ -64,20 +62,17 @@ export interface Filters {
     host?: string
     hostTarget?: boolean
     hideTunnels: boolean
-    /** Space/comma-separated domains or .extensions that mark rows and power the Target quick filter. */
-    targets: string
 }
 
 export const defaultFilters: Filters = {
     text: '',
     quick: [],
-    hideTunnels: false,
-    targets: ''
+    hideTunnels: false
 }
 
-/** Reset transient filters without discarding the user's persistent target scope. */
+/** Reset transient filters. */
 export function resetFilters(current: Filters, overrides: Partial<Filters> = {}): Filters {
-    return { ...defaultFilters, ...overrides, targets: current.targets }
+    return { ...defaultFilters, ...overrides }
 }
 
 export type Column =
@@ -276,34 +271,6 @@ export function isJsRow(row: Row): boolean {
         /\.(?:[mc]?js|ts|jsx|tsx)($|\?)/i.test(row.path ?? '') ||
         /\.(?:[mc]?js|ts|jsx|tsx)($|\?)/i.test(row.url ?? '')
     return isJsType || isJsUrl
-}
-
-const scopeTokens = (value: string) =>
-    value
-        .toLowerCase()
-        .split(/[\s,]+/)
-        .map((t) => t.trim())
-        .filter(Boolean)
-
-/**
- * A scope token is either a domain/subdomain (`example.com`, `*.corp.com`) or an
- * extension (`.png`, `png`). Domains match subdomains; extensions match the path.
- */
-function scopeMatches(row: Row, token: string): boolean {
-    const path = (row.path || row.url).toLowerCase().split(/[?#]/, 1)[0]
-    if (token.startsWith('.')) return path.endsWith(token)
-    const t = token.startsWith('*.') ? token.slice(2) : token
-    if (t.includes('*')) return matchWildcard(t, row.host.toLowerCase())
-    // A bare word is an extension (`png`), not a host: hosts normally contain a dot.
-    if (!t.includes('.')) return path.endsWith('.' + t)
-    const host = row.host.toLowerCase()
-    return host === t || host.endsWith('.' + t)
-}
-
-/** Whether a row matches any target token; used for the signal in the table. */
-export function isTarget(row: Row, targets: string): boolean {
-    const tokens = scopeTokens(targets)
-    return tokens.length > 0 && tokens.some((token) => scopeMatches(row, token))
 }
 
 export function isHtmlRow(row: Row): boolean {
@@ -505,7 +472,7 @@ function typeMatches(row: Row, quick: Quick): boolean {
     }
 }
 
-function quickMatches(row: Row, selected: Quick[], targets: string): boolean {
+function quickMatches(row: Row, selected: Quick[]): boolean {
     const statuses = selected.filter((quick) =>
         ['1xx', '2xx', '3xx', '4xx', '5xx', 'pending', 'error', 'success'].includes(quick)
     )
@@ -520,7 +487,6 @@ function quickMatches(row: Row, selected: Quick[], targets: string): boolean {
             row.paramHits?.some((hit) =>
                 vulns.some((quick) => normalizeVuln(hit) === quick.slice('vuln:'.length))
             )) &&
-        (!selected.includes('target') || isTarget(row, targets)) &&
         (!selected.includes('params') || row.hasParams)
     )
 }
@@ -543,7 +509,7 @@ export function matches(
             : row.host !== filters.host)
     )
         return false
-    if (!quickMatches(row, filters.quick, filters.targets)) return false
+    if (!quickMatches(row, filters.quick)) return false
     if (!terms.every((term) => termMatches(row, term))) return false
     // The host answers the body/header terms as one id set (all of them together).
     return !remote || !terms.some((t) => remoteKeys.includes(t.key)) || remote.has(row.id)

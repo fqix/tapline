@@ -7,16 +7,11 @@ import {
 } from '../../shared/model'
 import { isTargetHost } from '../../shared/targets'
 import type { AgentClient } from '../client'
-import type { CertificateTrust } from '../environment/certificateTrust'
 import { preferences } from '../preferences'
 import { bytes, duration, statusLabel } from '../../utils/format'
 
 /** Charles-style structure view: host → path folders → requests. */
 export type TrafficNode =
-    | { kind: 'mainScreen' }
-    | { kind: 'mainAction'; label: string; icon: string; command: string }
-    | { kind: 'targetGroup' }
-    | { kind: 'targetToken'; token: string }
     | { kind: 'hostDivider' }
     | { kind: 'sessionsDivider' }
     | { kind: 'projectGroup' }
@@ -45,7 +40,6 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
 
     constructor(
         private client: AgentClient,
-        private certificate?: Pick<CertificateTrust, 'status' | 'onDidChange'>,
         listProjects?: () => Promise<{ id: string; name: string; active: boolean }[]>
     ) {
         this.listProjects = listProjects ?? (async () => [])
@@ -57,7 +51,6 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
         this.disposables.push(
             this.view,
             client.onEvent(() => this.refresh()),
-            ...(certificate ? [certificate.onDidChange(() => this.refresh())] : []),
             preferences.onDidChange((change) => {
                 if (
                     !change.affectsConfiguration('tapline.targets') &&
@@ -139,13 +132,12 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
 
     getChildren(node?: TrafficNode): TrafficNode[] {
         if (!node) {
-            return [
-                { kind: 'mainScreen' },
+            const children: TrafficNode[] = [
                 { kind: 'projectGroup' },
-                { kind: 'targetGroup' },
                 { kind: 'hostDivider' },
                 { kind: 'sessionsDivider' }
             ]
+            return children
         }
         if (node.kind === 'projectGroup') {
             return this.projectsCache.map((p) => ({
@@ -155,77 +147,6 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
                 active: p.active
             }))
         }
-        if (node.kind === 'mainScreen') {
-            const actions: TrafficNode[] = [
-                this.client.running
-                    ? {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('New Captured Terminal'),
-                          icon: 'terminal',
-                          command: 'tapline.openTerminal'
-                      }
-                    : {
-                          kind: 'mainAction',
-                          label: vscode.l10n.t('Start Capture'),
-                          icon: 'play',
-                          command: 'tapline.start'
-                      },
-                {
-                    kind: 'mainAction',
-                    label: vscode.l10n.t('Open Captured Browser'),
-                    icon: 'globe',
-                    command: 'tapline.openBrowser'
-                }
-            ]
-            if (this.client.running) {
-                actions.push({
-                    kind: 'mainAction',
-                    label: this.client.state?.intercepting
-                        ? vscode.l10n.t('Stop Intercept')
-                        : vscode.l10n.t('Start Intercept'),
-                    icon: this.client.state?.intercepting ? 'debug-pause' : 'debug-continue',
-                    command: this.client.state?.intercepting
-                        ? 'tapline.stopIntercepting'
-                        : 'tapline.startIntercepting'
-                })
-                actions.push({
-                    kind: 'mainAction',
-                    label: vscode.l10n.t('Clear Traffic'),
-                    icon: 'trash',
-                    command: 'tapline.clear'
-                })
-                actions.push({
-                    kind: 'mainAction',
-                    label: vscode.l10n.t('Copy Root Certificate Path'),
-                    icon: 'copy',
-                    command: 'tapline.copyCertificatePath'
-                })
-            }
-            if (this.certificate?.status === 'installed')
-                actions.push({
-                    kind: 'mainAction',
-                    label: vscode.l10n.t('Trust Root Certificate'),
-                    icon: 'workspace-trusted',
-                    command: 'tapline.trustCertificate'
-                })
-            else if (this.certificate?.status === 'trusted')
-                actions.push({
-                    kind: 'mainAction',
-                    label: vscode.l10n.t('Uninstall Root Certificate'),
-                    icon: 'workspace-untrusted',
-                    command: 'tapline.uninstallCertificate'
-                })
-            else
-                actions.push({
-                    kind: 'mainAction',
-                    label: vscode.l10n.t('Install Root Certificate'),
-                    icon: 'workspace-untrusted',
-                    command: 'tapline.installCertificate'
-                })
-            return actions
-        }
-        if (node.kind === 'targetGroup')
-            return [...new Set(this.targets)].map((token) => ({ kind: 'targetToken', token }))
         if (node.kind === 'hostDivider')
             return [...new Set(this.ordered().map((t) => t.host))]
                 .sort()
@@ -239,13 +160,7 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
             const hosts = [...new Set(this.forSession(node.id).map((t) => t.host))]
             return hosts.sort().map((host) => ({ kind: 'host' as const, host, session: node.id }))
         }
-        if (
-            node.kind === 'mainAction' ||
-            node.kind === 'targetToken' ||
-            node.kind === 'transaction' ||
-            node.kind === 'sessionEntry' ||
-            node.kind === 'project'
-        )
+        if (node.kind === 'transaction' || node.kind === 'sessionEntry' || node.kind === 'project')
             return []
         const prefix = node.kind === 'host' ? [] : node.prefix.split('/').filter(Boolean)
         const folders = new Set<string>()
@@ -274,57 +189,6 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
     }
 
     getTreeItem(node: TrafficNode): vscode.TreeItem {
-        if (node.kind === 'mainScreen') {
-            const item = new vscode.TreeItem('Tapline', vscode.TreeItemCollapsibleState.Expanded)
-            item.id = 'main-screen'
-            item.description = this.client.running
-                ? vscode.l10n.t('Capture is running')
-                : vscode.l10n.t('Capture is stopped')
-            item.iconPath = new vscode.ThemeIcon(
-                this.client.running ? 'play' : 'stop',
-                this.client.running
-                    ? new vscode.ThemeColor('testing.iconPassed')
-                    : new vscode.ThemeColor('button.secondaryForeground')
-            )
-            item.contextValue = 'main-screen'
-            return item
-        }
-        if (node.kind === 'mainAction') {
-            const item = new vscode.TreeItem(node.label)
-            item.id = `action:${node.command}`
-            const color =
-                node.command === 'tapline.start'
-                    ? new vscode.ThemeColor('testing.iconPassed')
-                    : node.command === 'tapline.clear'
-                      ? new vscode.ThemeColor('testing.iconFailed')
-                      : node.command === 'tapline.startIntercepting' ||
-                          node.command === 'tapline.stopIntercepting'
-                        ? new vscode.ThemeColor('charts.blue')
-                        : undefined
-            item.iconPath = new vscode.ThemeIcon(node.icon, color)
-            item.contextValue = 'main-action'
-            item.command = { command: node.command, title: node.label }
-            return item
-        }
-        if (node.kind === 'targetGroup') {
-            const item = new vscode.TreeItem(
-                vscode.l10n.t('Targets'),
-                vscode.TreeItemCollapsibleState.Expanded
-            )
-            item.id = 'targets'
-            item.iconPath = new vscode.ThemeIcon('target', new vscode.ThemeColor('charts.yellow'))
-            item.contextValue = 'target-group'
-            return item
-        }
-        if (node.kind === 'targetToken') {
-            const item = new vscode.TreeItem(node.token)
-            item.id = `target:${node.token}`
-            item.iconPath = new vscode.ThemeIcon('target', new vscode.ThemeColor('charts.yellow'))
-            item.contextValue = 'target-pin'
-            item.tooltip = vscode.l10n.t('Configured target pattern')
-            item.command = { command: 'tapline.openTarget', title: 'Open', arguments: [node] }
-            return item
-        }
         if (node.kind === 'hostDivider') {
             const item = new vscode.TreeItem(
                 vscode.l10n.t('Hosts'),
@@ -525,11 +389,8 @@ export class TrafficView implements vscode.TreeDataProvider<TrafficNode>, vscode
     }
 
     getParent(node: TrafficNode): TrafficNode | undefined {
-        if (node.kind === 'mainScreen' || node.kind === 'targetGroup') return undefined
         if (node.kind === 'projectGroup') return undefined
         if (node.kind === 'project') return { kind: 'projectGroup' }
-        if (node.kind === 'mainAction') return { kind: 'mainScreen' }
-        if (node.kind === 'targetToken') return { kind: 'targetGroup' }
         if (node.kind === 'hostDivider') return undefined
         if (node.kind === 'host')
             return node.session ? { kind: 'session', id: node.session } : { kind: 'hostDivider' }

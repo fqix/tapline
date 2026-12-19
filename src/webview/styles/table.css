@@ -272,9 +272,6 @@ body.resizing-column {
 .grid-row.selected.param-hit .param-hit-icon {
     color: inherit;
 }
-.grid-row.target-hit .target-hit-icon {
-    color: var(--ok);
-}
 .grid-row.ai-finding {
     box-shadow: inset 2px 0 var(--bad);
 }
@@ -302,9 +299,6 @@ body.resizing-column {
 .grid-row .ai-analyzing-icon {
     color: var(--vscode-charts-blue, #3794ff);
 }
-.grid-row.selected.target-hit .target-hit-icon {
-    color: inherit;
-}
 .grid-row .seq,
 .grid-row .c-proto,
 .grid-row .c-server,
@@ -330,4 +324,12 @@ body.resizing-column {
 }
 .grid-row .slot-empty {
     visibility: hidden;
+}
+
+/* Capture toggle: green when stopped (start), red when capturing (stop). */
+.toolbar .icon-button.capture-toggle {
+    color: var(--vscode-charts-green);
+}
+.toolbar .icon-button.capture-toggle.active {
+    color: var(--vscode-list-errorForeground);
 }

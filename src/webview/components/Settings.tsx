@@ -72,10 +72,10 @@ const MODULE_OF_CATEGORY: Record<string, string> = {
     chain: 'auth::chain',
     common: 'auth::common'
 }
-/** Settings rendered by a custom section, so the generic group must not repeat them. */
-const CUSTOM_CATEGORY_KEYS: Partial<Record<string, string>> = {
-    waf: 'securityTests.waf',
-    bypass403: 'securityTests.bypass403'
+/** Settings controlled by a custom section, so the generic group must not repeat them. */
+const CUSTOM_CATEGORY_KEYS: Partial<Record<string, string[]>> = {
+    waf: ['securityTests.waf', 'securityTests.waf.enabledTests'],
+    bypass403: ['securityTests.bypass403', 'securityTests.bypass403.enabledTests']
 }
 /** Number of selectable submodules shown inside each custom category section. */
 const SUBMODULE_COUNT: Record<string, number> = {
@@ -438,16 +438,6 @@ export function Settings({
                         </div>
                     )}
 
-                    {category === 'fuzzing' && (
-                        <FuzzingSettings
-                            values={values ?? {}}
-                            drafts={drafts}
-                            setDrafts={setDrafts}
-                            save={save}
-                            pending={pending}
-                            zh={zh}
-                        />
-                    )}
                     {category === 'waf' && (
                         <SecurityModuleSection
                             module="security::waf"
@@ -509,8 +499,11 @@ export function Settings({
                             categoryId={category}
                             query={query}
                             title={
-                                settingsCategories.find((c) => c.id === category)?.[locale] ??
-                                category
+                                category === 'fuzzing'
+                                    ? undefined
+                                    : (settingsCategories.find((c) => c.id === category)?.[
+                                          locale
+                                      ] ?? category)
                             }
                             visible={visible}
                             values={values}
@@ -991,7 +984,7 @@ function SettingsCategoryGroup({
 }: {
     categoryId: string
     query: string
-    title: string
+    title?: string
     visible: [string, unknown][]
     values: Record<string, unknown>
     drafts: Record<string, string>
@@ -1007,9 +1000,10 @@ function SettingsCategoryGroup({
     target?: CaptureTarget
     setStatus: (s: string) => void
 }) {
+    const customKeys = CUSTOM_CATEGORY_KEYS[categoryId] ?? []
     const groupVisible = visible.filter(([k]) => {
-        if (query) return k !== CUSTOM_CATEGORY_KEYS[categoryId]
-        return settingsCatalog[k]?.category === categoryId && k !== CUSTOM_CATEGORY_KEYS[categoryId]
+        if (query) return !customKeys.includes(k)
+        return settingsCatalog[k]?.category === categoryId && !customKeys.includes(k)
     })
     if (!groupVisible.length) {
         if (query)
@@ -1020,29 +1014,32 @@ function SettingsCategoryGroup({
             )
         return null
     }
+    const items = groupVisible.map(([key, schema]) => (
+        <SettingItem
+            key={key}
+            settingKey={key}
+            schema={schema as SettingSchema}
+            values={values}
+            drafts={drafts}
+            setDrafts={setDrafts}
+            save={save}
+            setPending={setPending}
+            pending={pending}
+            zh={zh}
+            locale={locale}
+            selectedExamples={selectedExamples}
+            setSelectedExamples={setSelectedExamples}
+            proxy={proxy}
+            target={target}
+            setStatus={setStatus}
+        />
+    ))
+    // No title means the pane heading already names the category; render bare.
+    if (!title) return <>{items}</>
     return (
         <div className="settings-category-group">
             <h4 className="settings-category-title">{title}</h4>
-            {groupVisible.map(([key, schema]) => (
-                <SettingItem
-                    key={key}
-                    settingKey={key}
-                    schema={schema as SettingSchema}
-                    values={values}
-                    drafts={drafts}
-                    setDrafts={setDrafts}
-                    save={save}
-                    setPending={setPending}
-                    pending={pending}
-                    zh={zh}
-                    locale={locale}
-                    selectedExamples={selectedExamples}
-                    setSelectedExamples={setSelectedExamples}
-                    proxy={proxy}
-                    target={target}
-                    setStatus={setStatus}
-                />
-            ))}
+            {items}
         </div>
     )
 }
@@ -1051,69 +1048,6 @@ function sampleRequest(token: string): string {
     if (token.startsWith('.')) return `https://example.com/assets/sample${token}`
     const host = token.startsWith('*.') ? `api.${token.slice(2)}` : token
     return `https://${host}/resource`
-}
-
-/**
- * Shared state and helpers for the fuzzing / WAF / 401-403 settings sections.
- */
-function useFuzzFieldUI({
-    values,
-    drafts,
-    setDrafts,
-    save,
-    pending,
-    zh
-}: {
-    values: Record<string, unknown>
-    drafts: Record<string, string>
-    setDrafts: (drafts: Record<string, string>) => void
-    save: (key: string, value: unknown) => void
-    pending: boolean
-    zh: boolean
-}) {
-    const [errors, setErrors] = useState<Record<string, string>>({})
-    const locale = zh ? 'zh' : 'en'
-    const clearError = (key: string) =>
-        setErrors((old) => {
-            const next = { ...old }
-            delete next[key]
-            return next
-        })
-    const labelOf = (key: string) => settingsCatalog[key]?.[locale] ?? key
-    const hintOf = (key: string) => preferenceDescriptions[key]?.[locale] ?? ''
-    const shown = (key: string) => drafts[key] ?? String(values[key] ?? '')
-    const note = zh
-        ? 'Solo aplica a peticiones generadas automáticamente (fuzzer y futuros escáneres); no al proxy manual ni al repetidor.'
-        : 'Applies to fuzzer and automated tests only; not to the manual proxy or Repeater.'
-    const parse = (raw: string): number | null => {
-        const n = Number(raw.trim())
-        return Number.isFinite(n) ? n : null
-    }
-    const problem = (
-        key: string,
-        min: number | undefined,
-        max: number | undefined,
-        value: number | null
-    ) => {
-        if (value === null) return null
-        if (!Number.isFinite(value)) return zh ? 'Ingrese un número' : 'Enter a number'
-        if (min !== undefined && value < min) return zh ? `Mínimo ${min}` : `Minimum ${min}`
-        if (max !== undefined && value > max) return zh ? `Máximo ${max}` : `Maximum ${max}`
-        return null
-    }
-    const commit = (key: string, min: number | undefined, max: number | undefined) => {
-        clearError(key)
-        const raw = drafts[key]
-        if (raw === undefined) return
-        const value = raw.trim() === '' ? null : parse(raw)
-        const bad = problem(key, min, max, value)
-        if (bad) {
-            setErrors((old) => ({ ...old, [key]: bad }))
-            return
-        }
-        save(key, value)
-    }
-    return { errors, setErrors, clearError, labelOf, hintOf, shown, note, commit }
 }
 
 function WordlistsSettings({
@@ -1302,97 +1236,6 @@ function WordlistsSettings({
                 >
                     {zh ? '重置为默认值' : 'Reset to defaults'}
                 </button>
-            </div>
-        </Section>
-    )
-}
-
-function FuzzingSettings({
-    values,
-    drafts,
-    setDrafts,
-    save,
-    pending,
-    zh
-}: {
-    values: Record<string, unknown>
-    drafts: Record<string, string>
-    setDrafts: (drafts: Record<string, string>) => void
-    save: (key: string, value: unknown) => void
-    pending: boolean
-    zh: boolean
-}) {
-    const { errors, clearError, labelOf, hintOf, shown, note, commit } = useFuzzFieldUI({
-        values,
-        drafts,
-        setDrafts,
-        save,
-        pending,
-        zh
-    })
-    return (
-        <Section id="fuzzing" title={zh ? '模糊测试' : 'Fuzzing'}>
-            <p className="settings-description muted">{note}</p>
-            <div className="settings-field">
-                {[
-                    { key: 'securityTests.delayMs', min: 0, max: 60000, placeholder: '0' },
-                    { key: 'securityTests.jitterMs', min: 0, max: 10000, placeholder: '0' },
-                    { key: 'securityTests.maxConcurrent', min: 1, max: 50, placeholder: '1' },
-                    { key: 'securityTests.pathDepth', min: 1, max: 5, placeholder: '1' },
-                    { key: 'securityTests.timeoutMs', min: 1000, max: 120000, placeholder: '30000' }
-                ].map((field) => (
-                    <div key={field.key} className="settings-row">
-                        <label htmlFor={`setting-${field.key}`} title={hintOf(field.key)}>
-                            {labelOf(field.key)}
-                        </label>
-                        <input
-                            id={`setting-${field.key}`}
-                            type="text"
-                            min={field.min}
-                            max={field.max}
-                            placeholder={field.placeholder}
-                            value={shown(field.key)}
-                            disabled={pending}
-                            onChange={(e) => {
-                                clearError(field.key)
-                                setDrafts({ ...drafts, [field.key]: e.target.value })
-                            }}
-                            onBlur={() => commit(field.key, field.min, field.max)}
-                        />
-                        {errors[field.key] && (
-                            <span className="settings-error">{errors[field.key]}</span>
-                        )}
-                    </div>
-                ))}
-                {[
-                    { key: 'securityTests.rps', min: 1, placeholder: '' },
-                    { key: 'securityTests.stopOnFailures', min: 1, placeholder: '10' }
-                ].map((field) => (
-                    <div key={field.key} className="settings-row">
-                        <label htmlFor={`setting-${field.key}`} title={hintOf(field.key)}>
-                            {labelOf(field.key)}
-                        </label>
-                        <input
-                            id={`setting-${field.key}`}
-                            type="text"
-                            min={field.min}
-                            placeholder={field.placeholder}
-                            value={shown(field.key)}
-                            disabled={pending}
-                            onChange={(e) => {
-                                clearError(field.key)
-                                setDrafts({ ...drafts, [field.key]: e.target.value })
-                            }}
-                            onBlur={() => commit(field.key, field.min, undefined)}
-                        />
-                        <span className="settings-muted">
-                            {zh ? ' (vacío = deshabilitado)' : ' (empty = disabled)'}
-                        </span>
-                        {errors[field.key] && (
-                            <span className="settings-error">{errors[field.key]}</span>
-                        )}
-                    </div>
-                ))}
             </div>
         </Section>
     )

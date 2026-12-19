@@ -921,6 +921,8 @@ export class TrafficPanel implements vscode.Disposable {
                 case 'clearTraffic':
                     await this.client.clear()
                     return
+                case 'openBrowser':
+                    return vscode.commands.executeCommand('tapline.openBrowser')
                 case 'uiRequest': {
                     let ok: boolean | string | undefined
                     switch (message.kind) {
@@ -1714,6 +1716,8 @@ function panelStrings(): Record<string, string> {
         startCapture: vscode.l10n.t('Start capture'),
         stopCapture: vscode.l10n.t('Stop capture'),
         clearTraffic: vscode.l10n.t('Clear traffic'),
+        openCapturedBrowser: vscode.l10n.t('Open Captured Browser'),
+        moreActions: vscode.l10n.t('More actions'),
         fuzzStop: vscode.l10n.t('Stop'),
         fuzzProgress: vscode.l10n.t('{0} / {1} requests sent'),
         fuzzResults: vscode.l10n.t('Results'),

@@ -38,8 +38,7 @@ export function useTraffic() {
         ...defaultFilters,
         text: state().filter ?? '',
         host: state().host,
-        hostTarget: state().hostTarget,
-        targets: state().targets ?? ''
+        hostTarget: state().hostTarget
     }))
     /** Noise groups enabled in Settings; all on until the host says otherwise. */
     const [noise, setNoise] = useState<NoiseFilters>(defaultNoiseFilters)
@@ -125,14 +124,8 @@ export function useTraffic() {
             saveState({
                 filter: value.text,
                 host: value.host,
-                hostTarget: value.hostTarget,
-                targets: value.targets
+                hostTarget: value.hostTarget
             })
-            if (value.targets !== prev.targets)
-                vscode.postMessage({
-                    type: 'saveTargets',
-                    targets: value.targets.split(/[\s,]+/).filter(Boolean)
-                })
             return value
         })
     }, [])
@@ -223,15 +216,6 @@ export function useTraffic() {
                     select(undefined)
                     setPane('inspector')
                     return
-                case 'targets': {
-                    const targets = message.targets.join(' ')
-                    setFiltersState((prev) => {
-                        if (prev.targets === targets) return prev
-                        saveState({ targets })
-                        return { ...prev, targets }
-                    })
-                    return
-                }
                 case 'rules':
                     // A save is in flight: the host echoes what we sent, keep our copy.
                     if (!saveTimer.current) setRulesState(message.rules)

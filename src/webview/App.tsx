@@ -319,6 +319,7 @@ export function App() {
                 authDraft={draft}
                 hiddenHeaders={hiddenHeaders}
                 onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}
+                captureRunning={captureRunning}
             />
             <SplitPane
                 layout={layout}
@@ -333,7 +334,6 @@ export function App() {
                             sort={sort}
                             onSort={setSort}
                             focus={focus}
-                            targets={deferred.targets}
                             onClearFilters={clearFilters}
                         />
                     </>

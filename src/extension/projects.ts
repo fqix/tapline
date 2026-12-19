@@ -51,6 +51,23 @@ export async function readMeta(root: string, id: string): Promise<ProjectMeta | 
     }
 }
 
+/** Unique hosts recorded in a saved project, for project-scoped stats. */
+export async function projectHosts(
+    context: vscode.ExtensionContext,
+    id: string
+): Promise<string[]> {
+    const root = projectsRoot(context)
+    try {
+        const raw = await fs.readFile(path.join(projectDir(root, id), DATA_FILE), 'utf8')
+        const data = JSON.parse(raw) as { requests?: Array<{ host?: string }> }
+        const hosts = new Set<string>()
+        for (const r of data.requests ?? []) if (r.host) hosts.add(r.host)
+        return [...hosts]
+    } catch {
+        return []
+    }
+}
+
 export async function listProjects(context: vscode.ExtensionContext): Promise<{
     projects: ProjectMeta[]
     activeId: string | undefined

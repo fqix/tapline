@@ -40,7 +40,6 @@ const states: MenuItem[] = [
     { value: 'pending', label: capitalize(t('pendingShort')) },
     { value: 'error', label: t('errors') }
 ]
-const targetItem: MenuItem[] = [{ value: 'target', label: t('scopeTarget'), icon: 'target' }]
 
 function isCode(value: string): boolean {
     return /^[1-5]xx$/.test(value)
@@ -52,27 +51,9 @@ function toggleQuick(value: Quick | 'all', filters: Filters, onChange: (next: Fi
         onChange({ ...filters, quick: [], host: undefined, hostTarget: undefined })
         return
     }
-    let next: Quick[]
-    if (value === 'target') {
-        const hasTarget = filters.quick.includes('target' as Quick)
-        if (hasTarget) {
-            next = filters.quick.filter((selected) => selected !== 'target')
-        } else {
-            // Choosing Target clears the host filter (the previous chip behaviour).
-            next = [...new Set([...filters.quick, 'target' as Quick])]
-        }
-        onChange({
-            ...filters,
-            quick: next,
-            host: hasTarget ? filters.host : undefined,
-            hostTarget: undefined
-        })
-        return
-    } else {
-        next = filters.quick.includes(value)
-            ? filters.quick.filter((selected) => selected !== value)
-            : [...filters.quick, value]
-    }
+    const next = filters.quick.includes(value)
+        ? filters.quick.filter((selected) => selected !== value)
+        : [...filters.quick, value]
     onChange({ ...filters, quick: next })
 }
 
@@ -93,7 +74,8 @@ export function Toolbar({
     oob,
     authDraft,
     hiddenHeaders,
-    onToggleHiddenHeaders
+    onToggleHiddenHeaders,
+    captureRunning
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -113,6 +95,8 @@ export function Toolbar({
     authDraft?: ComposeDraft | null
     hiddenHeaders: HiddenHeadersConfig
     onToggleHiddenHeaders(): void
+    /** Whether capture is currently running. */
+    captureRunning: boolean
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
@@ -141,7 +125,6 @@ export function Toolbar({
     const paramsActive = filters.quick.includes('params') || filters.quick.includes('noparams')
     const vulnSelected = filters.quick.filter((q) => q.startsWith('vuln:'))
     const vulnActive = vulnSelected.length > 0
-    const targetActive = filters.quick.includes('target')
 
     return (
         <div className="toolbar" role="toolbar">
@@ -207,38 +190,6 @@ export function Toolbar({
             </label>
             <span className="toolbar-sep" />
             <div className="filter-groups" role="group" aria-label="Request filters">
-                <DropdownButton
-                    label={`${t('categoryTarget')}: ${targetActive ? t('scopeTarget') : t('all')}`}
-                    active={targetActive}
-                    title={t('all')}
-                    items={[
-                        { value: 'all', label: t('all') },
-                        { value: 'target', label: t('scopeTarget'), icon: 'target' }
-                    ]}
-                    selected={
-                        new Set(filters.quick.includes('target' as Quick) ? ['target'] : ['all'])
-                    }
-                    onSelect={(value) => {
-                        if (value === 'all') {
-                            onChange({
-                                ...filters,
-                                quick: filters.quick.filter((q) => q !== 'target'),
-                                host: undefined,
-                                hostTarget: undefined
-                            })
-                        } else {
-                            const hasTarget = filters.quick.includes('target' as Quick)
-                            onChange({
-                                ...filters,
-                                quick: hasTarget
-                                    ? filters.quick.filter((q) => q !== 'target')
-                                    : [...filters.quick, 'target' as Quick],
-                                host: hasTarget ? filters.host : undefined,
-                                hostTarget: undefined
-                            })
-                        }
-                    }}
-                />
                 <DropdownButton
                     label={`State: ${stateSelected.length > 0 ? stateSelected.join(', ') : t('all')}`}
                     active={stateActive}
@@ -515,41 +466,48 @@ export function Toolbar({
             )}
             <span className="spacer" />
             <IconButton
-                icon="send"
-                title={t('composer')}
-                active={pane === 'composer'}
-                onClick={() => onPane('composer')}
+                icon={captureRunning ? 'stop' : 'play'}
+                title={captureRunning ? t('stopCapture') : t('startCapture')}
+                active={captureRunning}
+                className="capture-toggle"
+                onClick={() =>
+                    vscode.postMessage({
+                        type: captureRunning ? 'stopCapture' : 'startCapture'
+                    })
+                }
             />
             <IconButton
-                icon="symbol-ruler"
-                title={t('rules')}
-                label={rules ? String(rules) : undefined}
-                active={pane === 'rules'}
-                onClick={() => onPane('rules')}
+                icon="globe"
+                title={t('openCapturedBrowser')}
+                onClick={() => vscode.postMessage({ type: 'openBrowser' })}
             />
             <IconButton
-                icon="graph"
-                title={t('stats')}
-                active={pane === 'stats'}
-                onClick={() => onPane('stats')}
+                icon="trash"
+                title={t('clearTraffic')}
+                onClick={() => vscode.postMessage({ type: 'clearTraffic' })}
             />
-            <IconButton
-                icon="settings-gear"
-                title={t('settings')}
-                onClick={() => vscode.postMessage({ type: 'openSettings', draft: authDraft })}
-            />
-            <span className="toolbar-sep" />
-            <IconButton
-                icon="layout-panel"
-                title={t('layoutStacked')}
-                active={layout === 'stacked'}
-                onClick={() => onLayout('stacked')}
-            />
-            <IconButton
-                icon="layout-sidebar-right"
-                title={t('layoutSide')}
-                active={layout === 'side'}
-                onClick={() => onLayout('side')}
+            <DropdownButton
+                icon="kebab-horizontal"
+                title={t('moreActions')}
+                label={t('moreActions')}
+                items={[
+                    { value: 'composer', label: t('composer'), icon: 'send' },
+                    { value: 'rules', label: t('rules'), icon: 'symbol-ruler' },
+                    { value: 'stats', label: t('stats'), icon: 'graph' },
+                    { value: 'settings', label: t('settings'), icon: 'settings-gear' },
+                    { value: 'layoutStacked', label: t('layoutStacked'), icon: 'layout-panel' },
+                    { value: 'layoutSide', label: t('layoutSide'), icon: 'layout-sidebar-right' }
+                ]}
+                selected={new Set(layout === 'stacked' ? ['layoutStacked'] : ['layoutSide'])}
+                onSelect={(value) => {
+                    if (value === 'composer') onPane('composer')
+                    else if (value === 'rules') onPane('rules')
+                    else if (value === 'stats') onPane('stats')
+                    else if (value === 'settings')
+                        vscode.postMessage({ type: 'openSettings', draft: authDraft })
+                    else if (value === 'layoutStacked') onLayout('stacked')
+                    else if (value === 'layoutSide') onLayout('side')
+                }}
             />
         </div>
     )

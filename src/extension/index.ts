@@ -27,6 +27,7 @@ import {
     getActiveProjectId,
     listProjects,
     loadProject,
+    projectHosts,
     saveProject,
     setActiveProjectId
 } from './projects'
@@ -37,6 +38,7 @@ import { CapturedBrowser } from './environment/capturedBrowser'
 import { CertificateTrust } from './environment/certificateTrust'
 import { ProtoIndex } from './environment/protoIndex'
 import { TrafficView, type TrafficNode } from './views/trafficView'
+import { StatsView } from './views/statsView'
 import { TrafficPanel, type PanelActions } from './panels/trafficPanel'
 import { composeDraft, type ComposeDraft } from '../webview/types/messages'
 import { configureMcp } from './commands/mcp'
@@ -61,7 +63,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             `Settings storage did not keep: ${preferences.unsaved.join(', ')}. They fall back to their defaults.`
         )
     const certificate = new CertificateTrust(client)
-    const view = new TrafficView(client, certificate, async () => {
+    const view = new TrafficView(client, async () => {
         const { projects, activeId } = await listProjects(context)
         return projects.map((p) => ({
             id: p.id,
@@ -70,6 +72,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         }))
     })
     void view.refreshProjects()
+    const statsView = new StatsView(client, view.view, (id: string) => projectHosts(context, id))
+    context.subscriptions.push(
+        statsView,
+        vscode.window.registerWebviewViewProvider('tapline.stats', statsView)
+    )
     const documents = new TransactionDocuments(client)
     const comparisons = new ComparisonDocuments()
     const environment = new CaptureEnvironment(context, client)
@@ -309,6 +316,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     let starting: Promise<boolean> | undefined
     const sync = () => {
         void vscode.commands.executeCommand('setContext', 'tapline.running', client!.running)
+        void vscode.commands.executeCommand('setContext', 'tapline.isCapturing', client!.running)
+        void vscode.commands.executeCommand(
+            'setContext',
+            'tapline.hasTraffic',
+            client!.transactions.size > 0
+        )
         void vscode.commands.executeCommand('setContext', 'tapline.starting', !!starting)
         void vscode.commands.executeCommand(
             'setContext',
@@ -434,7 +447,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             )
         )
     })
-    command('tapline.toggleRecording', () => client!.setRecording(!client!.recording))
     command('tapline.startIntercepting', () => client!.setIntercepting(true))
     command('tapline.stopIntercepting', () => client!.setIntercepting(false))
     command('tapline.clear', clearAllTraffic)
@@ -494,9 +506,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     })
     command('tapline.openHost', (node?: TrafficNode) => {
         if (node?.kind === 'host') panel.showHost(node.host)
-    })
-    command('tapline.openTarget', (node?: TrafficNode) => {
-        if (node?.kind === 'targetToken') panel.showTarget(node.token)
     })
     for (const [name, action] of Object.entries({
         compareOriginal,
@@ -612,12 +621,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             await preferences.update('targets', [...targets, node.host])
     })
     command('tapline.unsetTarget', async (node?: TrafficNode) => {
-        const token =
-            node?.kind === 'targetToken'
-                ? node.token
-                : node?.kind === 'host'
-                  ? node.host
-                  : undefined
+        const token = node?.kind === 'host' ? node.host : undefined
         if (!token) return
         const targets = preferences
             .get<string[]>('targets', [])

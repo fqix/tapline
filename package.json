@@ -53,6 +53,12 @@
                     "id": "tapline.traffic",
                     "name": "%view.traffic%",
                     "contextualTitle": "%view.traffic.title%"
+                },
+                {
+                    "id": "tapline.stats",
+                    "name": "%view.stats%",
+                    "contextualTitle": "%view.stats.title%",
+                    "when": "tapline.hasTraffic || tapline.isCapturing"
                 }
             ]
         },
@@ -90,12 +96,6 @@
                 "title": "%command.stop%",
                 "category": "Tapline",
                 "icon": "$(debug-stop)"
-            },
-            {
-                "command": "tapline.toggleRecording",
-                "title": "%command.toggleRecording%",
-                "category": "Tapline",
-                "icon": "$(record)"
             },
             {
                 "command": "tapline.startIntercepting",
@@ -525,11 +525,6 @@
                     "group": "navigation@1"
                 },
                 {
-                    "command": "tapline.toggleRecording",
-                    "when": "view == tapline.traffic && tapline.running",
-                    "group": "0_capture@1"
-                },
-                {
                     "command": "tapline.startIntercepting",
                     "when": "view == tapline.traffic && !tapline.intercepting",
                     "group": "navigation@2"
@@ -558,11 +553,6 @@
                     "command": "tapline.openBrowser",
                     "when": "view == tapline.traffic",
                     "group": "1_tools@2"
-                },
-                {
-                    "command": "tapline.exportHar",
-                    "when": "view == tapline.traffic",
-                    "group": "2_export@1"
                 },
                 {
                     "command": "tapline.copyCertificatePath",
@@ -610,19 +600,9 @@
                     "group": "4_logs@0"
                 },
                 {
-                    "command": "tapline.compose",
-                    "when": "view == tapline.traffic",
-                    "group": "1_tools@3"
-                },
-                {
                     "command": "tapline.rules",
                     "when": "view == tapline.traffic",
                     "group": "1_tools@4"
-                },
-                {
-                    "command": "tapline.stats",
-                    "when": "view == tapline.traffic",
-                    "group": "1_tools@5"
                 },
                 {
                     "command": "tapline.copyEnvironment",
@@ -633,16 +613,6 @@
                     "command": "tapline.settings",
                     "when": "view == tapline.traffic",
                     "group": "navigation@5"
-                },
-                {
-                    "command": "tapline.project.create",
-                    "when": "view == tapline.traffic",
-                    "group": "navigation@6"
-                },
-                {
-                    "command": "tapline.project.load",
-                    "when": "view == tapline.traffic",
-                    "group": "navigation@7"
                 }
             ],
             "view/item/context": [

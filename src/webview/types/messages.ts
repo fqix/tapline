@@ -24,6 +24,7 @@ import type {
     Transaction,
     WafRecord
 } from '../../shared/model'
+import type { StatsSnapshot } from '../../shared/stats'
 
 /** Copy a captured request into an editable composer/fuzzer draft. */
 export function composeDraft(t: Transaction): ComposeDraft {
@@ -229,12 +230,15 @@ export type HostMessage =
     | { type: 'uiHiddenHeaders'; enabled: boolean; list: string }
     /** Result of a `uiRequest` dialog shown in the extension host. */
     | { type: 'uiResult'; id: number; ok: boolean | string | undefined }
+    /** Stats snapshot for the sidebar stats view (global or scoped). */
+    | { type: 'stats'; snapshot: StatsSnapshot }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
     | { type: 'setVSCodeProxy' | 'removeVSCodeProxy' }
     | { type: 'openSettings'; draft?: ComposeDraft | null }
     | { type: 'closeSettings' | 'openRules' | 'openMcp' }
+    | { type: 'statsScope'; scope: 'all' }
     | { type: 'loadSettings' }
     | { type: 'saveSetting'; key: string; value: unknown }
     | { type: 'ready' }
@@ -308,6 +312,8 @@ export type PanelMessage =
     | { type: 'startCapture' | 'stopCapture' }
     /** Clear all captured traffic. */
     | { type: 'clearTraffic' }
+    /** Open the captured browser in an external browser window. */
+    | { type: 'openBrowser' }
     /** Ask the extension host to show a native dialog (confirm/alert/prompt). */
     | {
           type: 'uiRequest'
@@ -418,8 +424,6 @@ export interface PanelState {
     filter?: string
     host?: string
     hostTarget?: boolean
-    /** Target hosts/extensions that get a signal in the table. */
-    targets?: string
     ratio?: number
     collapsed?: string[]
     bodyView?: Record<string, string>

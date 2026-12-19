@@ -28,6 +28,14 @@ All notable changes to Tapline are documented here. The format follows
   aborted, so the browser's navigation stops at the request and again at the response for
   editing.
 
+### Changed
+
+- **Settings → WAF, 401/403 bypass, Fuzzing** — removed the redundant duplicate controls.
+  WAF and bypass now show only their module checkbox grids (the old "enabled sub-tests"
+  textarea/Save blocks are gone); Fuzzing shows the detailed setting list with
+  descriptions and Save instead of the separate top-level row list. All preference keys,
+  defaults and backend validation are unchanged.
+
 ## [0.16.0]
 
 ### Changed
