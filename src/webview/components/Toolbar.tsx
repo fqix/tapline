@@ -375,12 +375,11 @@ export function Toolbar({
                     title={t('vuln')}
                     items={[
                         { value: 'all', label: t('all') },
-                        { value: 'vuln:sqli', label: t('vulnSqli') },
+                        { value: 'vuln:sqli', label: t('vulnSql') },
                         { value: 'vuln:ssrf', label: t('vulnSsrf') },
                         { value: 'vuln:xss', label: t('vulnXss') },
                         { value: 'vuln:lfi', label: t('vulnLfi') },
                         { value: 'vuln:rce', label: t('vulnRce') },
-                        { value: 'vuln:cmd', label: t('vulnCmd') },
                         { value: 'vuln:xxe', label: t('vulnXxe') },
                         { value: 'vuln:ssti', label: t('vulnSsti') },
                         { value: 'vuln:fileupload', label: t('vulnFileupload') },

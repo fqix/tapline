@@ -1007,11 +1007,10 @@ function SettingsCategoryGroup({
     target?: CaptureTarget
     setStatus: (s: string) => void
 }) {
-    const groupVisible = visible.filter(
-        ([k]) =>
-            (!query || settingsCatalog[k]?.category === categoryId) &&
-            k !== CUSTOM_CATEGORY_KEYS[categoryId]
-    )
+    const groupVisible = visible.filter(([k]) => {
+        if (query) return k !== CUSTOM_CATEGORY_KEYS[categoryId]
+        return settingsCatalog[k]?.category === categoryId && k !== CUSTOM_CATEGORY_KEYS[categoryId]
+    })
     if (!groupVisible.length) {
         if (query)
             return (
@@ -1156,6 +1155,7 @@ function WordlistsSettings({
     }
 
     const updateWordlist = (path: string, words: string[]) => {
+        if (path.startsWith('builtin/')) return // built-ins are read-only; saveWordlists filters them out
         const existing = wordlists.find((w) => w.path === path)
         const newWordlists = existing
             ? wordlists.map((w) => (w.path === path ? { ...w, words } : w))
@@ -1273,78 +1273,13 @@ function WordlistsSettings({
                         {zh ? '内置字典' : 'Built-in wordlists'}
                     </h4>
                     {builtinWordlists.map((wl) => {
-                        const editing = drafts[`wordlists:${wl.path}`] !== undefined
                         return (
                             <div key={wl.path} className="settings-field">
                                 <div className="settings-row">
                                     <span>
                                         {wl.path} ({wl.words.length} {zh ? '载荷' : 'payloads'})
                                     </span>
-                                    <button
-                                        type="button"
-                                        className="button secondary"
-                                        disabled={pending}
-                                        onClick={() => {
-                                            setDrafts({
-                                                ...drafts,
-                                                [`wordlists:${wl.path}`]: wl.words.join('\n')
-                                            })
-                                        }}
-                                    >
-                                        {zh ? '编辑' : 'Edit'}
-                                    </button>
                                 </div>
-                                {editing && (
-                                    <div className="settings-row">
-                                        <textarea
-                                            id={`wordlist-${wl.path}`}
-                                            value={drafts[`wordlists:${wl.path}`]}
-                                            onChange={(e) =>
-                                                setDrafts({
-                                                    ...drafts,
-                                                    [`wordlists:${wl.path}`]: e.target.value
-                                                })
-                                            }
-                                            rows={5}
-                                            style={{
-                                                width: '100%',
-                                                fontFamily: 'monospace',
-                                                fontSize: '12px'
-                                            }}
-                                            disabled={pending}
-                                        />
-                                        <div className="settings-row">
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={pending}
-                                                onClick={() => {
-                                                    const words = drafts[`wordlists:${wl.path}`]
-                                                        .split('\n')
-                                                        .filter(Boolean)
-                                                    updateWordlist(wl.path, words)
-                                                    const next = { ...drafts }
-                                                    delete next[`wordlists:${wl.path}`]
-                                                    setDrafts(next)
-                                                }}
-                                            >
-                                                {zh ? '保存' : 'Save'}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="button secondary"
-                                                disabled={pending}
-                                                onClick={() => {
-                                                    const next = { ...drafts }
-                                                    delete next[`wordlists:${wl.path}`]
-                                                    setDrafts(next)
-                                                }}
-                                            >
-                                                {zh ? '取消' : 'Cancel'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
                             </div>
                         )
                     })}

@@ -329,7 +329,6 @@ describe('quickFilters and media type helpers', () => {
             'vuln:xss',
             'vuln:lfi',
             'vuln:rce',
-            'vuln:cmd',
             'vuln:xxe',
             'vuln:ssti',
             'vuln:fileupload',

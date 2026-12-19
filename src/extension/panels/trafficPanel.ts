@@ -1010,8 +1010,14 @@ export class TrafficPanel implements vscode.Disposable {
                     if (this.fuzzRun) throw new Error(vscode.l10n.t('Fuzzing is already running'))
                     const lists: Wordlist[] = []
                     for (const set of message.start.files) {
-                        const list = this.fuzzLists.get(set.path)
-                        if (!list) throw new Error(vscode.l10n.t('Unknown wordlist: {0}', set.path))
+                        let list = this.fuzzLists.get(set.path)
+                        if (!list) {
+                            // List picked from a file (not saved to preferences). Add it from the
+                            // words sent with the start message so subsequent lookups succeed.
+                            const words = message.start.words?.[set.path] ?? []
+                            list = { path: set.path, lines: words.length, words }
+                            this.fuzzLists.set(set.path, list)
+                        }
                         const edited = message.start.words?.[set.path]
                         if (edited)
                             lists.push({
@@ -1541,12 +1547,11 @@ function panelStrings(): Record<string, string> {
         categoryColor: vscode.l10n.t('Color'),
         categoryParams: vscode.l10n.t('Params'),
         categoryVuln: vscode.l10n.t('Vuln'),
-        vulnSqli: vscode.l10n.t('SQL injection'),
+        vulnSql: vscode.l10n.t('SQLi'),
         vulnSsrf: vscode.l10n.t('SSRF'),
         vulnXss: vscode.l10n.t('XSS'),
         vulnLfi: vscode.l10n.t('LFI'),
         vulnRce: vscode.l10n.t('RCE'),
-        vulnCmd: vscode.l10n.t('Command injection'),
         vulnXxe: vscode.l10n.t('XXE'),
         vulnSsti: vscode.l10n.t('SSTI'),
         vulnFileupload: vscode.l10n.t('File upload'),

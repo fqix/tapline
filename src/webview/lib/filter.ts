@@ -41,7 +41,6 @@ export const quickFilters: (Quick | 'all')[] = [
     'vuln:xss',
     'vuln:lfi',
     'vuln:rce',
-    'vuln:cmd',
     'vuln:xxe',
     'vuln:ssti',
     'vuln:fileupload',

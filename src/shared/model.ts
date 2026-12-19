@@ -787,7 +787,7 @@ export const defaultSettings: Settings = {
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
     maxDecodedBodyBytes: 64 * 1024 * 1024,
-    mcpPort: 0,
+    mcpPort: 3607,
     mcpAnalysisRequestLimit: 15,
     mcpRuleChanges: false,
     protoFiles: [],
