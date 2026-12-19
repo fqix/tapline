@@ -1,4 +1,4 @@
-import { bytes, duration, grpcStatusName, type Transaction } from '../../shared/model'
+import { bytes, duration, formatTime, grpcStatusName, type Transaction } from '../../shared/model'
 import { t } from '../lib/i18n'
 import type { Row } from '../types/messages'
 
@@ -22,7 +22,7 @@ export function Overview({ x, onFocus }: { x: Transaction; onFocus(id: string): 
         ],
         [t('client'), x.client],
         [t('server'), x.serverAddress ?? '—'],
-        [t('time'), new Date(x.timestamp).toLocaleString()],
+        [t('time'), formatTime(x.timestamp)],
         [t('duration'), x.state === 'pending' ? '…' : duration(x.duration)],
         [
             t('sizes'),

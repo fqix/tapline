@@ -25,7 +25,10 @@ const ui = vi.hoisted(() => ({
 vi.mock('../../extension/preferences', () => ({
     preferences: {
         onDidChange: () => ({ dispose() {} }),
-        get: (key: string, fallback: unknown) => ui.settings[key] ?? fallback
+        get: (key: string, fallback: unknown) => ui.settings[key] ?? fallback,
+        update: async (key: string, value: unknown) => {
+            ui.settings[key] = value
+        }
     }
 }))
 vi.mock('../../extension/llmAnalysis', () => ({
@@ -54,7 +57,8 @@ vi.mock('vscode', () => ({
             dispose() {}
         }),
         showErrorMessage: ui.error,
-        showOpenDialog: vi.fn(async () => ui.pick)
+        showOpenDialog: vi.fn(async () => ui.pick),
+        showWarningMessage: vi.fn(async () => ui.settings['analysis.allow'] ?? 'Allow')
     }
 }))
 
@@ -91,6 +95,60 @@ const sampleTransaction = () =>
         tls: true,
         frames: []
     }) as Transaction
+
+it('reads, toggles and normalizes the hidden-headers preference', async () => {
+    ui.settings = {
+        'hiddenHeaders.enabled': true,
+        'hiddenHeaders.list': 'User-Agent, Sec-Fetch-*'
+    }
+    const panel = new TrafficPanel(
+        {} as vscode.ExtensionContext,
+        {
+            transactions: new Map(),
+            rules: () => [],
+            onEvent: () => ({ dispose() {} }),
+            output: { error() {} }
+        } as unknown as AgentClient,
+        {} as PanelActions
+    )
+    try {
+        panel.show()
+        ui.receive!({ type: 'ready' })
+        expect(ui.post).toHaveBeenCalledWith({
+            type: 'uiHiddenHeaders',
+            enabled: true,
+            list: 'User-Agent, Sec-Fetch-*'
+        })
+        ui.receive!({ type: 'uiHiddenHeadersGet' })
+        expect(ui.post).toHaveBeenLastCalledWith({
+            type: 'uiHiddenHeaders',
+            enabled: true,
+            list: 'User-Agent, Sec-Fetch-*'
+        })
+        ui.receive!({ type: 'uiHiddenHeadersSetEnabled', enabled: false })
+        await vi.waitFor(() =>
+            expect(ui.post).toHaveBeenLastCalledWith({
+                type: 'uiHiddenHeaders',
+                enabled: false,
+                list: 'User-Agent, Sec-Fetch-*'
+            })
+        )
+        ui.receive!({
+            type: 'uiHiddenHeadersSetList',
+            list: ' user-agent , Bad Name, SEC-FETCH-* , user-agent '
+        })
+        await vi.waitFor(() =>
+            expect(ui.post).toHaveBeenLastCalledWith({
+                type: 'uiHiddenHeaders',
+                enabled: false,
+                list: 'user-agent, SEC-FETCH-*'
+            })
+        )
+        expect(ui.settings['hiddenHeaders.list']).toBe('user-agent, SEC-FETCH-*')
+    } finally {
+        panel.dispose()
+    }
+})
 
 it('retries a failed AI traffic analysis from a request action', async () => {
     const transaction = sampleTransaction()
@@ -373,7 +431,8 @@ it('loads a wordlist on demand and runs with edited payloads', async () => {
                     headers: {},
                     body: '$FUZZ$'
                 },
-                file: path,
+                mode: 'sniper',
+                files: [{ path }],
                 targets: [{ kind: 'marker', index: 0 }],
                 words: { [path]: ['edited'] }
             }

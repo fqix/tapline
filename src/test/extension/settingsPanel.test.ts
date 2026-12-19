@@ -12,6 +12,7 @@ const ui = vi.hoisted(() => ({
     workspaceValue: undefined as string | undefined,
     post: vi.fn(),
     update: vi.fn(),
+    preferenceUpdate: vi.fn(),
     dispose: vi.fn(),
     clipboard: vi.fn(),
     statusBar: vi.fn(),
@@ -31,7 +32,8 @@ vi.mock('../../extension/preferences', () => ({
     preferences: {
         onDidChange: () => ({ dispose() {} }),
         values: () => ({}),
-        get: (key: string) => (key === 'ssl.noHosts' ? ['private.test'] : ['*'])
+        get: (key: string) => (key === 'ssl.noHosts' ? ['private.test'] : ['*']),
+        update: ui.preferenceUpdate
     }
 }))
 vi.mock('vscode', () => ({
@@ -94,6 +96,24 @@ beforeEach(() => {
     ui.workspaceValue = undefined
     ui.update.mockImplementation(async (_key, value) => {
         ui.value = value
+    })
+})
+
+describe('settings save', () => {
+    it('normalizes the hidden-headers list in the extension host', async () => {
+        const { panel } = setup()
+        ui.receive!({
+            type: 'saveSetting',
+            key: 'hiddenHeaders.list',
+            value: ' user-agent , Bad Name, SEC-FETCH-* , user-agent '
+        })
+        await vi.waitFor(() =>
+            expect(ui.preferenceUpdate).toHaveBeenCalledWith(
+                'hiddenHeaders.list',
+                'user-agent, SEC-FETCH-*'
+            )
+        )
+        panel.dispose()
     })
 })
 

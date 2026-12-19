@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { AgentClient } from '../client'
 import { preferences } from '../preferences'
 import { oob } from '../oob'
+import { normalizeHiddenHeaders } from '../../shared/hiddenHeaders'
 import type { ComposeDraft, HostMessage, PanelMessage } from '../../webview/types/messages'
 
 type ProxyClient = Pick<AgentClient, 'running' | 'port'>
@@ -177,7 +178,11 @@ export class SettingsPanel implements vscode.Disposable {
                 return
             case 'saveSetting':
                 try {
-                    await preferences.update(message.key, message.value)
+                    const value =
+                        message.key === 'hiddenHeaders.list' && typeof message.value === 'string'
+                            ? normalizeHiddenHeaders(message.value)
+                            : message.value
+                    await preferences.update(message.key, value)
                     // The enable switch is the master gate: flipping it starts or stops now.
                     if (message.key === 'oob.enabled') {
                         if (message.value) await oob.start()
@@ -210,6 +215,32 @@ export class SettingsPanel implements vscode.Disposable {
                 await vscode.env.clipboard.writeText(message.text)
                 void vscode.window.setStatusBarMessage(vscode.l10n.t('Copied'), 2000)
                 return
+            case 'uiRequest': {
+                let ok: boolean | string | undefined
+                switch (message.kind) {
+                    case 'alert':
+                        await vscode.window.showInformationMessage(message.prompt)
+                        ok = true
+                        break
+                    case 'confirm':
+                        ok =
+                            (await vscode.window.showWarningMessage(
+                                message.prompt,
+                                { modal: true },
+                                vscode.l10n.t('OK'),
+                                vscode.l10n.t('Cancel')
+                            )) === vscode.l10n.t('OK')
+                        break
+                    case 'prompt':
+                        ok = await vscode.window.showInputBox({
+                            prompt: message.prompt,
+                            value: message.value ?? undefined
+                        })
+                        break
+                }
+                void panel.webview.postMessage({ type: 'uiResult', id: message.id, ok })
+                return
+            }
             case 'closeSettings':
                 panel.dispose()
                 return

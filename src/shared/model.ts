@@ -253,6 +253,36 @@ export function nextSessionEntry(
     return { id: `${t.host}${label}`, host: t.host, label, transactionId: t.id }
 }
 
+/** Metadata of a locally stored project. */
+export interface ProjectMeta {
+    id: string
+    name: string
+    createdAt: number
+    updatedAt: number
+}
+
+/** The four editable sets that make up a project snapshot on disk. */
+export interface ProjectData {
+    /** Target hosts/extensions (tapline.targets). */
+    targets: string[]
+    /** Hosts observed in captured traffic; derived, not an independent source of truth. */
+    hosts: string[]
+    /** Session definitions (tapline.sessions). */
+    sessions: Session[]
+    /** Captured transactions (requests). */
+    requests: Transaction[]
+}
+
+/** A project stored under globalStorageUri/projects/<id>. */
+export interface Project {
+    meta: ProjectMeta
+    data: ProjectData
+}
+
+export function emptyProjectData(): ProjectData {
+    return { targets: [], hosts: [], sessions: [], requests: [] }
+}
+
 const AUTH_NAME =
     /authorization|proxy-authorization|token|api[-_]?key|auth|session|jwt|secret|signature|credential|cookie/i
 
@@ -730,13 +760,30 @@ export interface Settings {
     protoFiles: string[]
     /** Interception rules, applied in order. */
     rules: Rule[]
+    /** Rate-limiting and safety controls for automated (fuzzer/scanner) requests only. */
+    securityTests: SecurityTests
+}
+
+export interface SecurityTests {
+    /** Delay between automatically generated requests, in ms. */
+    delayMs: number
+    /** Extra random delay added to each request, in ms; actual = delay + random(0, jitter). */
+    jitterMs: number
+    /** Maximum automated requests in flight at once. */
+    maxConcurrent: number
+    /** Maximum automated requests per second; null disables it. */
+    rps: number | null
+    /** Stop after N consecutive failures; null disables it. */
+    stopOnFailures: number | null
+    /** Default timeout per automated request, in ms. */
+    timeoutMs: number
 }
 
 export const defaultSettings: Settings = {
     port: 3606,
     sslHosts: ['*'],
     sslNoHosts: [],
-    insecureUpstream: true,
+    insecureUpstream: false,
     maxEntries: 2000,
     maxBodyBytes: 512 * 1024,
     maxDecodedBodyBytes: 64 * 1024 * 1024,
@@ -744,7 +791,15 @@ export const defaultSettings: Settings = {
     mcpAnalysisRequestLimit: 15,
     mcpRuleChanges: false,
     protoFiles: [],
-    rules: []
+    rules: [],
+    securityTests: {
+        delayMs: 0,
+        jitterMs: 0,
+        maxConcurrent: 1,
+        rps: 10,
+        stopOnFailures: 10,
+        timeoutMs: 30000
+    }
 }
 
 export interface LogEntry {
@@ -1082,19 +1137,24 @@ export function pretty(text: string): string {
 
 export function bytes(n: number): string {
     return n < 1024
-        ? `${n} B`
+        ? `${n}B`
         : n < 1048576
-          ? `${(n / 1024).toFixed(1)} KB`
-          : `${(n / 1048576).toFixed(1)} MB`
+          ? `${(n / 1024).toFixed(1)}K`
+          : `${(n / 1048576).toFixed(1)}M`
 }
 
 export function duration(ms: number): string {
-    return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`
+    return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
 export function formatHttpVersion(v?: string): string {
     if (!v) return ''
     return v.startsWith('HTTP/') ? v : `HTTP/${v}`
+}
+
+/** Consistent local time with date across the webview; avoids mixed date formats. */
+export function formatTime(ts: number): string {
+    return new Date(ts).toLocaleString(undefined, { hour12: false })
 }
 
 /** HAR 1.2 export of completed HTTP transactions. */

@@ -7,6 +7,12 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
+- **Hidden noisy headers** — the eye button in the request table hides typical browser
+  headers (User-Agent, Sec-Fetch-_, Sec-Ch-Ua-_, …) in request/response and fuzzer views
+  only; capture, sending, storage and rules are untouched. The comma-separated list is
+  configurable under Settings → General; `Prefix-*` matches by prefix, otherwise exact,
+  case-insensitively, and an empty list hides nothing. Filtered views show how many headers
+  are hidden with a button to turn the filter off.
 - **Interceptors** — programmable request/response interceptors running after the rules
   and breakpoints: modify method, URL, headers and body, short-circuit with a synthetic
   response, replace a whole response, or fail the exchange with a readable 502 (or a

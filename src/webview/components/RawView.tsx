@@ -4,6 +4,7 @@ import { bodyBytes, isJSON, rawMessage, requestLine, statusLine } from '../lib/h
 import { t } from '../lib/i18n'
 import { tokenize, type Token } from '../lib/jsonHighlight'
 import { vscode } from '../lib/vscode'
+import { applyHiddenHeaders, HiddenHeadersNotice, type HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
 
 /** Colouring a huge body line by line would freeze the panel; above this it is plain. */
@@ -38,9 +39,20 @@ const render = (tokens: Token[]): ReactNode =>
  * body, numbered like an editor. JSON bodies are pretty-printed and coloured when
  * `formatted` is on; otherwise the body shows byte for byte.
  */
-export function RawView({ x, side }: { x: Transaction; side: 'request' | 'response' }) {
+export function RawView({
+    x,
+    side,
+    hiddenHeaders,
+    onDisableHiddenHeaders
+}: {
+    x: Transaction
+    side: 'request' | 'response'
+    hiddenHeaders?: HiddenHeadersConfig
+    onDisableHiddenHeaders?(): void
+}) {
     const [formatted, setFormatted] = useState(true)
     const headers = side === 'request' ? x.requestHeaders : x.responseHeaders
+    const view = applyHiddenHeaders(headers, hiddenHeaders)
     const body = side === 'request' ? x.requestBody : x.responseBody
     const binary = side === 'request' ? x.requestBinary : x.responseBinary
     const first = side === 'request' ? requestLine(x) : statusLine(x)
@@ -55,7 +67,7 @@ export function RawView({ x, side }: { x: Transaction; side: 'request' | 'respon
     }, [body, binary, json, formatted])
     const lines: ReactNode[] = [
         <span className="raw-first">{first}</span>,
-        ...Object.entries(headers).map(([name, value]) => (
+        ...Object.entries(view.headers).map(([name, value]) => (
             <>
                 <span className="raw-name">{name}</span>
                 <span className="raw-colon">: </span>
@@ -66,6 +78,7 @@ export function RawView({ x, side }: { x: Transaction; side: 'request' | 'respon
     ]
     return (
         <div className="raw">
+            <HiddenHeadersNotice hidden={view.hidden} onDisable={onDisableHiddenHeaders} />
             <div className="raw-actions">
                 {json && (
                     <span className="segmented" role="radiogroup">

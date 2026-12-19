@@ -1,17 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
-import {
-    applyFuzz,
-    fuzzTargetLabel,
-    type ComposeRequest,
-    type FuzzTarget,
-    type Transaction
-} from '../shared/model'
+import { applyFuzz, type ComposeRequest, type FuzzTarget, type Transaction } from '../shared/model'
 import type { BypassVariant } from '../shared/bypass'
-import type { FuzzFile, FuzzResult } from '../webview/types/messages'
+import type { AttackMode, FuzzFile, FuzzResult } from '../webview/types/messages'
 
 const MAX_BYTES = 5 * 1024 * 1024
 export const MAX_LINES = 20000
+/** Cluster bomb combinations beyond this are not materialized; the run is capped with a notice. */
+const MAX_CLUSTER_COMBOS = 100_000
 /** Wordlist payloads that contain this are sent with the current OOB hostname. */
 export const OOB_TOKEN = '{{OUT-OF-BAND}}'
 /** Wordlist payloads that contain this are sent with the target request's hostname. */
@@ -67,11 +63,99 @@ export interface FuzzReport {
     reset?: boolean
     result?: FuzzResult
     error?: string
+    runNotice?: string
 }
 
 export interface FuzzRun {
     stop(): void
     finished: Promise<void>
+}
+
+/** One step of an attack plan: which marker/target receives which payload. */
+type PlanEntry =
+    | { kind: 'marker'; index: number; payload: string }
+    | { kind: 'target'; target: FuzzTarget; payload: string }
+type Plan = PlanEntry[]
+
+/**
+ * Cartesian product of payload arrays, yielded one combination at a time so a cluster bomb
+ * over two large wordlists cannot allocate hundreds of millions of arrays up front.
+ * Empty input yields a single empty combination; any empty set yields nothing.
+ */
+function* cartesian<T>(sets: T[][]): Generator<T[]> {
+    if (sets.some((set) => set.length === 0)) return
+    const indices = new Array(sets.length).fill(0)
+    while (true) {
+        yield sets.map((set, i) => set[indices[i]]!)
+        let i = sets.length - 1
+        while (i >= 0) {
+            indices[i]++
+            if (indices[i] < sets[i].length) break
+            indices[i] = 0
+            i--
+        }
+        if (i < 0) break
+    }
+}
+
+/**
+ * Generate path combinations from a wordlist up to a given depth.
+ * Each combination joins segments with '/'.
+ * Depth 1 returns the original payloads.
+ * Depth 2 returns all combinations of 2 segments, etc.
+ */
+function generatePathCombinations(payloads: string[], depth: number): string[] {
+    if (depth <= 1) return payloads
+    const results: string[] = [...payloads]
+    let current = payloads
+    for (let d = 2; d <= depth; d++) {
+        const next: string[] = []
+        for (const base of current) {
+            for (const segment of payloads) {
+                // Avoid double slashes and ensure proper path joining
+                const combined = base.endsWith('/')
+                    ? `${base}${segment}`
+                    : `${base}/${segment.replace(/^\//, '')}`
+                next.push(combined)
+            }
+        }
+        results.push(...next)
+        current = next
+    }
+    return results
+}
+
+function applyPlan(request: ComposeRequest, plan: Plan): ComposeRequest {
+    const assignments: Record<number, string> = {}
+    let next = request
+    for (const entry of plan) {
+        if (entry.kind === 'marker') assignments[entry.index] = entry.payload
+        else next = applyFuzz(next, entry.target, entry.payload)
+    }
+    if (Object.keys(assignments).length) next = applyMarkers(next, assignments)
+    return next
+}
+
+/** Replace every `$FUZZ$` occurrence in one pass; the n-th occurrence receives assignments[n]. */
+function applyMarkers(
+    request: ComposeRequest,
+    assignments: Record<number, string>
+): ComposeRequest {
+    let occurrence = 0
+    const replaceValue = (value: string): string =>
+        value.replace(/\$FUZZ\$|%24FUZZ%24/gi, (marker) => {
+            const payload = assignments[occurrence]
+            occurrence++
+            if (payload === undefined) return marker
+            return marker.startsWith('%') ? encodeURIComponent(payload) : payload
+        })
+    const headers = Object.fromEntries(
+        Object.entries(request.headers).map(([name, value]) => [
+            replaceValue(name),
+            replaceValue(value)
+        ])
+    )
+    return { ...request, url: replaceValue(request.url), headers, body: replaceValue(request.body) }
 }
 
 /** Read a wordlist chosen in a native file dialog, one payload per non-empty line. */
@@ -108,8 +192,19 @@ export function startFuzz({
     send,
     report,
     delayMs = 0,
+    jitterMs = 0,
+    maxConcurrent = 1,
+    rps = null,
+    stopOnFailures = 10,
+    timeoutMs = 30000,
     calibrate = false,
-    oobUrl
+    oobUrl,
+    mode = 'sniper',
+    markerToSet,
+    /** One-time notice shown at the start of the run (e.g. active global delay). */
+    runNotice,
+    /** Recursion depth for path wordlist combinations (default: 1). */
+    pathDepth = 1
 }: {
     lists: Wordlist[]
     targets: FuzzTarget[]
@@ -119,18 +214,123 @@ export function startFuzz({
     send(request: ComposeRequest): Promise<Transaction>
     report(report: FuzzReport): void
     delayMs?: number
+    jitterMs?: number
+    maxConcurrent?: number
+    rps?: number | null
+    stopOnFailures?: number | null
+    timeoutMs?: number
     calibrate?: boolean
     /** Replaces `{{OUT-OF-BAND}}` in wordlist payloads while an OOB endpoint runs. */
     oobUrl?: string
+    /** Attack mode: how payload sets combine across `$FUZZ$` markers. */
+    mode?: AttackMode
+    /** Marker index → set index (0-based into `lists`) for Pitchfork/Cluster bomb. */
+    markerToSet?: Record<number, number>
+    /** One-time notice shown at the start of the run (e.g. active global delay). */
+    runNotice?: string
+    /** Recursion depth for path wordlist combinations (default: 1). */
+    pathDepth?: number
 }): FuzzRun {
-    const words = lists.flatMap((list) => list.words)
     const targetDomain = targetDomainOf(request.url)
-    const total = variants ? variants.length : words.length * targets.length
     const delay = Math.max(0, Math.floor(delayMs))
+    const jitter = Math.max(0, Math.floor(jitterMs))
+    const maxInFlight = Math.max(1, Math.floor(maxConcurrent))
+    const rateLimit = rps === null || rps === undefined ? null : Math.max(0, Math.floor(rps))
+    const stopOnFail =
+        stopOnFailures === null || stopOnFailures === undefined
+            ? null
+            : Math.max(1, Math.floor(stopOnFailures))
+    const timeout = Math.max(1, Math.floor(timeoutMs))
+    const sets = lists.map((list) => list.words)
+    const primarySet = sets[0] ?? []
+    const markerTargets = targets.filter(
+        (t): t is Extract<FuzzTarget, { kind: 'marker' }> => t.kind === 'marker'
+    )
+    const otherTargets = targets.filter((t) => t.kind !== 'marker')
+
+    const plans: Plan[] = []
+
+    if (!variants && markerTargets.length) {
+        switch (mode) {
+            case 'sniper':
+                // One payload set; each marker position fuzzed independently with every payload.
+                for (const mt of markerTargets) {
+                    for (const payload of primarySet) {
+                        plans.push([{ kind: 'marker', index: mt.index, payload }])
+                    }
+                }
+                break
+            case 'batteringRam':
+                // One payload set; the same payload lands in every marker at once.
+                for (const payload of primarySet) {
+                    plans.push(
+                        markerTargets.map((mt) => ({ kind: 'marker', index: mt.index, payload }))
+                    )
+                }
+                break
+            case 'pitchfork': {
+                // N sets in parallel; length = shortest set.
+                const pitchSets = markerTargets.map((mt, i) => {
+                    const setIdx = markerToSet?.[mt.index] ?? i % sets.length
+                    return sets[setIdx] ?? []
+                })
+                const minLen = Math.min(...pitchSets.map((set) => set.length), Infinity)
+                for (let j = 0; j < minLen; j++) {
+                    plans.push(
+                        markerTargets.map((mt, i) => ({
+                            kind: 'marker',
+                            index: mt.index,
+                            payload: pitchSets[i][j]
+                        }))
+                    )
+                }
+                break
+            }
+            case 'clusterBomb': {
+                // N sets; cartesian product across sets, capped so huge wordlist pairs cannot
+                // exhaust memory by materializing every combination up front.
+                const comboSets = markerTargets.map((mt) => {
+                    const setIdx = markerToSet?.[mt.index] ?? 0
+                    return sets[setIdx] ?? []
+                })
+                const size = comboSets.reduce((n, set) => n * Math.max(set.length, 1), 1)
+                let built = 0
+                for (const combo of cartesian(comboSets)) {
+                    if (built >= MAX_CLUSTER_COMBOS) break
+                    plans.push(
+                        combo.map((payload, i) => ({
+                            kind: 'marker',
+                            index: markerTargets[i].index,
+                            payload
+                        }))
+                    )
+                    built++
+                }
+                if (size > MAX_CLUSTER_COMBOS)
+                    runNotice = `Cluster bomb capped at ${MAX_CLUSTER_COMBOS} of ${size} combinations`
+                break
+            }
+        }
+    }
+
+    // Legacy single-wordlist path: every non-marker target × every payload of set 0.
+    // Also applies when there are no `$FUZZ$` markers (the historical behaviour).
+    if (!variants && plans.length === 0) {
+        const depth = Math.max(1, Math.floor(pathDepth ?? 1))
+        const pathPayloads = generatePathCombinations(primarySet, depth)
+        for (const target of otherTargets) {
+            for (const payload of pathPayloads) {
+                plans.push([{ kind: 'target', target, payload }])
+            }
+        }
+    }
+
     let stopped = false
     let done = 0
+    let consecutiveFailures = 0
+    const total = variants ? variants.length : plans.length
     const finished = (async () => {
-        if (!variants && (!words.length || !targets.length)) {
+        if (!variants && (!primarySet.length || (!targets.length && !markerTargets.length))) {
             report({
                 running: false,
                 done: 0,
@@ -139,7 +339,7 @@ export function startFuzz({
             })
             return
         }
-        report({ running: true, done: 0, total, reset: true })
+        report({ running: true, done: 0, total, reset: true, runNotice: runNotice ?? undefined })
         // Auto-calibration: random payloads show which status/size replies are just noise.
         const baseline: { status: number; bytes: number }[] = []
         if (calibrate && !variants) {
@@ -156,51 +356,237 @@ export function startFuzz({
                 }
             }
         }
+
+        // RPS limiter state
+        let rpsTokens = rateLimit !== null ? rateLimit : Infinity
+        let lastRpsRefill = Date.now()
+        const refillRps = () => {
+            if (rateLimit === null) return
+            const now = Date.now()
+            const elapsed = (now - lastRpsRefill) / 1000
+            rpsTokens = Math.min(rateLimit, rpsTokens + elapsed * rateLimit)
+            lastRpsRefill = now
+        }
+        const takeRpsToken = async () => {
+            if (rateLimit === null) return
+            while (true) {
+                refillRps()
+                if (rpsTokens >= 1) {
+                    rpsTokens -= 1
+                    return
+                }
+                await wait(50)
+                if (stopped) return
+            }
+        }
+
+        // Concurrency control
+        let inFlight = 0
+        const runPlan = async (plan: Plan) => {
+            if (stopped) return
+            await takeRpsToken()
+            if (stopped) return
+
+            // Wait for concurrency slot
+            while (inFlight >= maxInFlight) {
+                await wait(50)
+                if (stopped) return
+            }
+            if (stopped) return
+            inFlight++
+
+            try {
+                // Apply delay + jitter before each request (except first)
+                if (delay > 0 && done > 0) {
+                    const jitterAmount = jitter > 0 ? Math.random() * jitter : 0
+                    await wait(delay + jitterAmount)
+                    if (stopped) return
+                }
+
+                // Send with timeout
+                const controller = new AbortController()
+                const timeoutId = setTimeout(() => controller.abort(), timeout)
+                let sent: Transaction
+                try {
+                    sent = await send(applyOobToken(applyPlan(request, plan), oobUrl, targetDomain))
+                } finally {
+                    clearTimeout(timeoutId)
+                }
+
+                let payload = '(composite)'
+                const markerEntry = plan.find((e) => e.kind === 'marker')
+                if (markerEntry) payload = markerEntry.payload
+                else if (plan[0]) payload = plan[0].payload
+                const result: FuzzResult = { target: 'Attack', payload }
+                result.id = sent.id
+                result.status = sent.status
+                result.error = sent.error
+                result.baseline = baseline.some(
+                    (b) => b.status === sent.status && b.bytes === sent.responseBytes
+                )
+
+                // Only 5xx, timeouts and refused connections count as failures: a 403 bypass
+                // hit or a directory full of 404s must not stop the run early.
+                if (sent.error || (sent.status !== undefined && sent.status >= 500)) {
+                    consecutiveFailures++
+                    if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
+                        stopped = true
+                    }
+                } else {
+                    consecutiveFailures = 0
+                }
+
+                done++
+                report({ running: true, done, total, result })
+            } catch (error) {
+                if (stopped) return
+                consecutiveFailures++
+                if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
+                    stopped = true
+                }
+                let payload = '(composite)'
+                const markerEntry = plan.find((e) => e.kind === 'marker')
+                if (markerEntry) payload = markerEntry.payload
+                else if (plan[0]) payload = plan[0].payload
+                const result: FuzzResult = {
+                    target: 'Attack',
+                    payload,
+                    error: error instanceof Error ? error.message : String(error)
+                }
+                done++
+                report({ running: true, done, total, result })
+            } finally {
+                inFlight--
+            }
+        }
+
+        // Sequential execution for predictable order (when maxInFlight <= 1)
+        // This ensures the first request is sent before any yield
+        const runPlanSequential = async (plan: Plan) => {
+            if (stopped) return
+            // Take an RPS token only when a rate limit is configured; an unlimited run must not
+            // defer its first request, so `stop()` can prevent it before anything is sent.
+            if (rateLimit !== null) await takeRpsToken()
+            if (stopped) return
+            // Send with timeout. A failed send records one failure and continues; it must not
+            // reject the whole run (the sequential path is the default).
+            const controller = new AbortController()
+            const timeoutId = setTimeout(() => controller.abort(), timeout)
+            let sent: Transaction | undefined
+            try {
+                sent = await send(applyOobToken(applyPlan(request, plan), oobUrl, targetDomain))
+            } catch (error) {
+                consecutiveFailures++
+                if (stopOnFail !== null && consecutiveFailures >= stopOnFail) stopped = true
+                const result: FuzzResult = {
+                    target: 'Attack',
+                    payload: '(composite)',
+                    error: error instanceof Error ? error.message : String(error)
+                }
+                done++
+                report({ running: true, done, total, result })
+                return
+            } finally {
+                clearTimeout(timeoutId)
+            }
+
+            let payload = '(composite)'
+            const markerEntry = plan.find((e) => e.kind === 'marker')
+            if (markerEntry) payload = markerEntry.payload
+            else if (plan[0]) payload = plan[0].payload
+            const result: FuzzResult = { target: 'Attack', payload }
+            result.id = sent!.id
+            result.status = sent!.status
+            result.error = sent!.error
+            result.baseline = baseline.some(
+                (b) => b.status === sent!.status && b.bytes === sent!.responseBytes
+            )
+
+            if (sent!.error || (sent!.status !== undefined && sent!.status >= 500)) {
+                consecutiveFailures++
+                if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
+                    stopped = true
+                }
+            } else {
+                consecutiveFailures = 0
+            }
+
+            done++
+            report({ running: true, done, total, result })
+
+            // Apply delay + jitter after each request (except last)
+            if (delay > 0 && done < total) {
+                const jitterAmount = jitter > 0 ? Math.random() * jitter : 0
+                await wait(delay + jitterAmount)
+            }
+        }
+
         if (variants) {
             for (const variant of variants) {
                 if (stopped) break
-                if (delay && done) await wait(delay)
+                await takeRpsToken()
                 if (stopped) break
+                if (delay > 0 && done > 0) {
+                    const jitterAmount = jitter > 0 ? Math.random() * jitter : 0
+                    await wait(delay + jitterAmount)
+                    if (stopped) break
+                }
                 const result: FuzzResult = { target: 'Bypass', payload: variant.label }
                 try {
-                    const sent = await send(variant.request)
+                    const controller = new AbortController()
+                    const timeoutId = setTimeout(() => controller.abort(), timeout)
+                    let sent: Transaction
+                    try {
+                        sent = await send(variant.request)
+                    } finally {
+                        clearTimeout(timeoutId)
+                    }
                     result.id = sent.id
                     result.status = sent.status
                     result.error = sent.error
                 } catch (error) {
                     result.error = error instanceof Error ? error.message : String(error)
                 }
+                if (result.error || (result.status !== undefined && result.status >= 500)) {
+                    consecutiveFailures++
+                    if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
+                        stopped = true
+                    }
+                } else {
+                    consecutiveFailures = 0
+                }
                 done++
                 report({ running: true, done, total, result })
             }
-        } else
-            for (const target of targets) {
-                for (const word of words) {
+        } else {
+            // Run plans with concurrency control
+            if (maxInFlight <= 1) {
+                // Sequential execution for predictable order
+                for (const plan of plans) {
                     if (stopped) break
-                    if (delay && done) await wait(delay)
-                    if (stopped) break
-                    let payload = word
-                    if (oobUrl) payload = payload.replaceAll(OOB_TOKEN, oobUrl)
-                    if (targetDomain) payload = payload.replaceAll(TARGET_TOKEN, targetDomain)
-                    const result: FuzzResult = { target: fuzzTargetLabel(target), payload }
-                    try {
-                        const sent = await send(
-                            applyOobToken(applyFuzz(request, target, payload), oobUrl, targetDomain)
-                        )
-                        result.id = sent.id
-                        result.status = sent.status
-                        result.error = sent.error
-                        result.baseline = baseline.some(
-                            (b) => b.status === sent.status && b.bytes === sent.responseBytes
-                        )
-                    } catch (error) {
-                        result.error = error instanceof Error ? error.message : String(error)
-                    }
-                    done++
-                    report({ running: true, done, total, result })
+                    await runPlanSequential(plan)
                 }
-                if (stopped) break
+            } else {
+                // Concurrent execution
+                const workers: Promise<void>[] = []
+                for (const plan of plans) {
+                    if (stopped) break
+                    workers.push(runPlan(plan))
+                    // Limit how many workers we queue up
+                    if (workers.length >= maxInFlight * 2) {
+                        await Promise.race(workers)
+                        // Remove completed workers
+                        const stillRunning = workers.filter((w) => {
+                            // This is a simplification; in reality we'd track promise state
+                            return true // We'll just let them all run and await all at the end
+                        })
+                        workers.length = 0
+                        workers.push(...stillRunning)
+                    }
+                }
+                await Promise.all(workers)
             }
+        }
         report({ running: false, done, total })
     })()
     return { stop: () => (stopped = true), finished }

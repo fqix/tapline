@@ -81,11 +81,12 @@ describe('TrafficView structure mode', () => {
         const hosts = view.getChildren()
         expect(hosts).toEqual([
             { kind: 'mainScreen' },
+            { kind: 'projectGroup' },
             { kind: 'targetGroup' },
             { kind: 'hostDivider' },
             { kind: 'sessionsDivider' }
         ])
-        const capturedHosts = view.getChildren(hosts[2])
+        const capturedHosts = view.getChildren(hosts[3])
         expect(capturedHosts).toEqual([
             { kind: 'host', host: 'api.example.com' },
             { kind: 'host', host: 'static.example.com' }
@@ -343,19 +344,19 @@ describe('TrafficView structure mode', () => {
 
         expect(root.slice(0, 3)).toEqual([
             { kind: 'mainScreen' },
-            { kind: 'targetGroup' },
-            { kind: 'hostDivider' }
+            { kind: 'projectGroup' },
+            { kind: 'targetGroup' }
         ])
-        expect(view.getTreeItem(root[1]).label).toBe('Targets')
-        const capturedHosts = view.getTreeItem(root[2])
+        expect(view.getTreeItem(root[2]).label).toBe('Targets')
+        const capturedHosts = view.getTreeItem(root[3])
         expect(capturedHosts.label).toBe('Hosts')
         expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
         expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
-        expect(view.getChildren(root[1])).toEqual([
+        expect(view.getChildren(root[2])).toEqual([
             { kind: 'targetToken', token: 'example.com' },
             { kind: 'targetToken', token: '*.test.net' }
         ])
-        expect(view.getChildren(root[2])).toEqual([
+        expect(view.getChildren(root[3])).toEqual([
             { kind: 'host', host: 'api.example.com' },
             { kind: 'host', host: 'static.example.com' }
         ])
@@ -380,17 +381,18 @@ describe('TrafficView structure mode', () => {
         const root = view.getChildren()
         expect(root).toEqual([
             { kind: 'mainScreen' },
+            { kind: 'projectGroup' },
             { kind: 'targetGroup' },
             { kind: 'hostDivider' },
             { kind: 'sessionsDivider' }
         ])
-        expect(view.getTreeItem(root[1]).label).toBe('Targets')
-        expect(view.getChildren(root[1])).toEqual([])
-        const capturedHosts = view.getTreeItem(root[2])
+        expect(view.getTreeItem(root[2]).label).toBe('Targets')
+        expect(view.getChildren(root[2])).toEqual([])
+        const capturedHosts = view.getTreeItem(root[3])
         expect(capturedHosts.label).toBe('Hosts')
         expect((capturedHosts.iconPath as InstanceType<typeof mock.ThemeIcon>).id).toBe('globe')
         expect(capturedHosts.collapsibleState).toBe(mock.TreeItemCollapsibleState.Expanded)
-        expect(view.getChildren(root[2])).toEqual([])
+        expect(view.getChildren(root[3])).toEqual([])
 
         view.dispose()
     })
@@ -412,6 +414,8 @@ describe('TrafficView structure mode', () => {
         ).toEqual([
             { label: 'New Captured Terminal', command: 'tapline.openTerminal' },
             { label: 'Open Captured Browser', command: 'tapline.openBrowser' },
+            { label: 'Start Intercept', command: 'tapline.startIntercepting' },
+            { label: 'Clear Traffic', command: 'tapline.clear' },
             { label: 'Copy Root Certificate Path', command: 'tapline.copyCertificatePath' },
             { label: 'Install Root Certificate', command: 'tapline.installCertificate' }
         ])
@@ -491,10 +495,10 @@ describe('TrafficView structure mode', () => {
         expect(view.selected({ kind: 'host', host: 'api.example.com' })).toHaveLength(4)
     })
 
-    it('shows the empty state on the Sessions root when no session definitions exist', () => {
+    it('does not show an empty state message on the Sessions root', () => {
         const view = new TrafficView(client([]))
         const sessions = view.getTreeItem({ kind: 'sessionsDivider' })
-        expect(sessions.description).toContain('No sessions captured')
+        expect(sessions.description).toBeUndefined()
         view.dispose()
     })
 
@@ -546,9 +550,7 @@ describe('TrafficView structure mode', () => {
         expect(view.getChildren({ kind: 'targetGroup' })).toEqual([])
         expect(view.getChildren({ kind: 'hostDivider' })).toEqual([])
         expect(view.getChildren({ kind: 'sessionsDivider' })).toEqual([])
-        expect(view.getTreeItem({ kind: 'sessionsDivider' }).description).toContain(
-            'No sessions captured'
-        )
+        expect(view.getTreeItem({ kind: 'sessionsDivider' }).description).toBeUndefined()
         view.dispose()
         preferenceState.targets = []
     })

@@ -6,6 +6,8 @@ import { t } from '../lib/i18n'
 import { saveState, state } from '../lib/vscode'
 import { BodyView } from './BodyView'
 import { Frames, ServerEvents } from './Frames'
+import { applyHiddenHeaders, HiddenHeadersNotice, type HiddenHeadersConfig } from './HiddenHeaders'
+import { countHidden, parseHiddenHeaders } from '../../shared/hiddenHeaders'
 import { JwtSections, messageNote, pairs, Pairs } from './MessageView'
 import { Overview } from './Overview'
 import { RawView } from './RawView'
@@ -23,11 +25,17 @@ type Tab = RequestTab | ResponseTab
 export function MessagePane({
     x,
     side,
-    onFocus
+    onFocus,
+    hiddenHeaders,
+    onDisableHiddenHeaders,
+    onEnableHiddenHeaders
 }: {
     x: Transaction
     side: 'request' | 'response'
     onFocus(id: string): void
+    hiddenHeaders?: HiddenHeadersConfig
+    onDisableHiddenHeaders?(): void
+    onEnableHiddenHeaders?(): void
 }) {
     const key = side === 'request' ? 'requestTab' : 'responseTab'
     const [tab, setTab] = useState<Tab>(
@@ -38,6 +46,10 @@ export function MessagePane({
         saveState({ [key]: next })
     }
     const headers = side === 'request' ? x.requestHeaders : x.responseHeaders
+    const view = applyHiddenHeaders(headers, hiddenHeaders)
+    const patterns = hiddenHeaders ? parseHiddenHeaders(hiddenHeaders.list) : []
+    const wouldHide = patterns.length > 0 ? countHidden(headers, patterns) : 0
+    const canToggle = wouldHide > 0
     const websocket = x.frames.length > 0 || x.status === 101 || x.scheme.startsWith('ws')
     const query = side === 'request' ? queryParams(x) : []
     const form = side === 'request' ? formFields(headers, x.requestBody, x.requestBinary) : []
@@ -56,7 +68,7 @@ export function MessagePane({
         name === 'params'
             ? query.length + form.length
             : name === 'headers'
-              ? Object.keys(headers).length
+              ? Object.keys(view.headers).length
               : name === 'frames'
                 ? x.frames.length
                 : name === 'events'
@@ -80,6 +92,31 @@ export function MessagePane({
                     </button>
                 ))}
                 <span className="spacer" />
+                {canToggle && (
+                    <button
+                        type="button"
+                        className="button secondary"
+                        title={
+                            hiddenHeaders?.enabled
+                                ? t('hiddenHeadersToggleActive')
+                                : t('hiddenHeadersToggle')
+                        }
+                        onClick={() => {
+                            if (hiddenHeaders?.enabled) {
+                                onDisableHiddenHeaders?.()
+                            } else {
+                                onEnableHiddenHeaders?.()
+                            }
+                        }}
+                    >
+                        <span
+                            className={`codicon ${
+                                hiddenHeaders?.enabled ? 'codicon-eye-closed' : 'codicon-eye'
+                            }`}
+                            aria-hidden="true"
+                        />
+                    </button>
+                )}
                 {side === 'request' ? (
                     <>
                         {x.httpVersion && (
@@ -111,7 +148,15 @@ export function MessagePane({
                 {active !== 'overview' && note}
                 {active !== 'overview' && !note && (
                     <>
-                        {active === 'raw' && <RawView key={x.id} x={x} side={side} />}
+                        {active === 'raw' && (
+                            <RawView
+                                key={x.id}
+                                x={x}
+                                side={side}
+                                hiddenHeaders={hiddenHeaders}
+                                onDisableHiddenHeaders={onDisableHiddenHeaders}
+                            />
+                        )}
                         {active === 'params' && (
                             <div className="message">
                                 <Pairs id="request-query" title={t('query')} items={query} />
@@ -128,11 +173,15 @@ export function MessagePane({
                         )}
                         {active === 'headers' && (
                             <div className="message">
+                                <HiddenHeadersNotice
+                                    hidden={view.hidden}
+                                    onDisable={onDisableHiddenHeaders}
+                                />
                                 <Pairs
                                     id={`${side}-headers`}
                                     title={t('headers')}
-                                    items={pairs(headers)}
-                                    copyable={Object.entries(headers)
+                                    items={pairs(view.headers)}
+                                    copyable={Object.entries(view.headers)
                                         .map(([k, v]) => `${k}: ${v}`)
                                         .join('\n')}
                                 />
@@ -150,7 +199,7 @@ export function MessagePane({
                                         items={pairs(x.responseTrailers)}
                                     />
                                 )}
-                                <JwtSections headers={headers} side={side} />
+                                <JwtSections headers={view.headers} side={side} />
                             </div>
                         )}
                         {active === 'body' && (

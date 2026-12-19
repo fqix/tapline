@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultNoiseFilters, type NoiseFilters } from '../../shared/noise'
+import type { HiddenHeadersConfig } from '../components/HiddenHeaders'
 import type {
     RequestInterceptor,
     ResponseInterceptor,
@@ -8,7 +9,7 @@ import type {
     Transaction
 } from '../../shared/model'
 import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
-import { saveState, state, vscode } from '../lib/vscode'
+import { saveState, state, uiRequest, vscode } from '../lib/vscode'
 import { composeDraft } from '../types/messages'
 import type {
     ComposeDraft,
@@ -20,6 +21,7 @@ import type {
     MatrixSpec,
     OobState,
     Pane,
+    ProjectMeta,
     Row
 } from '../types/messages'
 
@@ -41,6 +43,15 @@ export function useTraffic() {
     }))
     /** Noise groups enabled in Settings; all on until the host says otherwise. */
     const [noise, setNoise] = useState<NoiseFilters>(defaultNoiseFilters)
+    /** Noisy-header display filter; mirrored from the host preference. */
+    const [hiddenHeaders, setHiddenHeaders] = useState<HiddenHeadersConfig>({
+        enabled: false,
+        list: ''
+    })
+    /** Local projects, the active one and whether it has unsaved changes. */
+    const [projects, setProjects] = useState<ProjectMeta[]>([])
+    const [activeProjectId, setActiveProjectIdState] = useState<string | undefined>(undefined)
+    const [dirtyProject, setDirtyProject] = useState<boolean>(false)
     /** Bumped when the host asks to reveal a row so the table scrolls even if already selected. */
     const [focus, setFocus] = useState<{ id: string; tick: number }>()
     const pendingFocus = useRef<string | undefined>(undefined)
@@ -65,7 +76,7 @@ export function useTraffic() {
     const [fuzzDraft, setFuzzDraftState] = useState<FuzzDraft | undefined>(() => {
         const saved = state().fuzzDraft
         // Wordlists start unchecked; a saved selection is kept as the user left it.
-        return saved ?? { files: [], delayMs: 0 }
+        return saved ?? { mode: 'sniper', files: [], delayMs: 0 }
     })
     const [fuzzFiles, setFuzzFiles] = useState<FuzzFile[]>(() => state().fuzzFiles ?? [])
     /** Payload text per wordlist, loaded on demand; edits are not written back to disk. */
@@ -79,6 +90,7 @@ export function useTraffic() {
         total: number
         results: FuzzResult[]
         error?: string
+        notice?: string
     }>({ running: false, done: 0, total: 0, results: [] })
     /** Sessions from `tapline.sessions` preference. */
     const [sessions, setSessionsState] = useState<Session[]>(() => state().sessions ?? [])
@@ -97,6 +109,8 @@ export function useTraffic() {
     const [interceptorsActive, setInterceptorsActiveState] = useState(false)
     /** Whether every request and response is held at a breakpoint. */
     const [intercepting, setInterceptingState] = useState(false)
+    /** Whether capture is currently running. */
+    const [captureRunning, setCaptureRunningState] = useState(false)
     const [requestInterceptors, setRequestInterceptorsState] = useState<
         (RequestInterceptor & { enabled: boolean })[]
     >([])
@@ -173,7 +187,7 @@ export function useTraffic() {
     }, [])
 
     useEffect(() => {
-        const listener = (event: MessageEvent<HostMessage>) => {
+        const listener = async (event: MessageEvent<HostMessage>) => {
             const message = event.data
             switch (message.type) {
                 case 'rows':
@@ -224,6 +238,9 @@ export function useTraffic() {
                     return
                 case 'noise':
                     setNoise(message.groups)
+                    return
+                case 'uiHiddenHeaders':
+                    setHiddenHeaders({ enabled: message.enabled, list: message.list })
                     return
                 case 'search':
                     setRemote((previous) =>
@@ -278,7 +295,8 @@ export function useTraffic() {
                             : message.result
                               ? [...previous.results, message.result].slice(-200)
                               : previous.results,
-                        error: message.error
+                        error: message.error,
+                        notice: message.notice
                     }))
                     return
                 case 'sessions':
@@ -300,15 +318,36 @@ export function useTraffic() {
                 case 'interceptors':
                     setInterceptorsActiveState(message.active)
                     setInterceptingState(message.intercepting)
+                    setCaptureRunningState(message.running)
                     setRequestInterceptorsState(message.requestInterceptors)
                     setResponseInterceptorsState(message.responseInterceptors)
+                    return
+                case 'projects':
+                    setProjects(message.projects)
+                    setActiveProjectIdState(message.activeId)
+                    setDirtyProject(message.dirty)
+                    return
+                case 'projectActive':
+                    setActiveProjectIdState(message.id)
+                    return
+                case 'projectSaved':
+                    setDirtyProject(false)
+                    return
+                case 'projectError':
+                    await uiRequest('alert', message.error)
                     return
             }
         }
         window.addEventListener('message', listener)
         vscode.postMessage({ type: 'ready' })
+        vscode.postMessage({ type: 'uiHiddenHeadersGet' })
         return () => window.removeEventListener('message', listener)
     }, [select, setFilters, setPane, setDraft])
+
+    const setHiddenHeadersEnabled = useCallback((enabled: boolean) => {
+        setHiddenHeaders((previous) => ({ ...previous, enabled }))
+        vscode.postMessage({ type: 'uiHiddenHeadersSetEnabled', enabled })
+    }, [])
 
     // Clicking a row fills the editor with that request; later updates to the same
     // transaction must not overwrite edits made there.
@@ -383,6 +422,19 @@ export function useTraffic() {
         vscode.postMessage({ type: 'setIntercepting', active })
     }, [])
 
+    const createProject = useCallback((name: string) => {
+        vscode.postMessage({ type: 'projectCreate', name })
+    }, [])
+    const saveProject = useCallback(() => {
+        vscode.postMessage({ type: 'projectSave' })
+    }, [])
+    const loadProject = useCallback((id: string) => {
+        vscode.postMessage({ type: 'projectLoad', id })
+    }, [])
+    const deleteProject = useCallback((id: string) => {
+        vscode.postMessage({ type: 'projectDelete', id })
+    }, [])
+
     return {
         rows,
         detail: detail && detail.id === selected ? detail : undefined,
@@ -413,6 +465,8 @@ export function useTraffic() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        hiddenHeaders,
+        setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
         oob,
@@ -420,6 +474,7 @@ export function useTraffic() {
         oobStop,
         interceptorsActive,
         intercepting,
+        captureRunning,
         requestInterceptors,
         responseInterceptors,
         listInterceptors,
@@ -428,6 +483,13 @@ export function useTraffic() {
         removeRequestInterceptor,
         removeResponseInterceptor,
         setInterceptorsActive,
-        setIntercepting
+        setIntercepting,
+        projects,
+        activeProjectId,
+        dirtyProject,
+        createProject,
+        saveProject,
+        loadProject,
+        deleteProject
     }
 }

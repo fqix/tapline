@@ -58,13 +58,16 @@ export function App() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        hiddenHeaders,
+        setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
         oob,
         oobStart,
         oobStop,
         intercepting,
-        setIntercepting
+        setIntercepting,
+        captureRunning
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -232,6 +235,8 @@ export function App() {
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
                 oobUrl={oob.url}
+                hiddenHeaders={hiddenHeaders}
+                onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
                 below={
                     <>
                         {draft && (
@@ -284,6 +289,9 @@ export function App() {
                 sessions={sessions}
                 matrixResults={matrixResults}
                 runMatrix={runMatrix}
+                hiddenHeaders={hiddenHeaders}
+                onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
+                onEnableHiddenHeaders={() => setHiddenHeadersEnabled(true)}
             />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
@@ -309,24 +317,26 @@ export function App() {
                 onClearSelection={() => onSelect(undefined)}
                 oob={oob}
                 authDraft={draft}
-                intercepting={intercepting}
-                onIntercepting={setIntercepting}
+                hiddenHeaders={hiddenHeaders}
+                onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}
             />
             <SplitPane
                 layout={layout}
                 first={
-                    <SequenceTable
-                        rows={visible}
-                        total={rows.size}
-                        selected={selected}
-                        selection={selection}
-                        onSelect={onSelect}
-                        sort={sort}
-                        onSort={setSort}
-                        focus={focus}
-                        targets={deferred.targets}
-                        onClearFilters={clearFilters}
-                    />
+                    <>
+                        <SequenceTable
+                            rows={visible}
+                            total={rows.size}
+                            selected={selected}
+                            selection={selection}
+                            onSelect={onSelect}
+                            sort={sort}
+                            onSort={setSort}
+                            focus={focus}
+                            targets={deferred.targets}
+                            onClearFilters={clearFilters}
+                        />
+                    </>
                 }
                 second={second}
             />

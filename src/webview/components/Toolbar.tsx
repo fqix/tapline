@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { isFiltered, quickFilters, type Filters, type Quick } from '../lib/filter'
+import { isFiltered, type Filters, type Quick } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
 import type { ComposeDraft, Layout, OobState, Pane } from '../types/messages'
+import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
+import { DropdownButton } from './DropdownButton'
 
 const syntax = [
     'status:5xx',
@@ -24,33 +26,54 @@ const syntax = [
     '-status:2xx'
 ]
 
-function quickLabel(quick: Quick | 'all'): string {
-    switch (quick) {
-        case 'all':
-            return t('all')
-        case 'pending':
-            return capitalize(t('pendingShort'))
-        case 'error':
-            return t('errors')
-        case 'json':
-            return window.__strings?.quickJson ?? 'JSON'
-        case 'js':
-            return window.__strings?.quickJs ?? 'JS'
-        case 'html':
-            return window.__strings?.quickHtml ?? 'HTML'
-        case 'ws':
-            return window.__strings?.quickWs ?? 'WS'
-        case 'target':
-            return t('scopeTarget')
-        case 'params':
-            return 'Params'
-        default:
-            return quick
-    }
-}
-
 function capitalize(value: string): string {
     return value.charAt(0).toLocaleUpperCase() + value.slice(1)
+}
+
+type MenuItem = { value: string; label: string; icon?: string }
+
+const statusCodes: MenuItem[] = ['all', '1xx', '2xx', '3xx', '4xx', '5xx'].map((value) => ({
+    value,
+    label: value === 'all' ? t('all') : value
+}))
+const states: MenuItem[] = [
+    { value: 'pending', label: capitalize(t('pendingShort')) },
+    { value: 'error', label: t('errors') }
+]
+const targetItem: MenuItem[] = [{ value: 'target', label: t('scopeTarget'), icon: 'target' }]
+
+function isCode(value: string): boolean {
+    return /^[1-5]xx$/.test(value)
+}
+
+/** Toggle a single quick filter, mirroring the previous chip behaviour. */
+function toggleQuick(value: Quick | 'all', filters: Filters, onChange: (next: Filters) => void) {
+    if (value === 'all') {
+        onChange({ ...filters, quick: [], host: undefined, hostTarget: undefined })
+        return
+    }
+    let next: Quick[]
+    if (value === 'target') {
+        const hasTarget = filters.quick.includes('target' as Quick)
+        if (hasTarget) {
+            next = filters.quick.filter((selected) => selected !== 'target')
+        } else {
+            // Choosing Target clears the host filter (the previous chip behaviour).
+            next = [...new Set([...filters.quick, 'target' as Quick])]
+        }
+        onChange({
+            ...filters,
+            quick: next,
+            host: hasTarget ? filters.host : undefined,
+            hostTarget: undefined
+        })
+        return
+    } else {
+        next = filters.quick.includes(value)
+            ? filters.quick.filter((selected) => selected !== value)
+            : [...filters.quick, value]
+    }
+    onChange({ ...filters, quick: next })
 }
 
 /** Filter input, quick status chips, host chip, counts, pane buttons and the layout toggle. */
@@ -69,8 +92,8 @@ export function Toolbar({
     onClearSelection,
     oob,
     authDraft,
-    intercepting,
-    onIntercepting
+    hiddenHeaders,
+    onToggleHiddenHeaders
 }: {
     filters: Filters
     onChange(next: Filters): void
@@ -88,12 +111,12 @@ export function Toolbar({
     onClearSelection(): void
     oob?: OobState
     authDraft?: ComposeDraft | null
-    /** Whether every request and response is held at a breakpoint. */
-    intercepting: boolean
-    onIntercepting(active: boolean): void
+    hiddenHeaders: HiddenHeadersConfig
+    onToggleHiddenHeaders(): void
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
+    const [helpPos, setHelpPos] = useState<{ x: number; y: number } | null>(null)
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'f') {
@@ -101,10 +124,25 @@ export function Toolbar({
                 input.current?.select()
                 event.preventDefault()
             }
+            if (event.key === 'Escape' && help) setHelp(false)
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-    }, [])
+    }, [help])
+
+    const statusSelected = filters.quick.filter(isCode)
+    const statusActive = statusSelected.length > 0
+    const stateSelected = filters.quick.filter(
+        (q) => q === 'success' || q === 'pending' || q === 'error'
+    )
+    const stateActive = stateSelected.length > 0
+    const colorSelected = filters.quick.filter((q) => q.startsWith('color:'))
+    const colorActive = colorSelected.length > 0
+    const paramsActive = filters.quick.includes('params') || filters.quick.includes('noparams')
+    const vulnSelected = filters.quick.filter((q) => q.startsWith('vuln:'))
+    const vulnActive = vulnSelected.length > 0
+    const targetActive = filters.quick.includes('target')
+
     return (
         <div className="toolbar" role="toolbar">
             <label className="filter">
@@ -134,10 +172,18 @@ export function Toolbar({
                     icon="question"
                     title={t('filterHelp')}
                     active={help}
-                    onClick={() => setHelp(!help)}
+                    onClick={(e) => {
+                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                        setHelpPos({ x: rect.left, y: rect.bottom + 4 })
+                        setHelp(!help)
+                    }}
                 />
-                {help && (
-                    <div className="filter-help" onMouseDown={(e) => e.preventDefault()}>
+                {help && helpPos && (
+                    <div
+                        className="filter-help"
+                        style={{ left: helpPos.x, top: helpPos.y }}
+                        onMouseDown={(e) => e.preventDefault()}
+                    >
                         <p className="muted">{t('filterHelpText')}</p>
                         <div className="examples">
                             {syntax.map((example) => (
@@ -159,51 +205,210 @@ export function Toolbar({
                     </div>
                 )}
             </label>
-            <div className="chips" role="group" aria-label="Request filters">
-                {quickFilters.map((quick) => (
-                    <button
-                        key={quick}
-                        type="button"
-                        aria-pressed={
-                            quick === 'all'
-                                ? filters.quick.length === 0
-                                : filters.quick.includes(quick)
-                        }
-                        aria-label={quick === 'target' ? t('scopeTarget') : undefined}
-                        title={quick === 'target' ? t('scopeTarget') : undefined}
-                        className={`chip ${quick} ${
-                            quick === 'all'
-                                ? filters.quick.length === 0
-                                : filters.quick.includes(quick)
-                                  ? 'active'
-                                  : ''
-                        }`}
-                        onClick={() =>
+            <span className="toolbar-sep" />
+            <div className="filter-groups" role="group" aria-label="Request filters">
+                <DropdownButton
+                    label={`${t('categoryTarget')}: ${targetActive ? t('scopeTarget') : t('all')}`}
+                    active={targetActive}
+                    title={t('all')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'target', label: t('scopeTarget'), icon: 'target' }
+                    ]}
+                    selected={
+                        new Set(filters.quick.includes('target' as Quick) ? ['target'] : ['all'])
+                    }
+                    onSelect={(value) => {
+                        if (value === 'all') {
                             onChange({
                                 ...filters,
-                                // Picking All or Target leaves the host drill-down so the
-                                // chosen scope actually applies to the whole table.
-                                ...(quick === 'all' || quick === 'target'
-                                    ? { host: undefined, hostTarget: undefined }
-                                    : {}),
-                                quick:
-                                    quick === 'all'
-                                        ? []
-                                        : quick === 'target' && filters.host
-                                          ? [...new Set([...filters.quick, quick])]
-                                          : filters.quick.includes(quick)
-                                            ? filters.quick.filter((selected) => selected !== quick)
-                                            : [...filters.quick, quick]
+                                quick: filters.quick.filter((q) => q !== 'target'),
+                                host: undefined,
+                                hostTarget: undefined
+                            })
+                        } else {
+                            const hasTarget = filters.quick.includes('target' as Quick)
+                            onChange({
+                                ...filters,
+                                quick: hasTarget
+                                    ? filters.quick.filter((q) => q !== 'target')
+                                    : [...filters.quick, 'target' as Quick],
+                                host: hasTarget ? filters.host : undefined,
+                                hostTarget: undefined
                             })
                         }
-                    >
-                        {quick === 'target' ? (
-                            <span className="codicon codicon-target" aria-hidden="true" />
-                        ) : (
-                            quickLabel(quick)
-                        )}
-                    </button>
-                ))}
+                    }}
+                />
+                <DropdownButton
+                    label={`State: ${stateSelected.length > 0 ? stateSelected.join(', ') : t('all')}`}
+                    active={stateActive}
+                    title={t('state')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'success', label: t('success') },
+                        { value: 'pending', label: capitalize(t('pendingShort')) },
+                        { value: 'error', label: t('errors') }
+                    ]}
+                    selected={new Set(stateSelected)}
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter(
+                                    (q) => q !== 'success' && q !== 'pending' && q !== 'error'
+                                )
+                            })
+                        } else {
+                            const has = filters.quick.includes(value as Quick)
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== value)
+                                    : [...filters.quick, value as Quick]
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
+                    label={`Codes: ${statusSelected.length > 0 ? statusSelected.join(', ') : t('all')}`}
+                    active={statusActive}
+                    title={t('codes')}
+                    items={statusCodes.filter((i) => i.value !== 'all')}
+                    selected={
+                        new Set(
+                            statusCodes
+                                .map((i) => i.value)
+                                .filter((v) => filters.quick.includes(v as Quick))
+                        )
+                    }
+                    onSelect={(value) => toggleQuick(value as Quick, filters, onChange)}
+                />
+                <DropdownButton
+                    label={`Color: ${colorActive ? colorSelected.map((c) => c.slice(7)).join(', ') : t('all')}`}
+                    active={colorActive}
+                    title={t('color')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'color:red', label: t('colorRed'), icon: 'color-mode' },
+                        { value: 'color:orange', label: t('colorOrange'), icon: 'color-mode' },
+                        { value: 'color:yellow', label: t('colorYellow'), icon: 'color-mode' },
+                        { value: 'color:green', label: t('colorGreen'), icon: 'color-mode' },
+                        { value: 'color:blue', label: t('colorBlue'), icon: 'color-mode' },
+                        { value: 'color:purple', label: t('colorPurple'), icon: 'color-mode' }
+                    ]}
+                    selected={new Set(colorSelected)}
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter((q) => !q.startsWith('color:'))
+                            })
+                        } else {
+                            const has = filters.quick.includes(value as Quick)
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== value)
+                                    : [...filters.quick, value as Quick]
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
+                    label={
+                        filters.quick.includes('params')
+                            ? `Params: ${t('paramsContains')}`
+                            : filters.quick.includes('noparams')
+                              ? `Params: ${t('paramsNotContains')}`
+                              : `Params: ${t('all')}`
+                    }
+                    active={paramsActive}
+                    title={t('params')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'params', label: t('paramsContains') },
+                        { value: 'noparams', label: t('paramsNotContains') }
+                    ]}
+                    selected={
+                        new Set(
+                            filters.quick.includes('params')
+                                ? ['params']
+                                : filters.quick.includes('noparams')
+                                  ? ['noparams']
+                                  : ['all']
+                        )
+                    }
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter(
+                                    (q) => q !== 'params' && q !== 'noparams'
+                                )
+                            })
+                        } else if (value === 'params') {
+                            onChange({
+                                ...filters,
+                                quick: [
+                                    ...filters.quick.filter(
+                                        (q) => q !== 'noparams' && q !== 'params'
+                                    ),
+                                    'params'
+                                ]
+                            })
+                        } else {
+                            onChange({
+                                ...filters,
+                                quick: [
+                                    ...filters.quick.filter(
+                                        (q) => q !== 'params' && q !== 'noparams'
+                                    ),
+                                    'noparams'
+                                ]
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
+                    label={`Vuln: ${vulnSelected.length > 0 ? vulnSelected.join(', ') : t('all')}`}
+                    active={vulnActive}
+                    title={t('vuln')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'vuln:sqli', label: t('vulnSql') },
+                        { value: 'vuln:ssrf', label: t('vulnSsrf') },
+                        { value: 'vuln:xss', label: t('vulnXss') },
+                        { value: 'vuln:lfi', label: t('vulnLfi') },
+                        { value: 'vuln:rce', label: t('vulnRce') },
+                        { value: 'vuln:xxe', label: t('vulnXxe') },
+                        { value: 'vuln:ssti', label: t('vulnSsti') },
+                        { value: 'vuln:fileupload', label: t('vulnFileupload') },
+                        { value: 'vuln:jwt', label: t('vulnJwt') },
+                        { value: 'vuln:graphql', label: t('vulnGraphql') },
+                        { value: 'vuln:accesscontrol', label: t('vulnAccesscontrol') },
+                        { value: 'vuln:prototypepollution', label: t('vulnPrototypepollution') },
+                        { value: 'vuln:openredirect', label: t('vulnOpenredirect') },
+                        { value: 'vuln:idor', label: t('vulnIdor') }
+                    ]}
+                    selected={new Set(vulnSelected)}
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter((q) => !q.startsWith('vuln:'))
+                            })
+                        } else {
+                            const category = value.slice('vuln:'.length)
+                            const has = filters.quick.includes(value as Quick)
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== value)
+                                    : [...filters.quick, value as Quick]
+                            })
+                        }
+                    }}
+                />
             </div>
             {filters.host && (
                 <span className="chip host active">
@@ -309,12 +514,6 @@ export function Toolbar({
                 </button>
             )}
             <span className="spacer" />
-            <IconButton
-                icon={intercepting ? 'debug-pause' : 'debug-continue'}
-                title={intercepting ? t('interceptActive') : t('interceptInactive')}
-                active={intercepting}
-                onClick={() => onIntercepting(!intercepting)}
-            />
             <IconButton
                 icon="send"
                 title={t('composer')}

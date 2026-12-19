@@ -73,6 +73,7 @@ describeCore.each([false, true])('websocket relay (TLS: %s)', (secure) => {
         await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
         port = (server.address() as net.AddressInfo).port
         engine = await startEngine()
+        if (secure) engine.settings.insecureUpstream = true
     }, 60000)
     afterAll(async () => {
         await engine?.stop()
