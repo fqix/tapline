@@ -19,7 +19,7 @@
     "command.delete": "删除",
     "command.exportHar": "导出 HAR…",
     "command.openTerminal": "新建抓包终端",
-    "command.openBrowser": "打开抓包浏览器…",
+    "command.openBrowser": "打开浏览器",
     "command.copyCertificatePath": "复制根证书路径",
     "command.revealCertificate": "在文件管理器中显示根证书",
     "command.installCertificate": "安装根证书",

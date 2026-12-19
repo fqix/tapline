@@ -35,6 +35,10 @@ All notable changes to Tapline are documented here. The format follows
   textarea/Save blocks are gone); Fuzzing shows the detailed setting list with
   descriptions and Save instead of the separate top-level row list. All preference keys,
   defaults and backend validation are unchanged.
+- **Toolbar** — _Open Captured Browser_ is now _Open Browser_. It sits left of
+  _Start capture_ in the Tapline view title and was removed from the view title's
+  more-actions menu. _Open Browser_ is yellow, _Start Capture_ green,
+  _Start Intercepting_ blue and _Clear traffic_ red.
 
 ## [0.16.0]
 

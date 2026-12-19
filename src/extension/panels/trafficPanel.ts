@@ -463,6 +463,8 @@ export class TrafficPanel implements vscode.Disposable {
         // Import the loaded requests into this window's table (they live in the local mirror
         // after loadProject; posting rows makes them visible and refreshes the table).
         this.post({ type: 'rows', rows: data.requests.map((t) => toRow(t)), reset: true })
+        // Notify the traffic tree and stats view so hosts/sessions/stats refresh for the new project.
+        this.client.notify()
     }
 
     async deleteProject(id: string) {
@@ -1716,7 +1718,7 @@ function panelStrings(): Record<string, string> {
         startCapture: vscode.l10n.t('Start capture'),
         stopCapture: vscode.l10n.t('Stop capture'),
         clearTraffic: vscode.l10n.t('Clear traffic'),
-        openCapturedBrowser: vscode.l10n.t('Open Captured Browser'),
+        openBrowser: vscode.l10n.t('Open Browser'),
         moreActions: vscode.l10n.t('More actions'),
         fuzzStop: vscode.l10n.t('Stop'),
         fuzzProgress: vscode.l10n.t('{0} / {1} requests sent'),

@@ -756,6 +756,11 @@ export class AgentClient implements vscode.Disposable {
     async clear() {
         await this.call('clear', {})
     }
+    /** Notify all listeners (traffic tree, stats view) that the transaction set
+     *  changed outside the normal agent event stream (e.g. after loading a project). */
+    notify() {
+        this.events.fire({ type: 'projectLoaded' })
+    }
     async delete(ids: string[]) {
         await this.call('delete', { ids })
     }

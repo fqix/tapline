@@ -466,6 +466,11 @@ export function Toolbar({
             )}
             <span className="spacer" />
             <IconButton
+                icon="globe"
+                title={t('openBrowser')}
+                onClick={() => vscode.postMessage({ type: 'openBrowser' })}
+            />
+            <IconButton
                 icon={captureRunning ? 'stop' : 'play'}
                 title={captureRunning ? t('stopCapture') : t('startCapture')}
                 active={captureRunning}
@@ -475,11 +480,6 @@ export function Toolbar({
                         type: captureRunning ? 'stopCapture' : 'startCapture'
                     })
                 }
-            />
-            <IconButton
-                icon="globe"
-                title={t('openCapturedBrowser')}
-                onClick={() => vscode.postMessage({ type: 'openBrowser' })}
             />
             <IconButton
                 icon="trash"

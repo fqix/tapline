@@ -19,7 +19,7 @@
     "command.delete": "Delete",
     "command.exportHar": "Export HAR…",
     "command.openTerminal": "New Captured Terminal",
-    "command.openBrowser": "Open Captured Browser…",
+    "command.openBrowser": "Open Browser",
     "command.copyCertificatePath": "Copy Root Certificate Path",
     "command.revealCertificate": "Reveal Root Certificate",
     "command.installCertificate": "Install Root Certificate",

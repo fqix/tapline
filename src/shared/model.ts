@@ -1031,6 +1031,11 @@ export type Event =
     | { type: 'transaction'; transaction: Transaction }
     | { type: 'removed'; ids: string[] }
     | { type: 'reset' }
+    /**
+     * The transaction set changed outside the normal agent stream (e.g. a project was
+     * loaded). Windows refresh the traffic tree and stats view.
+     */
+    | { type: 'projectLoaded' }
     | { type: 'log'; log: LogEntry }
     | { type: 'state'; state: AgentState }
     /**

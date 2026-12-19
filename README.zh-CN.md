@@ -46,7 +46,7 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
   `REQUESTS_CA_BUNDLE`、`CURL_CA_BUNDLE`、`GIT_SSL_CAINFO`、`JAVA_TOOL_OPTIONS`……）。
   其他程序用 _复制代理环境变量_：一行 `https_proxy`、`http_proxy` 和 `all_proxy`
   （SOCKS5），并按所选 shell 转义。
-- **抓包浏览器** — _打开抓包浏览器_ 会以独立配置启动 Chrome、Firefox、Edge、Brave 或
+- **抓包浏览器** — _打开浏览器_ 会以独立配置启动 Chrome、Firefox、Edge、Brave 或
   Chromium，其代理默认为 Tapline。
 - **根证书** — 在 macOS、Windows、Linux 的系统证书存储中一键安装、信任和卸载 CA
   （[见下文](#根证书)）。
@@ -219,7 +219,7 @@ CA 位于扩展的全局存储目录（_Tapline: 复制根证书路径_）。只
 | Windows | 当前用户受信任的根证书，通过 `certutil`（确认对话框） |
 | Linux   | 发行版锚点目录 + 更新命令，在终端中以 `sudo` 执行     |
 
-_打开抓包浏览器_ 会让 Firefox 信任系统证书存储（Windows/macOS 使用企业根证书，Linux 加载
+_打开浏览器_ 会让 Firefox 信任系统证书存储（Windows/macOS 使用企业根证书，Linux 加载
 p11-kit trust 模块），因此已安装的 Tapline CA 可用于 HTTPS；snap/flatpak 浏览器仍需手动导入。
 将 `tapline.ssl.hosts` 设为 `[]` 可在不解密、不安装证书的情况下抓包。
 

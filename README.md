@@ -71,7 +71,7 @@ the original, decode grpcbin fields with the workspace `.proto`._
   `GIT_SSL_CAINFO`, `JAVA_TOOL_OPTIONS`, …). _Copy Proxy Environment_ gives any other
   program one line of `https_proxy`, `http_proxy` and `all_proxy` (SOCKS5), quoted for
   the shell you pick.
-- **Captured browser** — _Open Captured Browser_ launches Chrome, Firefox, Edge, Brave or
+- **Captured browser** — _Open Browser_ launches Chrome, Firefox, Edge, Brave or
   Chromium with an isolated profile whose proxy is Tapline.
 - **Root certificate** — install, trust and uninstall the CA in the OS store on macOS,
   Windows and Linux with one click ([below](#root-certificate)).

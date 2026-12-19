@@ -57,8 +57,7 @@
                 {
                     "id": "tapline.stats",
                     "name": "%view.stats%",
-                    "contextualTitle": "%view.stats.title%",
-                    "when": "tapline.hasTraffic || tapline.isCapturing"
+                    "contextualTitle": "%view.stats.title%"
                 }
             ]
         },
@@ -89,7 +88,7 @@
                 "title": "%command.start%",
                 "enablement": "!tapline.starting",
                 "category": "Tapline",
-                "icon": "$(play)"
+                "icon": "media/start-capture.svg"
             },
             {
                 "command": "tapline.stop",
@@ -101,7 +100,7 @@
                 "command": "tapline.startIntercepting",
                 "title": "%command.startIntercepting%",
                 "category": "Tapline",
-                "icon": "$(debug-continue)"
+                "icon": "media/start-intercepting.svg"
             },
             {
                 "command": "tapline.stopIntercepting",
@@ -113,7 +112,7 @@
                 "command": "tapline.clear",
                 "title": "%command.clear%",
                 "category": "Tapline",
-                "icon": "$(clear-all)"
+                "icon": "media/clear-traffic.svg"
             },
             {
                 "command": "tapline.open",
@@ -176,7 +175,7 @@
                 "command": "tapline.openBrowser",
                 "title": "%command.openBrowser%",
                 "category": "Tapline",
-                "icon": "$(globe)"
+                "icon": "media/open-browser.svg"
             },
             {
                 "command": "tapline.copyCertificatePath",
@@ -515,6 +514,11 @@
         "menus": {
             "view/title": [
                 {
+                    "command": "tapline.openBrowser",
+                    "when": "view == tapline.traffic",
+                    "group": "navigation@0"
+                },
+                {
                     "command": "tapline.start",
                     "when": "view == tapline.traffic && !tapline.running",
                     "group": "navigation@1"
@@ -548,11 +552,6 @@
                     "command": "tapline.openTerminal",
                     "when": "view == tapline.traffic",
                     "group": "1_tools@1"
-                },
-                {
-                    "command": "tapline.openBrowser",
-                    "when": "view == tapline.traffic",
-                    "group": "1_tools@2"
                 },
                 {
                     "command": "tapline.copyCertificatePath",
