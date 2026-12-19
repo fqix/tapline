@@ -1,19 +1,21 @@
 /* Toolbar, split layout and the windowed sequence grid. */
 .toolbar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 4px 6px;
     flex: none;
     min-height: 34px;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    white-space: nowrap;
 }
-.toolbar .chips {
+.toolbar .filter-groups {
     display: inline-flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
 }
 .toolbar .count {
     font-variant-numeric: tabular-nums;

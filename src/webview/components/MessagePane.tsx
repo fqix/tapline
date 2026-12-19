@@ -86,6 +86,17 @@ export function MessagePane({
                     </button>
                 ))}
                 <span className="spacer" />
+                {view.hidden > 0 && onDisableHiddenHeaders && (
+                    <button
+                        type="button"
+                        className="button secondary"
+                        title={t('hiddenHeadersToggleActive')}
+                        onClick={onDisableHiddenHeaders}
+                    >
+                        <span className="codicon codicon-eye-closed" aria-hidden="true" />
+                        {t('hiddenHeadersToggleActive')}
+                    </button>
+                )}
                 {side === 'request' ? (
                     <>
                         {x.httpVersion && (
