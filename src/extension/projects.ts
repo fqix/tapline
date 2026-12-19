@@ -6,7 +6,6 @@ import * as vscode from 'vscode'
 import type { AgentClient } from './client'
 import { preferences } from './preferences'
 import type { ProjectData, ProjectMeta } from '../shared/model'
-import { emptyProjectData } from '../shared/model'
 import type { Session } from '../shared/model'
 
 const PROJECTS_DIR = 'projects'
@@ -75,7 +74,8 @@ export async function listProjects(context: vscode.ExtensionContext): Promise<{
 
 export async function createProject(
     context: vscode.ExtensionContext,
-    name: string
+    name: string,
+    client: AgentClient
 ): Promise<ProjectMeta> {
     const root = projectsRoot(context)
     await fs.mkdir(root, { recursive: true })
@@ -90,7 +90,14 @@ export async function createProject(
         updatedAt: now
     }
     await fs.writeFile(path.join(dir, META_FILE), JSON.stringify(meta, null, 2))
-    await fs.writeFile(path.join(dir, DATA_FILE), JSON.stringify(emptyProjectData(), null, 2))
+    // Snapshot the window's current targets, sessions and captured requests so that loading
+    // the project restores them instead of overwriting them with empty data.
+    const targets = preferences.get<string[]>('targets', [])
+    const sessions = preferences.get<Session[]>('sessions', [])
+    const transactions = [...client.transactions.values()]
+    const hosts = [...new Set(transactions.map((t) => t.host))].sort()
+    const data: ProjectData = { targets, hosts, sessions, requests: transactions }
+    await fs.writeFile(path.join(dir, DATA_FILE), JSON.stringify(data, null, 2))
     return meta
 }
 

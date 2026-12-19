@@ -89,8 +89,14 @@ export function DropdownButton({
                 move(-1)
             } else if (e.key === 'Enter') {
                 e.preventDefault()
-                onSelect(items[highlighted]?.value ?? '')
-                close()
+                const item = items[highlighted]
+                if (item) {
+                    onSelect(item.value)
+                    close()
+                } else {
+                    // No item highlighted: open the menu instead of adding an empty filter.
+                    setOpen(true)
+                }
             } else if (e.key === 'Escape') {
                 close()
             }

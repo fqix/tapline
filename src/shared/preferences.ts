@@ -1,5 +1,6 @@
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
 import { DEFAULT_HIDDEN_HEADERS } from './hiddenHeaders'
+import { WAF_SUBMODULES, BYPASS403_SUBMODULES } from './security'
 
 /** Auth security test modules in catalog order: [module id, submodule count]. */
 export const AUTH_TEST_MODULES = [
@@ -99,7 +100,7 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         type: 'integer',
         minimum: 0,
         maximum: 65535,
-        default: 0,
+        default: 3607,
         description: '%config.mcp.port%'
     },
     'mcp.allowRuleChanges': {
@@ -193,10 +194,26 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: true,
         description: 'Enable the "Test bypass 401/403" security module for denied requests.'
     },
+    'securityTests.bypass403.enabledTests': {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [...BYPASS403_SUBMODULES],
+        description: 'Bypass 401/403 sub-tests enabled in the Security tests settings tab.'
+    },
     'securityTests.waf': {
         type: 'boolean',
         default: true,
         description: 'Enable the "Test bypass WAF" security module for WAF-detected requests.'
+    },
+    'securityTests.waf.enabledTests': {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [...WAF_SUBMODULES],
+        description: 'WAF bypass sub-tests enabled in the Security tests settings tab.'
     },
     'securityTests.delayMs': {
         type: 'integer',
@@ -233,11 +250,6 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: 10,
         description:
             'Stop after N consecutive failures (5xx, timeout, refused connection); empty disables it.'
-    },
-    'securityTests.respectRobots': {
-        type: 'boolean',
-        default: false,
-        description: 'Respect robots.txt during automated tests.'
     },
     'securityTests.pathDepth': {
         type: 'integer',
@@ -643,9 +655,17 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         en: 'Enable the "Test bypass 401/403" security module for 401/403 responses.',
         zh: '为 401/403 响应启用“测试绕过 401/403”安全模块。'
     },
+    'securityTests.bypass403.enabledTests': {
+        en: 'Bypass 401/403 sub-tests enabled in the Security tests tab.',
+        zh: '安全测试页中已启用的绕过 401/403 子测试。'
+    },
     'securityTests.waf': {
         en: 'Enable the "Test bypass WAF" security module for WAF-detected requests.',
         zh: '为 WAF 检测到的请求启用“测试绕过 WAF”安全模块。'
+    },
+    'securityTests.waf.enabledTests': {
+        en: 'WAF bypass sub-tests enabled in the Security tests tab.',
+        zh: '安全测试页中已启用的 WAF 绕过子测试。'
     },
     'securityTests.delayMs': {
         en: 'Delay between automatically generated requests, in ms.',
@@ -666,10 +686,6 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'securityTests.stopOnFailures': {
         en: 'Stop after N consecutive failures (5xx, timeout, refused connection); empty disables it.',
         zh: '连续 N 次失败（5xx、超时、连接被拒绝）后停止；留空表示禁用。'
-    },
-    'securityTests.respectRobots': {
-        en: 'Respect robots.txt during automated tests.',
-        zh: '自动测试期间遵守 robots.txt。'
     },
     'securityTests.pathDepth': {
         en: 'Recursion depth for path wordlist combinations (1 = single level, 2 = two levels, etc.).',

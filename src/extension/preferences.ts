@@ -129,9 +129,11 @@ export class Preferences {
         return pending.map(([key]) => key.replace(/^preferences\./, ''))
     }
     get<T>(key: string, fallback?: T): T {
-        return structuredClone(
-            this.storage?.get(`preferences.${key}`) ?? preferenceSchema[key]?.default ?? fallback
-        ) as T
+        const stored = this.storage?.get(`preferences.${key}`)
+        // `null` is a stored value (e.g. "unlimited" for RPS / stop-on-failures), not "unset".
+        // Only fall back to the default when the key was never stored.
+        if (stored !== undefined) return structuredClone(stored) as T
+        return structuredClone(preferenceSchema[key]?.default ?? fallback) as T
     }
     values(): Record<string, unknown> {
         return Object.fromEntries(Object.keys(preferenceSchema).map((key) => [key, this.get(key)]))

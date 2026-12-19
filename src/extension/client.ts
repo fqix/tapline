@@ -190,7 +190,6 @@ export class AgentClient implements vscode.Disposable {
                 'securityTests.stopOnFailures',
                 d.stopOnFailures
             ),
-            respectRobots: config.get<boolean>('securityTests.respectRobots', d.respectRobots),
             timeoutMs: config.get<number>('securityTests.timeoutMs', d.timeoutMs)
         }
     }
@@ -211,7 +210,6 @@ export class AgentClient implements vscode.Disposable {
             ['securityTests.maxConcurrent', next.maxConcurrent],
             ['securityTests.rps', next.rps],
             ['securityTests.stopOnFailures', next.stopOnFailures],
-            ['securityTests.respectRobots', next.respectRobots],
             ['securityTests.timeoutMs', next.timeoutMs]
         ])
         for (const [key, value] of writes) {
@@ -224,7 +222,6 @@ export class AgentClient implements vscode.Disposable {
         await preferences.update('securityTests.maxConcurrent', next.maxConcurrent)
         await preferences.update('securityTests.rps', next.rps)
         await preferences.update('securityTests.stopOnFailures', next.stopOnFailures)
-        await preferences.update('securityTests.respectRobots', next.respectRobots)
         await preferences.update('securityTests.timeoutMs', next.timeoutMs)
         return this.securityTests()
     }

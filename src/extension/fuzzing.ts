@@ -6,6 +6,8 @@ import type { AttackMode, FuzzFile, FuzzResult } from '../webview/types/messages
 
 const MAX_BYTES = 5 * 1024 * 1024
 export const MAX_LINES = 20000
+/** Cluster bomb combinations beyond this are not materialized; the run is capped with a notice. */
+const MAX_CLUSTER_COMBOS = 100_000
 /** Wordlist payloads that contain this are sent with the current OOB hostname. */
 export const OOB_TOKEN = '{{OUT-OF-BAND}}'
 /** Wordlist payloads that contain this are sent with the target request's hostname. */
@@ -75,15 +77,25 @@ type PlanEntry =
     | { kind: 'target'; target: FuzzTarget; payload: string }
 type Plan = PlanEntry[]
 
-/** Cartesian product of payload arrays; empty input yields a single empty combination. */
-function cartesian<T>(sets: T[][]): T[][] {
-    const out: T[][] = [[]]
-    for (const set of sets) {
-        const next: T[][] = []
-        for (const combo of out) for (const value of set) next.push([...combo, value])
-        out.splice(0, out.length, ...next)
+/**
+ * Cartesian product of payload arrays, yielded one combination at a time so a cluster bomb
+ * over two large wordlists cannot allocate hundreds of millions of arrays up front.
+ * Empty input yields a single empty combination; any empty set yields nothing.
+ */
+function* cartesian<T>(sets: T[][]): Generator<T[]> {
+    if (sets.some((set) => set.length === 0)) return
+    const indices = new Array(sets.length).fill(0)
+    while (true) {
+        yield sets.map((set, i) => set[indices[i]]!)
+        let i = sets.length - 1
+        while (i >= 0) {
+            indices[i]++
+            if (indices[i] < sets[i].length) break
+            indices[i] = 0
+            i--
+        }
+        if (i < 0) break
     }
-    return out
 }
 
 /**
@@ -184,7 +196,6 @@ export function startFuzz({
     maxConcurrent = 1,
     rps = null,
     stopOnFailures = 10,
-    respectRobots = false,
     timeoutMs = 30000,
     calibrate = false,
     oobUrl,
@@ -207,7 +218,6 @@ export function startFuzz({
     maxConcurrent?: number
     rps?: number | null
     stopOnFailures?: number | null
-    respectRobots?: boolean
     timeoutMs?: number
     calibrate?: boolean
     /** Replaces `{{OUT-OF-BAND}}` in wordlist payloads while an OOB endpoint runs. */
@@ -277,12 +287,16 @@ export function startFuzz({
                 break
             }
             case 'clusterBomb': {
-                // N sets; cartesian product across sets.
+                // N sets; cartesian product across sets, capped so huge wordlist pairs cannot
+                // exhaust memory by materializing every combination up front.
                 const comboSets = markerTargets.map((mt) => {
                     const setIdx = markerToSet?.[mt.index] ?? 0
                     return sets[setIdx] ?? []
                 })
+                const size = comboSets.reduce((n, set) => n * Math.max(set.length, 1), 1)
+                let built = 0
                 for (const combo of cartesian(comboSets)) {
+                    if (built >= MAX_CLUSTER_COMBOS) break
                     plans.push(
                         combo.map((payload, i) => ({
                             kind: 'marker',
@@ -290,7 +304,10 @@ export function startFuzz({
                             payload
                         }))
                     )
+                    built++
                 }
+                if (size > MAX_CLUSTER_COMBOS)
+                    runNotice = `Cluster bomb capped at ${MAX_CLUSTER_COMBOS} of ${size} combinations`
                 break
             }
         }
@@ -408,7 +425,9 @@ export function startFuzz({
                     (b) => b.status === sent.status && b.bytes === sent.responseBytes
                 )
 
-                if (sent.error || (sent.status !== undefined && sent.status >= 400)) {
+                // Only 5xx, timeouts and refused connections count as failures: a 403 bypass
+                // hit or a directory full of 404s must not stop the run early.
+                if (sent.error || (sent.status !== undefined && sent.status >= 500)) {
                     consecutiveFailures++
                     if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
                         stopped = true
@@ -445,12 +464,28 @@ export function startFuzz({
         // This ensures the first request is sent before any yield
         const runPlanSequential = async (plan: Plan) => {
             if (stopped) return
-            // Send with timeout
+            // Take an RPS token only when a rate limit is configured; an unlimited run must not
+            // defer its first request, so `stop()` can prevent it before anything is sent.
+            if (rateLimit !== null) await takeRpsToken()
+            if (stopped) return
+            // Send with timeout. A failed send records one failure and continues; it must not
+            // reject the whole run (the sequential path is the default).
             const controller = new AbortController()
             const timeoutId = setTimeout(() => controller.abort(), timeout)
-            let sent: Transaction
+            let sent: Transaction | undefined
             try {
                 sent = await send(applyOobToken(applyPlan(request, plan), oobUrl, targetDomain))
+            } catch (error) {
+                consecutiveFailures++
+                if (stopOnFail !== null && consecutiveFailures >= stopOnFail) stopped = true
+                const result: FuzzResult = {
+                    target: 'Attack',
+                    payload: '(composite)',
+                    error: error instanceof Error ? error.message : String(error)
+                }
+                done++
+                report({ running: true, done, total, result })
+                return
             } finally {
                 clearTimeout(timeoutId)
             }
@@ -460,14 +495,14 @@ export function startFuzz({
             if (markerEntry) payload = markerEntry.payload
             else if (plan[0]) payload = plan[0].payload
             const result: FuzzResult = { target: 'Attack', payload }
-            result.id = sent.id
-            result.status = sent.status
-            result.error = sent.error
+            result.id = sent!.id
+            result.status = sent!.status
+            result.error = sent!.error
             result.baseline = baseline.some(
-                (b) => b.status === sent.status && b.bytes === sent.responseBytes
+                (b) => b.status === sent!.status && b.bytes === sent!.responseBytes
             )
 
-            if (sent.error || (sent.status !== undefined && sent.status >= 400)) {
+            if (sent!.error || (sent!.status !== undefined && sent!.status >= 500)) {
                 consecutiveFailures++
                 if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
                     stopped = true
@@ -512,7 +547,7 @@ export function startFuzz({
                 } catch (error) {
                     result.error = error instanceof Error ? error.message : String(error)
                 }
-                if (result.error || (result.status !== undefined && result.status >= 400)) {
+                if (result.error || (result.status !== undefined && result.status >= 500)) {
                     consecutiveFailures++
                     if (stopOnFail !== null && consecutiveFailures >= stopOnFail) {
                         stopped = true

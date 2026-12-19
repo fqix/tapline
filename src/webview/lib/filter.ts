@@ -1,5 +1,5 @@
 // Pure filtering and sorting for the sequence table; covered by src/test/webview/webview.test.ts.
-import { matchWildcard } from '../../shared/model'
+import { matchWildcard, type HighlightColor } from '../../shared/model'
 import { isTargetRequest } from '../../shared/targets'
 import type { Row } from '../types/messages'
 
@@ -10,12 +10,16 @@ export type Quick =
     | '5xx'
     | 'pending'
     | 'error'
+    | 'success'
     | 'json'
     | 'js'
     | 'html'
     | 'ws'
     | 'target'
     | 'params'
+    | 'noparams'
+    | `vuln:${string}`
+    | `color:${HighlightColor}`
 export const quickFilters: (Quick | 'all')[] = [
     'target',
     'all',
@@ -25,11 +29,34 @@ export const quickFilters: (Quick | 'all')[] = [
     '5xx',
     'pending',
     'error',
+    'success',
     'json',
     'js',
     'html',
     'ws',
-    'params'
+    'params',
+    'noparams',
+    'vuln:sqli',
+    'vuln:ssrf',
+    'vuln:xss',
+    'vuln:lfi',
+    'vuln:rce',
+    'vuln:cmd',
+    'vuln:xxe',
+    'vuln:ssti',
+    'vuln:fileupload',
+    'vuln:jwt',
+    'vuln:graphql',
+    'vuln:accesscontrol',
+    'vuln:prototypepollution',
+    'vuln:openredirect',
+    'vuln:idor',
+    'color:red',
+    'color:orange',
+    'color:yellow',
+    'color:green',
+    'color:blue',
+    'color:purple'
 ]
 
 export interface Filters {
@@ -447,7 +474,19 @@ export function termMatches(row: Row, term: Term): boolean {
 function quickStatusMatches(row: Row, quick: Quick): boolean {
     if (quick === 'pending') return row.state === 'pending'
     if (quick === 'error') return row.state === 'error' || (row.status ?? 0) >= 400
+    if (quick === 'success')
+        return (
+            row.state !== 'pending' &&
+            row.state !== 'error' &&
+            (row.status ?? 0) >= 200 &&
+            (row.status ?? 0) < 400
+        )
     return Math.floor((row.status ?? 0) / 100) === Number(quick[0])
+}
+
+/** Normalize a param-hit category the same way quick filter values are stored. */
+function normalizeVuln(category: string): string {
+    return category.toLowerCase().replace(/\s+/g, '')
 }
 
 function typeMatches(row: Row, quick: Quick): boolean {
@@ -469,12 +508,19 @@ function typeMatches(row: Row, quick: Quick): boolean {
 
 function quickMatches(row: Row, selected: Quick[], targets: string): boolean {
     const statuses = selected.filter((quick) =>
-        ['2xx', '3xx', '4xx', '5xx', 'pending', 'error'].includes(quick)
+        ['1xx', '2xx', '3xx', '4xx', '5xx', 'pending', 'error', 'success'].includes(quick)
     )
     const types = selected.filter((quick) => ['json', 'js', 'html', 'ws'].includes(quick))
+    const colors = selected.filter((quick) => quick.startsWith('color:'))
+    const vulns = selected.filter((quick) => quick.startsWith('vuln:'))
     return (
         (!statuses.length || statuses.some((quick) => quickStatusMatches(row, quick))) &&
         (!types.length || types.some((quick) => typeMatches(row, quick))) &&
+        (!colors.length || colors.some((quick) => row.color === quick.slice('color:'.length))) &&
+        (!vulns.length ||
+            row.paramHits?.some((hit) =>
+                vulns.some((quick) => normalizeVuln(hit) === quick.slice('vuln:'.length))
+            )) &&
         (!selected.includes('target') || isTarget(row, targets)) &&
         (!selected.includes('params') || row.hasParams)
     )

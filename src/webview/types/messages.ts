@@ -227,6 +227,8 @@ export type HostMessage =
     | { type: 'projectError'; error: string }
     /** Hidden-headers state: enabled + comma-separated list. */
     | { type: 'uiHiddenHeaders'; enabled: boolean; list: string }
+    /** Result of a `uiRequest` dialog shown in the extension host. */
+    | { type: 'uiResult'; id: number; ok: boolean | string | undefined }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
@@ -306,6 +308,14 @@ export type PanelMessage =
     | { type: 'startCapture' | 'stopCapture' }
     /** Clear all captured traffic. */
     | { type: 'clearTraffic' }
+    /** Ask the extension host to show a native dialog (confirm/alert/prompt). */
+    | {
+          type: 'uiRequest'
+          id: number
+          kind: 'alert' | 'confirm' | 'prompt'
+          prompt: string
+          value?: string
+      }
 
 /** One payload sent by the fuzzer; the request itself is in the traffic table. */
 export interface FuzzResult {

@@ -110,7 +110,8 @@ export function Inspector({
     matrixResults,
     runMatrix,
     hiddenHeaders,
-    onDisableHiddenHeaders
+    onDisableHiddenHeaders,
+    onEnableHiddenHeaders
 }: {
     x: Transaction
     onFocus(id: string): void
@@ -121,6 +122,7 @@ export function Inspector({
     runMatrix(spec: MatrixSpec): void
     hiddenHeaders?: HiddenHeadersConfig
     onDisableHiddenHeaders?(): void
+    onEnableHiddenHeaders?(): void
 }) {
     const [tab, setTab] = useState<Tab>(() => (state().tab as Tab) ?? 'overview')
     const choose = (next: Tab) => {
@@ -263,6 +265,7 @@ export function Inspector({
                                 onFocus={onFocus}
                                 hiddenHeaders={hiddenHeaders}
                                 onDisableHiddenHeaders={onDisableHiddenHeaders}
+                                onEnableHiddenHeaders={onEnableHiddenHeaders}
                             />
                         }
                         second={
@@ -273,6 +276,7 @@ export function Inspector({
                                 onFocus={onFocus}
                                 hiddenHeaders={hiddenHeaders}
                                 onDisableHiddenHeaders={onDisableHiddenHeaders}
+                                onEnableHiddenHeaders={onEnableHiddenHeaders}
                             />
                         }
                     />
@@ -310,6 +314,7 @@ export function Inspector({
                             side="request"
                             hiddenHeaders={hiddenHeaders}
                             onDisableHiddenHeaders={onDisableHiddenHeaders}
+                            onEnableHiddenHeaders={onEnableHiddenHeaders}
                         />
                     )}
                     {active === 'response' && (
@@ -319,6 +324,7 @@ export function Inspector({
                             side="response"
                             hiddenHeaders={hiddenHeaders}
                             onDisableHiddenHeaders={onDisableHiddenHeaders}
+                            onEnableHiddenHeaders={onEnableHiddenHeaders}
                         />
                     )}
                     {active === 'frames' && <Frames key={x.id} x={x} />}

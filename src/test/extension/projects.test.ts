@@ -64,7 +64,7 @@ it('creates, lists, saves, loads and deletes a project', async () => {
 
     expect((await listProjects(context)).projects).toEqual([])
 
-    const meta = await createProject(context, 'Mi Proyecto')
+    const meta = await createProject(context, 'Mi Proyecto', client)
     expect(meta.name).toBe('Mi Proyecto')
     expect(isValidProjectId(meta.id)).toBe(true)
 

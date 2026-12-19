@@ -96,7 +96,26 @@ export function FuzzConfig({
         clearFeedback()
     }
     const removeSet = (setIndex: number) => {
-        onChange({ ...draft, files: draft.files.filter((_, i) => i !== setIndex) })
+        const nextFiles = draft.files.filter((_, i) => i !== setIndex)
+        // Removing a set shifts the indices of every set after it. Fix the
+        // marker→set mappings so pitchfork/cluster bomb keep referencing valid
+        // sets instead of finishing with 0 requests.
+        const nextMarkerToSet = { ...(draft.markerToSet ?? {}) }
+        let changed = false
+        for (const m of Object.keys(nextMarkerToSet)) {
+            const marker = Number(m)
+            const set = nextMarkerToSet[marker]
+            if (set === setIndex) {
+                delete nextMarkerToSet[marker]
+                changed = true
+            } else if (set !== undefined && set > setIndex) {
+                nextMarkerToSet[marker] = set - 1
+                changed = true
+            }
+        }
+        const next = { ...draft, files: nextFiles }
+        if (changed) next.markerToSet = nextMarkerToSet
+        onChange(next)
     }
     const setFile = (setIndex: number, path: string) => {
         const next = [...draft.files]
@@ -132,10 +151,7 @@ export function FuzzConfig({
         }
         prevFiles.current = files.length
     }, [files.length])
-    const availableTargets = useMemo(
-        () => fuzzTargets(composeRequest(request)).filter((target) => target.kind === 'marker'),
-        [request]
-    )
+    const availableTargets = useMemo(() => fuzzTargets(composeRequest(request)), [request])
     const defaultTargets = availableTargets.map(fuzzTargetKey)
     const selectedTargetKeys = draft.targetKeys
         ? draft.targetKeys.includes('marker')

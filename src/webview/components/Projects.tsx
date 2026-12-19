@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { formatTime } from '../../shared/model'
 import type { ProjectMeta } from '../types/messages'
 import { t } from '../lib/i18n'
-import { saveState, state, vscode } from '../lib/vscode'
+import { saveState, state, uiRequest, vscode } from '../lib/vscode'
 
 interface ProjectsProps {
     projects: ProjectMeta[]
@@ -34,9 +34,9 @@ export function Projects({
         const updated = next ? [...saved, 'projects'] : saved.filter((id) => id !== 'projects')
         saveState({ collapsed: updated })
     }, [collapsed])
-    const create = useCallback(() => {
-        const name = window.prompt(t('projectNewName'), '')
-        if (name === null || !name.trim()) return
+    const create = useCallback(async () => {
+        const name = await uiRequest('prompt', t('projectNewName'), '')
+        if (typeof name !== 'string' || !name.trim()) return
         createProject(name.trim())
     }, [createProject])
     const isActive = (id: string) => id === activeProjectId

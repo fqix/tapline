@@ -29,7 +29,7 @@ import {
     NOISE_GROUPS,
     noisePatternsPreferenceKey
 } from '../../shared/noise'
-import { vscode } from '../lib/vscode'
+import { vscode, uiRequest } from '../lib/vscode'
 import type { HostMessage } from '../types/messages'
 
 type VscodeProxy = Extract<HostMessage, { type: 'settings' }>['vscodeProxy']
@@ -181,9 +181,11 @@ export function Settings({
             ? (values[authTestsEnabledPreferenceKey] as string[])
             : AUTH_TEST_IDS
     )
-    const visible = matches.filter(([key]) => {
-        return settingsCatalog[key]?.category === category
-    })
+    const visible = query
+        ? matches
+        : matches.filter(([key]) => {
+              return settingsCatalog[key]?.category === category
+          })
     // Security Tests list is filtered to the modules detected for the selected request.
     // Security Tests list shows every module regardless of the detected auth mechanism.
     const visibleAuthModules = authModules
@@ -505,6 +507,7 @@ export function Settings({
                     ) : (
                         <SettingsCategoryGroup
                             categoryId={category}
+                            query={query}
                             title={
                                 settingsCategories.find((c) => c.id === category)?.[locale] ??
                                 category
@@ -969,6 +972,7 @@ function SettingItem({
 
 function SettingsCategoryGroup({
     categoryId,
+    query,
     title,
     visible,
     values,
@@ -986,6 +990,7 @@ function SettingsCategoryGroup({
     setStatus
 }: {
     categoryId: string
+    query: string
     title: string
     visible: [string, unknown][]
     values: Record<string, unknown>
@@ -1004,9 +1009,18 @@ function SettingsCategoryGroup({
 }) {
     const groupVisible = visible.filter(
         ([k]) =>
-            settingsCatalog[k]?.category === categoryId && k !== CUSTOM_CATEGORY_KEYS[categoryId]
+            (!query || settingsCatalog[k]?.category === categoryId) &&
+            k !== CUSTOM_CATEGORY_KEYS[categoryId]
     )
-    if (!groupVisible.length) return null
+    if (!groupVisible.length) {
+        if (query)
+            return (
+                <div className="settings-category-group">
+                    <p className="muted">{zh ? '没有匹配的设置' : 'No matching settings'}</p>
+                </div>
+            )
+        return null
+    }
     return (
         <div className="settings-category-group">
             <h4 className="settings-category-title">{title}</h4>
@@ -1142,12 +1156,20 @@ function WordlistsSettings({
     }
 
     const updateWordlist = (path: string, words: string[]) => {
-        const newWordlists = wordlists.map((w) => (w.path === path ? { ...w, words } : w))
+        const existing = wordlists.find((w) => w.path === path)
+        const newWordlists = existing
+            ? wordlists.map((w) => (w.path === path ? { ...w, words } : w))
+            : [...wordlists, { path, words }]
         save('wordlists', newWordlists)
     }
 
-    const resetWordlists = () => {
-        if (!confirm(zh ? '确定要重置所有字典为默认值吗？' : 'Reset all wordlists to defaults?'))
+    const resetWordlists = async () => {
+        if (
+            !(await uiRequest(
+                'confirm',
+                zh ? '确定要重置所有字典为默认值吗？' : 'Reset all wordlists to defaults?'
+            ))
+        )
             return
         save('wordlists', DEFAULT_WORDLISTS)
     }
@@ -1436,24 +1458,6 @@ function FuzzingSettings({
                         )}
                     </div>
                 ))}
-                <div className="settings-row">
-                    <label
-                        className="settings-checkbox"
-                        title={hintOf('securityTests.respectRobots')}
-                    >
-                        <input
-                            id="setting-securityTests.respectRobots"
-                            type="checkbox"
-                            checked={Boolean(values['securityTests.respectRobots'])}
-                            disabled={pending}
-                            onChange={(e) => {
-                                clearError('securityTests.respectRobots')
-                                save('securityTests.respectRobots', e.target.checked)
-                            }}
-                        />
-                        {labelOf('securityTests.respectRobots')}
-                    </label>
-                </div>
             </div>
         </Section>
     )

@@ -291,6 +291,7 @@ export function App() {
                 runMatrix={runMatrix}
                 hiddenHeaders={hiddenHeaders}
                 onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
+                onEnableHiddenHeaders={() => setHiddenHeadersEnabled(true)}
             />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
@@ -316,10 +317,6 @@ export function App() {
                 onClearSelection={() => onSelect(undefined)}
                 oob={oob}
                 authDraft={draft}
-                intercepting={intercepting}
-                running={captureRunning}
-                onIntercepting={setIntercepting}
-                onClearTraffic={() => vscode.postMessage({ type: 'clearTraffic' })}
                 hiddenHeaders={hiddenHeaders}
                 onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}
             />

@@ -9,7 +9,7 @@ import type {
     Transaction
 } from '../../shared/model'
 import { defaultFilters, matches, resetFilters, type Filters } from '../lib/filter'
-import { saveState, state, vscode } from '../lib/vscode'
+import { saveState, state, uiRequest, vscode } from '../lib/vscode'
 import { composeDraft } from '../types/messages'
 import type {
     ComposeDraft,
@@ -187,7 +187,7 @@ export function useTraffic() {
     }, [])
 
     useEffect(() => {
-        const listener = (event: MessageEvent<HostMessage>) => {
+        const listener = async (event: MessageEvent<HostMessage>) => {
             const message = event.data
             switch (message.type) {
                 case 'rows':
@@ -334,7 +334,7 @@ export function useTraffic() {
                     setDirtyProject(false)
                     return
                 case 'projectError':
-                    window.alert(message.error)
+                    await uiRequest('alert', message.error)
                     return
             }
         }

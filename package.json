@@ -490,6 +490,16 @@
                 "command": "tapline.project.delete",
                 "title": "%command.project.delete%",
                 "category": "Tapline"
+            },
+            {
+                "command": "tapline.session.rename",
+                "title": "%command.session.rename%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.session.delete",
+                "title": "%command.session.delete%",
+                "category": "Tapline"
             }
         ],
         "submenus": [

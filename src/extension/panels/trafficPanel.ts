@@ -21,6 +21,8 @@ import type {
     ComposeRequest,
     ProjectMeta,
     ProjectData,
+    RequestInterceptor,
+    ResponseInterceptor,
     Rule,
     Session,
     TrafficAnalysis,
@@ -153,6 +155,8 @@ export class TrafficPanel implements vscode.Disposable {
     private activeProjectId?: string
     /** The active project has unsaved changes in memory. */
     private dirtyProject = false
+    /** Last capture-running state we posted to the webview, to avoid duplicate interceptors posts. */
+    private lastRunning = false
     private readonly analysisQueue: string[] = []
     private readonly analysisQueued = new Set<string>()
     private readonly analysisStarted = new Set<string>()
@@ -214,7 +218,15 @@ export class TrafficPanel implements vscode.Disposable {
                         requestInterceptors: event.requestInterceptors,
                         responseInterceptors: event.responseInterceptors
                     })
-                } else if (event.type === 'state') this.postAll()
+                } else if (event.type === 'state') {
+                    // Capture start/stop changes `running`; post it so the capture button
+                    // stays in sync no matter how capture was started or stopped.
+                    if (this.client.running !== this.lastRunning) {
+                        this.lastRunning = this.client.running
+                        void this.postInterceptors()
+                    }
+                    this.postAll()
+                }
             }),
             preferences.onDidChange((change) => {
                 if (change.affectsConfiguration('tapline.rules')) this.postRules()
@@ -264,7 +276,6 @@ export class TrafficPanel implements vscode.Disposable {
             maxConcurrent: preferences.get<number>('securityTests.maxConcurrent', 1),
             rps: preferences.get<number | null>('securityTests.rps', null),
             stopOnFailures: preferences.get<number | null>('securityTests.stopOnFailures', 10),
-            respectRobots: preferences.get<boolean>('securityTests.respectRobots', false),
             timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
             send: (next) => this.actions.fuzz(next),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
@@ -308,7 +319,6 @@ export class TrafficPanel implements vscode.Disposable {
             maxConcurrent: preferences.get<number>('securityTests.maxConcurrent', 1),
             rps: preferences.get<number | null>('securityTests.rps', null),
             stopOnFailures: preferences.get<number | null>('securityTests.stopOnFailures', 10),
-            respectRobots: preferences.get<boolean>('securityTests.respectRobots', false),
             timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
             send: (next) => this.actions.fuzz(next),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
@@ -324,19 +334,29 @@ export class TrafficPanel implements vscode.Disposable {
     }
 
     private async postInterceptors() {
+        let active = false
+        let intercepting = false
+        const requests: (RequestInterceptor & { enabled: boolean })[] = []
+        const responses: (ResponseInterceptor & { enabled: boolean })[] = []
         try {
             const result = await this.client.call('listInterceptors', {})
-            this.post({
-                type: 'interceptors',
-                active: result.active,
-                intercepting: result.intercepting,
-                running: this.client.running,
-                requestInterceptors: result.requests,
-                responseInterceptors: result.responses
-            })
+            active = result.active
+            intercepting = result.intercepting
+            requests.push(...result.requests)
+            responses.push(...result.responses)
         } catch {
             // Ignore errors if the agent doesn't support interceptors yet
         }
+        // `running` (capture start/stop) is reported here too, so the capture
+        // button in the webview stays in sync even when no interceptor changed.
+        this.post({
+            type: 'interceptors',
+            active,
+            intercepting,
+            running: this.client.running,
+            requestInterceptors: requests,
+            responseInterceptors: responses
+        })
     }
 
     private postOob() {
@@ -414,7 +434,7 @@ export class TrafficPanel implements vscode.Disposable {
     }
 
     async createProject(name: string) {
-        const meta = await createProject(this.context, name)
+        const meta = await createProject(this.context, name, this.client)
         this.activeProjectId = meta.id
         this.dirtyProject = false
         await setActiveProjectId(this.context, meta.id)
@@ -432,7 +452,7 @@ export class TrafficPanel implements vscode.Disposable {
             )
             if (confirmed !== vscode.l10n.t('Load')) return
         }
-        await loadProject(this.context, this.client, id)
+        const { data } = await loadProject(this.context, this.client, id)
         this.activeProjectId = id
         this.dirtyProject = false
         await setActiveProjectId(this.context, id)
@@ -440,6 +460,9 @@ export class TrafficPanel implements vscode.Disposable {
         await this.postProjects()
         this.postTargets()
         this.postSessions()
+        // Import the loaded requests into this window's table (they live in the local mirror
+        // after loadProject; posting rows makes them visible and refreshes the table).
+        this.post({ type: 'rows', rows: data.requests.map((t) => toRow(t)), reset: true })
     }
 
     async deleteProject(id: string) {
@@ -606,6 +629,22 @@ export class TrafficPanel implements vscode.Disposable {
 
     /** One-time consent before captured traffic is sent to the LLM endpoint. */
     private analysisConsent: 'none' | 'allowed' | 'denied' = 'none'
+    /** While a consent dialog is pending, every caller awaits this instead of opening another. */
+    private analysisConsentPromise: Promise<void> | undefined = undefined
+
+    /** Ask once; concurrent callers wait for the same answer instead of stacking modals. */
+    private async askConsent(config: { endpoint: string }): Promise<void> {
+        const confirmed = await vscode.window.showWarningMessage(
+            vscode.l10n.t(
+                'This will send captured request and response data, including headers and bodies, to {0}.',
+                config.endpoint
+            ),
+            { modal: true },
+            vscode.l10n.t('Allow'),
+            vscode.l10n.t("Don't allow")
+        )
+        this.analysisConsent = confirmed === vscode.l10n.t('Allow') ? 'allowed' : 'denied'
+    }
 
     private async enqueueAnalysis(transaction: Transaction, manual = false) {
         const config = this.analysisConfig()
@@ -643,20 +682,21 @@ export class TrafficPanel implements vscode.Disposable {
             (!manual && this.analysisModes.get(transaction.id) === config.key)
         )
             return
-        if (this.analysisConsent === 'denied') return
-        if (this.analysisConsent === 'none') {
-            const confirmed = await vscode.window.showWarningMessage(
-                vscode.l10n.t(
-                    'This will send captured request and response data, including headers and bodies, to {0}.',
-                    config.endpoint
-                ),
-                { modal: true },
-                vscode.l10n.t('Allow'),
-                vscode.l10n.t("Don't allow")
-            )
-            this.analysisConsent = confirmed === vscode.l10n.t('Allow') ? 'allowed' : 'denied'
-            if (this.analysisConsent !== 'allowed') return
+        // Manual analysis can always re-ask after a refusal; auto analysis respects a denial.
+        if (this.analysisConsent === 'denied') {
+            if (!manual) return
+            this.analysisConsent = 'none'
         }
+        if (this.analysisConsent === 'none') {
+            // Only one consent dialog at a time; concurrent callers await the same answer.
+            const promise = (this.analysisConsentPromise ??= this.askConsent(config))
+            try {
+                await promise
+            } finally {
+                if (this.analysisConsentPromise === promise) this.analysisConsentPromise = undefined
+            }
+        }
+        if (this.analysisConsent !== 'allowed') return
         if (manual) this.analysisManual.add(transaction.id)
         this.analysisStarted.add(transaction.id)
         this.analysisQueued.add(transaction.id)
@@ -872,13 +912,41 @@ export class TrafficPanel implements vscode.Disposable {
                     return
                 case 'startCapture':
                     await this.client.start()
+                    await this.postInterceptors()
                     return
                 case 'stopCapture':
                     await this.client.stop()
+                    await this.postInterceptors()
                     return
                 case 'clearTraffic':
                     await this.client.clear()
                     return
+                case 'uiRequest': {
+                    let ok: boolean | string | undefined
+                    switch (message.kind) {
+                        case 'alert':
+                            await vscode.window.showInformationMessage(message.prompt)
+                            ok = true
+                            break
+                        case 'confirm':
+                            ok =
+                                (await vscode.window.showWarningMessage(
+                                    message.prompt,
+                                    { modal: true },
+                                    vscode.l10n.t('OK'),
+                                    vscode.l10n.t('Cancel')
+                                )) === vscode.l10n.t('OK')
+                            break
+                        case 'prompt':
+                            ok = await vscode.window.showInputBox({
+                                prompt: message.prompt,
+                                value: message.value ?? undefined
+                            })
+                            break
+                    }
+                    this.post({ type: 'uiResult', id: message.id, ok })
+                    return
+                }
                 case 'compareOriginal':
                 case 'editNote':
                 case 'copyResponse':
@@ -967,10 +1035,6 @@ export class TrafficPanel implements vscode.Disposable {
                             'securityTests.stopOnFailures',
                             10
                         ),
-                        respectRobots: preferences.get<boolean>(
-                            'securityTests.respectRobots',
-                            false
-                        ),
                         timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
                         calibrate: message.start.calibrate,
                         oobUrl: oob.url,
@@ -1001,7 +1065,7 @@ export class TrafficPanel implements vscode.Disposable {
                     try {
                         if (!message.name || message.name.trim().length > MAX_PROJECT_NAME)
                             throw new Error(vscode.l10n.t('Invalid project name'))
-                        const meta = await createProject(this.context, message.name)
+                        const meta = await createProject(this.context, message.name, this.client)
                         this.activeProjectId = meta.id
                         this.dirtyProject = false
                         await setActiveProjectId(this.context, meta.id)
@@ -1471,7 +1535,39 @@ function panelStrings(): Record<string, string> {
         errors: vscode.l10n.t('Errors'),
         codes: vscode.l10n.t('Codes'),
         state: vscode.l10n.t('State'),
+        categoryTarget: vscode.l10n.t('Target'),
+        categoryState: vscode.l10n.t('State'),
+        categoryCodes: vscode.l10n.t('Codes'),
+        categoryColor: vscode.l10n.t('Color'),
+        categoryParams: vscode.l10n.t('Params'),
+        categoryVuln: vscode.l10n.t('Vuln'),
+        vulnSqli: vscode.l10n.t('SQL injection'),
+        vulnSsrf: vscode.l10n.t('SSRF'),
+        vulnXss: vscode.l10n.t('XSS'),
+        vulnLfi: vscode.l10n.t('LFI'),
+        vulnRce: vscode.l10n.t('RCE'),
+        vulnCmd: vscode.l10n.t('Command injection'),
+        vulnXxe: vscode.l10n.t('XXE'),
+        vulnSsti: vscode.l10n.t('SSTI'),
+        vulnFileupload: vscode.l10n.t('File upload'),
+        vulnJwt: vscode.l10n.t('JWT'),
+        vulnGraphql: vscode.l10n.t('GraphQL'),
+        vulnAccesscontrol: vscode.l10n.t('Access control'),
+        vulnPrototypepollution: vscode.l10n.t('Prototype pollution'),
+        vulnOpenredirect: vscode.l10n.t('Open redirect'),
+        vulnIdor: vscode.l10n.t('IDOR'),
+        success: vscode.l10n.t('Success'),
         format: vscode.l10n.t('Format'),
+        color: vscode.l10n.t('Color'),
+        colorRed: vscode.l10n.t('Red'),
+        colorOrange: vscode.l10n.t('Orange'),
+        colorYellow: vscode.l10n.t('Yellow'),
+        colorGreen: vscode.l10n.t('Green'),
+        colorBlue: vscode.l10n.t('Blue'),
+        colorPurple: vscode.l10n.t('Purple'),
+        paramsContains: vscode.l10n.t('Has params'),
+        paramsNotContains: vscode.l10n.t('No params'),
+        vuln: vscode.l10n.t('Vuln'),
         quickJson: vscode.l10n.t('JSON'),
         quickJs: vscode.l10n.t('JS'),
         quickHtml: vscode.l10n.t('HTML'),
@@ -1481,6 +1577,7 @@ function panelStrings(): Record<string, string> {
         hiddenHeadersToggleActive: vscode.l10n.t('Show hidden headers'),
         hiddenHeadersNotice: vscode.l10n.t('{0} headers hidden'),
         hiddenHeadersShowAll: vscode.l10n.t('Show all headers'),
+        hiddenHeadersHideAll: vscode.l10n.t('Hide all headers'),
         clearFilters: vscode.l10n.t('Clear filters'),
         layoutStacked: vscode.l10n.t('Inspector below'),
         layoutSide: vscode.l10n.t('Inspector to the right'),

@@ -18,6 +18,7 @@ import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { BodyView } from './BodyView'
 import { applyHiddenHeaders, HiddenHeadersNotice, type HiddenHeadersConfig } from './HiddenHeaders'
+import { countHidden, parseHiddenHeaders } from '../../shared/hiddenHeaders'
 import { IconButton } from './IconButton'
 import { JsonBody } from './JsonBody'
 import { PairsTable } from './PairsTable'
@@ -65,12 +66,14 @@ export function MessageView({
     x,
     side,
     hiddenHeaders,
-    onDisableHiddenHeaders
+    onDisableHiddenHeaders,
+    onEnableHiddenHeaders
 }: {
     x: Transaction
     side: 'request' | 'response'
     hiddenHeaders?: HiddenHeadersConfig
     onDisableHiddenHeaders?(): void
+    onEnableHiddenHeaders?(): void
 }) {
     if (x.scheme === 'connect') return <p className="note">{t('tunnel')}</p>
     const headers = side === 'request' ? x.requestHeaders : x.responseHeaders
@@ -79,6 +82,9 @@ export function MessageView({
     if (side === 'response' && x.state === 'error' && x.status === undefined)
         return <p className="note error">{x.error}</p>
     const view = applyHiddenHeaders(headers, hiddenHeaders)
+    const patterns = hiddenHeaders ? parseHiddenHeaders(hiddenHeaders.list) : []
+    const wouldHide = patterns.length > 0 ? countHidden(headers, patterns) : 0
+    const displayHidden = hiddenHeaders?.enabled ? view.hidden : wouldHide
     const raw = Object.entries(view.headers)
         .map(([k, v]) => `${k}: ${v}`)
         .join('\n')
@@ -92,7 +98,12 @@ export function MessageView({
                     {bytes(side === 'request' ? x.requestBytes : x.responseBytes)}
                 </span>
             </div>
-            <HiddenHeadersNotice hidden={view.hidden} onDisable={onDisableHiddenHeaders} />
+            <HiddenHeadersNotice
+                hidden={displayHidden}
+                enabled={hiddenHeaders?.enabled ?? false}
+                onDisable={onDisableHiddenHeaders}
+                onEnable={onEnableHiddenHeaders}
+            />
             <Pairs
                 id={`${side}-headers`}
                 title={t('headers')}

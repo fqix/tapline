@@ -38,8 +38,13 @@ describe('waf/bypass403 settings render once', () => {
             expect((html.match(/class="settings-example-item"/g) ?? []).length).toBe(subs)
             // Nav button count equals number of submodules, not catalog rows (1).
             expect(html).toContain(`>${subs}</span>`)
-            // The legacy `setting-securityTests.*` id is no longer rendered here.
-            expect(html).not.toContain(`id="setting-securityTests.${module.split('::')[1]}`)
+            // The legacy `setting-securityTests.*` master toggle is rendered
+            // inside the custom SecurityModuleSection, not as a generic setting item.
+            // Only `*.enabledTests` (the sub-test list) is rendered generically.
+            expect(html).not.toContain(`id="setting-securityTests.${module.split('::')[1]}"`)
+            expect(html).toContain(
+                `id="setting-securityTests.${module.split('::')[1]}.enabledTests"`
+            )
         }
     )
 })

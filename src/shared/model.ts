@@ -775,8 +775,6 @@ export interface SecurityTests {
     rps: number | null
     /** Stop after N consecutive failures; null disables it. */
     stopOnFailures: number | null
-    /** Respect robots.txt during automated tests. */
-    respectRobots: boolean
     /** Default timeout per automated request, in ms. */
     timeoutMs: number
 }
@@ -800,7 +798,6 @@ export const defaultSettings: Settings = {
         maxConcurrent: 1,
         rps: 10,
         stopOnFailures: 10,
-        respectRobots: false,
         timeoutMs: 30000
     }
 }
@@ -1155,9 +1152,9 @@ export function formatHttpVersion(v?: string): string {
     return v.startsWith('HTTP/') ? v : `HTTP/${v}`
 }
 
-/** Consistent local time (HH:MM:SS) across the webview; avoids mixed date formats. */
+/** Consistent local time with date across the webview; avoids mixed date formats. */
 export function formatTime(ts: number): string {
-    return new Date(ts).toLocaleTimeString(undefined, { hour12: false })
+    return new Date(ts).toLocaleString(undefined, { hour12: false })
 }
 
 /** HAR 1.2 export of completed HTTP transactions. */

@@ -307,7 +307,7 @@ describe('matches', () => {
 })
 
 describe('quickFilters and media type helpers', () => {
-    it('defines the complete list of 13 quick filters', () => {
+    it('defines the complete list of quick filters', () => {
         expect(quickFilters).toEqual([
             'target',
             'all',
@@ -317,11 +317,34 @@ describe('quickFilters and media type helpers', () => {
             '5xx',
             'pending',
             'error',
+            'success',
             'json',
             'js',
             'html',
             'ws',
-            'params'
+            'params',
+            'noparams',
+            'vuln:sqli',
+            'vuln:ssrf',
+            'vuln:xss',
+            'vuln:lfi',
+            'vuln:rce',
+            'vuln:cmd',
+            'vuln:xxe',
+            'vuln:ssti',
+            'vuln:fileupload',
+            'vuln:jwt',
+            'vuln:graphql',
+            'vuln:accesscontrol',
+            'vuln:prototypepollution',
+            'vuln:openredirect',
+            'vuln:idor',
+            'color:red',
+            'color:orange',
+            'color:yellow',
+            'color:green',
+            'color:blue',
+            'color:purple'
         ])
     })
 

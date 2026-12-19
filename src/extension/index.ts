@@ -743,80 +743,127 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         })
         if (!name || !name.trim()) return
         await panel.createProject(name.trim())
+        await refreshProjects()
+    })
+
+    const refreshProjects = async () => {
         const { projects, activeId } = await listProjects(context)
         view.setProjects(
             projects.map((p) => ({ id: p.id, name: p.name, active: p.id === activeId }))
         )
-    })
-    command('tapline.project.load', async () => {
-        const { projects } = await listProjects(context)
-        if (!projects.length) {
-            void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+    }
+
+    /** The selected project node when the command was invoked from the tree, else undefined. */
+    const asProject = (
+        node?: TrafficNode
+    ): { kind: 'project'; id: string; name: string } | undefined =>
+        node?.kind === 'project'
+            ? (node as { kind: 'project'; id: string; name: string })
+            : undefined
+    const projectNodeId = (node?: TrafficNode) => asProject(node)?.id
+
+    command('tapline.project.load', async (node?: TrafficNode) => {
+        const id = projectNodeId(node)
+        if (!id) {
+            const { projects } = await listProjects(context)
+            if (!projects.length) {
+                void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+                return
+            }
+            const picks = projects.map((p) => ({
+                label: p.name,
+                description: p.id,
+                id: p.id
+            }))
+            const pick = await vscode.window.showQuickPick(picks, {
+                title: vscode.l10n.t('Load project')
+            })
+            if (!pick) return
+            // pick.id may be undefined when the picker returns a label-only item; fall back to label match.
+            const chosen = pick.id ?? projects.find((p) => p.name === pick.label)?.id
+            if (!chosen) return
+            await panel.loadProject(chosen)
+            await refreshProjects()
             return
         }
-        const picks = projects.map((p) => ({
-            label: p.name,
-            description: p.id,
-            id: p.id
-        }))
-        const pick = await vscode.window.showQuickPick(picks, {
-            title: vscode.l10n.t('Load project')
-        })
-        if (pick) {
-            await panel.loadProject(pick.id)
-            const { projects: updated, activeId } = await listProjects(context)
-            view.setProjects(
-                updated.map((p) => ({ id: p.id, name: p.name, active: p.id === activeId }))
-            )
-        }
+        await panel.loadProject(id)
+        await refreshProjects()
     })
-    command('tapline.project.rename', async () => {
-        const { projects } = await listProjects(context)
-        if (!projects.length) {
-            void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+    command('tapline.project.rename', async (node?: TrafficNode) => {
+        const id = projectNodeId(node)
+        if (!id) {
+            const { projects } = await listProjects(context)
+            if (!projects.length) {
+                void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+                return
+            }
+            const picks = projects.map((p) => ({
+                label: p.name,
+                description: p.id,
+                id: p.id
+            }))
+            const pick = await vscode.window.showQuickPick(picks, {
+                title: vscode.l10n.t('Rename project')
+            })
+            if (!pick) return
+            const chosen = pick.id ?? projects.find((p) => p.name === pick.label)?.id
+            if (!chosen) return
+            const newName = await vscode.window.showInputBox({
+                title: vscode.l10n.t('New project name'),
+                value: pick.label
+            })
+            if (!newName || !newName.trim()) return
+            await panel.renameProject(chosen, newName.trim())
+            await refreshProjects()
             return
         }
-        const picks = projects.map((p) => ({
-            label: p.name,
-            description: p.id,
-            id: p.id
-        }))
-        const pick = await vscode.window.showQuickPick(picks, {
-            title: vscode.l10n.t('Rename project')
-        })
-        if (!pick) return
         const newName = await vscode.window.showInputBox({
             title: vscode.l10n.t('New project name'),
-            value: pick.label
+            value: asProject(node)!.name
         })
         if (!newName || !newName.trim()) return
-        await panel.renameProject(pick.id, newName.trim())
-        const { projects: updated, activeId } = await listProjects(context)
-        view.setProjects(
-            updated.map((p) => ({ id: p.id, name: p.name, active: p.id === activeId }))
-        )
+        await panel.renameProject(id, newName.trim())
+        await refreshProjects()
     })
-    command('tapline.project.delete', async () => {
-        const { projects } = await listProjects(context)
-        if (!projects.length) {
-            void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+    command('tapline.project.delete', async (node?: TrafficNode) => {
+        const id = projectNodeId(node)
+        if (!id) {
+            const { projects } = await listProjects(context)
+            if (!projects.length) {
+                void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+                return
+            }
+            const picks = projects.map((p) => ({
+                label: p.name,
+                description: p.id,
+                id: p.id
+            }))
+            const pick = await vscode.window.showQuickPick(picks, {
+                title: vscode.l10n.t('Delete project')
+            })
+            if (!pick) return
+            const chosen = pick.id ?? projects.find((p) => p.name === pick.label)?.id
+            if (!chosen) return
+            const confirmed = await vscode.window.showWarningMessage(
+                vscode.l10n.t('Delete project "{0}"? This cannot be undone.', chosen),
+                { modal: true },
+                vscode.l10n.t('Delete'),
+                vscode.l10n.t('Cancel')
+            )
+            if (confirmed !== vscode.l10n.t('Delete')) return
+            await panel.deleteProject(chosen)
+            await refreshProjects()
             return
         }
-        const picks = projects.map((p) => ({
-            label: p.name,
-            description: p.id,
-            id: p.id
-        }))
-        const pick = await vscode.window.showQuickPick(picks, {
-            title: vscode.l10n.t('Delete project')
-        })
-        if (pick) {
-            await panel.deleteProject(pick.id)
-            const { projects: updated, activeId } = await listProjects(context)
-            view.setProjects(
-                updated.map((p) => ({ id: p.id, name: p.name, active: p.id === activeId }))
-            )
-        }
+        const confirmed = await vscode.window.showWarningMessage(
+            vscode.l10n.t('Delete project "{0}"? This cannot be undone.', asProject(node)!.name),
+            { modal: true },
+            vscode.l10n.t('Delete'),
+            vscode.l10n.t('Cancel')
+        )
+        if (confirmed !== vscode.l10n.t('Delete')) return
+        await panel.deleteProject(id)
+        await refreshProjects()
     })
     command('tapline.addBreakpoint', async (node?: TrafficNode) => {
         const t = one(node)

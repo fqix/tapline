@@ -107,10 +107,20 @@ export const settingsCatalog: Record<
         en: 'Test bypass 401/403',
         zh: '测试绕过 401/403'
     },
+    'securityTests.bypass403.enabledTests': {
+        category: 'bypass403',
+        en: 'Enabled bypass 401/403 sub-tests',
+        zh: '启用的绕过 401/403 子测试'
+    },
     'securityTests.waf': {
         category: 'waf',
         en: 'Test bypass WAF',
         zh: '测试绕过 WAF'
+    },
+    'securityTests.waf.enabledTests': {
+        category: 'waf',
+        en: 'Enabled WAF bypass sub-tests',
+        zh: '启用的 WAF 绕过子测试'
     },
     'securityTests.delayMs': {
         category: 'fuzzing',
@@ -136,11 +146,6 @@ export const settingsCatalog: Record<
         category: 'fuzzing',
         en: 'Stop on N consecutive failures',
         zh: '连续 N 次失败后停止'
-    },
-    'securityTests.respectRobots': {
-        category: 'fuzzing',
-        en: 'Respect robots.txt',
-        zh: '遵守 robots.txt'
     },
     'securityTests.pathDepth': {
         category: 'fuzzing',

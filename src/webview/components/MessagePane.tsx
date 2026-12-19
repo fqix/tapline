@@ -7,6 +7,7 @@ import { saveState, state } from '../lib/vscode'
 import { BodyView } from './BodyView'
 import { Frames, ServerEvents } from './Frames'
 import { applyHiddenHeaders, HiddenHeadersNotice, type HiddenHeadersConfig } from './HiddenHeaders'
+import { countHidden, parseHiddenHeaders } from '../../shared/hiddenHeaders'
 import { JwtSections, messageNote, pairs, Pairs } from './MessageView'
 import { Overview } from './Overview'
 import { RawView } from './RawView'
@@ -26,13 +27,15 @@ export function MessagePane({
     side,
     onFocus,
     hiddenHeaders,
-    onDisableHiddenHeaders
+    onDisableHiddenHeaders,
+    onEnableHiddenHeaders
 }: {
     x: Transaction
     side: 'request' | 'response'
     onFocus(id: string): void
     hiddenHeaders?: HiddenHeadersConfig
     onDisableHiddenHeaders?(): void
+    onEnableHiddenHeaders?(): void
 }) {
     const key = side === 'request' ? 'requestTab' : 'responseTab'
     const [tab, setTab] = useState<Tab>(
@@ -44,6 +47,9 @@ export function MessagePane({
     }
     const headers = side === 'request' ? x.requestHeaders : x.responseHeaders
     const view = applyHiddenHeaders(headers, hiddenHeaders)
+    const patterns = hiddenHeaders ? parseHiddenHeaders(hiddenHeaders.list) : []
+    const wouldHide = patterns.length > 0 ? countHidden(headers, patterns) : 0
+    const canToggle = wouldHide > 0
     const websocket = x.frames.length > 0 || x.status === 101 || x.scheme.startsWith('ws')
     const query = side === 'request' ? queryParams(x) : []
     const form = side === 'request' ? formFields(headers, x.requestBody, x.requestBinary) : []
@@ -86,15 +92,29 @@ export function MessagePane({
                     </button>
                 ))}
                 <span className="spacer" />
-                {view.hidden > 0 && onDisableHiddenHeaders && (
+                {canToggle && (
                     <button
                         type="button"
                         className="button secondary"
-                        title={t('hiddenHeadersToggleActive')}
-                        onClick={onDisableHiddenHeaders}
+                        title={
+                            hiddenHeaders?.enabled
+                                ? t('hiddenHeadersToggleActive')
+                                : t('hiddenHeadersToggle')
+                        }
+                        onClick={() => {
+                            if (hiddenHeaders?.enabled) {
+                                onDisableHiddenHeaders?.()
+                            } else {
+                                onEnableHiddenHeaders?.()
+                            }
+                        }}
                     >
-                        <span className="codicon codicon-eye-closed" aria-hidden="true" />
-                        {t('hiddenHeadersToggleActive')}
+                        <span
+                            className={`codicon ${
+                                hiddenHeaders?.enabled ? 'codicon-eye-closed' : 'codicon-eye'
+                            }`}
+                            aria-hidden="true"
+                        />
                     </button>
                 )}
                 {side === 'request' ? (

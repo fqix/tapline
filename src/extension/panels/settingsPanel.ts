@@ -215,6 +215,32 @@ export class SettingsPanel implements vscode.Disposable {
                 await vscode.env.clipboard.writeText(message.text)
                 void vscode.window.setStatusBarMessage(vscode.l10n.t('Copied'), 2000)
                 return
+            case 'uiRequest': {
+                let ok: boolean | string | undefined
+                switch (message.kind) {
+                    case 'alert':
+                        await vscode.window.showInformationMessage(message.prompt)
+                        ok = true
+                        break
+                    case 'confirm':
+                        ok =
+                            (await vscode.window.showWarningMessage(
+                                message.prompt,
+                                { modal: true },
+                                vscode.l10n.t('OK'),
+                                vscode.l10n.t('Cancel')
+                            )) === vscode.l10n.t('OK')
+                        break
+                    case 'prompt':
+                        ok = await vscode.window.showInputBox({
+                            prompt: message.prompt,
+                            value: message.value ?? undefined
+                        })
+                        break
+                }
+                void panel.webview.postMessage({ type: 'uiResult', id: message.id, ok })
+                return
+            }
             case 'closeSettings':
                 panel.dispose()
                 return
