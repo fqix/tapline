@@ -39,6 +39,9 @@ All notable changes to Tapline are documented here. The format follows
   _Start capture_ in the Tapline view title and was removed from the view title's
   more-actions menu. _Open Browser_ is yellow, _Start Capture_ green,
   _Start Intercepting_ blue and _Clear traffic_ red.
+- Upgrade bundled sing-box core from 1.14.4 to 1.14.10 and align the inspection engine's
+  QUIC dependency with upstream. Upstream fixed the SOCKS5 UDP reply race, allowing patch
+  0002 to be dropped.
 
 ## [0.16.0]
 
