@@ -526,7 +526,7 @@ response-caching checks — resend the request unchanged; the repeated submissio
 Structural probes use placeholder attacker values (`https://attacker.example`, …): point them at
 infrastructure you control before sending.
 
-### Module 1 — auth::jwt (JWT)
+### auth::jwt (JWT)
 
 - 1.1 alg:none acceptance
 - 1.2 RS256->HS256 confusion via public key
@@ -546,7 +546,7 @@ infrastructure you control before sending.
 - 1.16 typ confusion
 - 1.17 nested JWT
 
-### Module 2 — auth::oauth2_oidc (OAuth 2.0 / OIDC)
+### auth::oauth2_oidc (OAuth 2.0 / OIDC)
 
 - 2.1 redirect_uri path traversal
 - 2.2 redirect_uri deceptive subdomain
@@ -581,7 +581,7 @@ infrastructure you control before sending.
 - 2.31 open DCR
 - 2.32 untrusted request/request_uri
 
-### Module 3 — auth::saml (SAML 2.0)
+### auth::saml (SAML 2.0)
 
 - 3.1 unsigned assertion accepted
 - 3.2 XSW1
@@ -604,7 +604,7 @@ infrastructure you control before sending.
 - 3.19 attacker KeyInfo trusted
 - 3.20 IdP/SP confusion
 
-### Module 4 — auth::wsfed (WS-Federation)
+### auth::wsfed (WS-Federation)
 
 - 4.1 wresult tampering
 - 4.2 wctx not bound
@@ -617,7 +617,7 @@ infrastructure you control before sending.
 - 4.9 wtrealm/wreply not allowlisted
 - 4.10 wfresh/wauth ignored
 
-### Module 5 — auth::cas (CAS)
+### auth::cas (CAS)
 
 - 5.1 service ticket replay
 - 5.2 long-lived ticket
@@ -630,7 +630,7 @@ infrastructure you control before sending.
 - 5.9 gateway leaks auth
 - 5.10 ticket validation without TLS
 
-### Module 6 — auth::chain (SSO chain)
+### auth::chain (SSO chain)
 
 - 6.1 aud not validated across services
 - 6.2 ID token used as access token
@@ -643,7 +643,7 @@ infrastructure you control before sending.
 - 6.9 insecure SSO cookies
 - 6.10 token exchange type confusion
 
-### Module 7 — auth::common (cross-cutting)
+### auth::common (cross-cutting)
 
 - 7.1 non-constant-time signature compare
 - 7.2 case-insensitive token validation
@@ -653,3 +653,20 @@ infrastructure you control before sending.
 - 7.6 CORS \* with credentials
 - 7.7 cached token responses
 - 7.8 tokens in logs/Referer
+
+### WAF Bypass
+
+- 8.1 WAF fingerprint evasion
+- 8.2 Header obfuscation
+- 8.3 Parameter pollution
+- 8.4 Encoding bypass (double encoding, Unicode)
+- 8.5 HTTP verb tampering
+- 8.6 Chunked encoding bypass
+
+### 401 / 403
+
+- 9.1 401 bypass via Authorization header manipulation
+- 9.2 403 bypass via path traversal
+- 9.3 403 bypass via header spoofing (X-Forwarded-For, etc.)
+- 9.4 403 bypass via method override
+- 9.5 401/403 response caching confusion
