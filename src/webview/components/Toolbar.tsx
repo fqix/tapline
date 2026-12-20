@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isFiltered, type Filters, type Quick } from '../lib/filter'
+import { isFiltered, type Filters, type Quick, type Scope } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
@@ -125,6 +125,8 @@ export function Toolbar({
     const paramsActive = filters.quick.includes('params') || filters.quick.includes('noparams')
     const vulnSelected = filters.quick.filter((q) => q.startsWith('vuln:'))
     const vulnActive = vulnSelected.length > 0
+    const scopeSelected = filters.scope
+    const scopeActive = scopeSelected.length > 0
 
     return (
         <div className="toolbar" role="toolbar">
@@ -191,31 +193,31 @@ export function Toolbar({
             <span className="toolbar-sep" />
             <div className="filter-groups" role="group" aria-label="Request filters">
                 <DropdownButton
-                    label={
-                        filters.quick.includes('target')
-                            ? `Target: ${t('targets')}`
-                            : `Target: ${t('all')}`
-                    }
-                    active={filters.quick.includes('target')}
-                    title={t('target')}
+                    label={`Scope: ${
+                        scopeActive
+                            ? scopeSelected
+                                  .map((s) => (s === 'targets' ? t('targets') : t('oob')))
+                                  .join(', ')
+                            : t('all')
+                    }`}
+                    active={scopeActive}
+                    title={t('scope')}
                     items={[
                         { value: 'all', label: t('all') },
-                        { value: 'target', label: t('targets') }
+                        { value: 'targets', label: t('targets') },
+                        { value: 'oob', label: t('oob') }
                     ]}
-                    selected={new Set(filters.quick.includes('target') ? ['target'] : [])}
+                    selected={new Set(scopeSelected)}
                     onSelect={(value) => {
                         if (value === 'all') {
-                            onChange({
-                                ...filters,
-                                quick: filters.quick.filter((q) => q !== 'target')
-                            })
+                            onChange({ ...filters, scope: [] })
                         } else {
-                            const has = filters.quick.includes('target')
+                            const has = filters.scope.includes(value as Scope)
                             onChange({
                                 ...filters,
-                                quick: has
-                                    ? filters.quick.filter((q) => q !== 'target')
-                                    : [...filters.quick, 'target']
+                                scope: has
+                                    ? filters.scope.filter((s) => s !== value)
+                                    : [...filters.scope, value as Scope]
                             })
                         }
                     }}

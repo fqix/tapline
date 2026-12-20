@@ -17,7 +17,6 @@ export type Quick =
     | 'ws'
     | 'params'
     | 'noparams'
-    | 'target'
     | `vuln:${string}`
     | `color:${HighlightColor}`
 export const quickFilters: (Quick | 'all')[] = [
@@ -35,7 +34,6 @@ export const quickFilters: (Quick | 'all')[] = [
     'ws',
     'params',
     'noparams',
-    'target',
     'vuln:sqli',
     'vuln:ssrf',
     'vuln:xss',
@@ -93,18 +91,24 @@ const VULN_ALIASES: Record<string, string> = {
     pp: 'prototypepollution'
 }
 
+/** Scope filter: which traffic to show. Multiselect, combined with OR. */
+export type Scope = 'targets' | 'oob'
+
 export interface Filters {
     text: string
     quick: Quick[]
     host?: string
     hostTarget?: boolean
     targets?: string[]
+    /** Active scope; empty means All. Multiselect, combined with OR. */
+    scope: Scope[]
     hideTunnels: boolean
 }
 
 export const defaultFilters: Filters = {
     text: '',
     quick: [],
+    scope: [],
     hideTunnels: false
 }
 
@@ -479,7 +483,7 @@ function typeMatches(row: Row, quick: Quick): boolean {
     }
 }
 
-function quickMatches(row: Row, selected: Quick[], targets?: string[]): boolean {
+function quickMatches(row: Row, selected: Quick[]): boolean {
     const statuses = selected.filter((quick) =>
         ['1xx', '2xx', '3xx', '4xx', '5xx', 'pending', 'error', 'success'].includes(quick)
     )
@@ -497,8 +501,23 @@ function quickMatches(row: Row, selected: Quick[], targets?: string[]): boolean 
                 )
             )) &&
         (!selected.includes('params') || row.hasParams) &&
-        (!selected.includes('noparams') || !row.hasParams) &&
-        (!selected.includes('target') || isTargetRequest(row.host, row.path, targets ?? []))
+        (!selected.includes('noparams') || !row.hasParams)
+    )
+}
+
+/** Out-of-band scope: rows talking to the OOB endpoint host (or naming it in the URL). */
+function oobHostMatches(row: Row, host: string): boolean {
+    const h = host.toLowerCase()
+    const target = row.host.toLowerCase()
+    return target === h || target.endsWith(`.${h}`) || row.url.toLowerCase().includes(h)
+}
+
+function scopeMatches(row: Row, filters: Filters, oobHosts?: string[]): boolean {
+    if (!filters.scope?.length) return true
+    return filters.scope.some((scope) =>
+        scope === 'targets'
+            ? isTargetRequest(row.host, row.path, filters.targets ?? [])
+            : (oobHosts?.some((host) => oobHostMatches(row, host)) ?? false)
     )
 }
 
@@ -510,7 +529,8 @@ export function matches(
     row: Row,
     filters: Filters,
     terms: Term[] = parseQuery(filters.text),
-    remote?: Set<string>
+    remote?: Set<string>,
+    oobHosts?: string[]
 ): boolean {
     if (filters.hideTunnels && row.scheme === 'connect') return false
     if (
@@ -520,7 +540,8 @@ export function matches(
             : row.host !== filters.host)
     )
         return false
-    if (!quickMatches(row, filters.quick, filters.targets)) return false
+    if (!quickMatches(row, filters.quick)) return false
+    if (!scopeMatches(row, filters, oobHosts)) return false
     if (!terms.every((term) => termMatches(row, term))) return false
     // The host answers the body/header terms as one id set (all of them together).
     return !remote || !terms.some((t) => remoteKeys.includes(t.key)) || remote.has(row.id)
@@ -559,6 +580,10 @@ export function toggleSort(sort: Sort, column: Column): Sort {
 
 export function isFiltered(filters: Filters): boolean {
     return (
-        !!filters.text.trim() || filters.quick.length > 0 || !!filters.host || filters.hideTunnels
+        !!filters.text.trim() ||
+        filters.quick.length > 0 ||
+        !!filters.host ||
+        (filters.scope?.length ?? 0) > 0 ||
+        filters.hideTunnels
     )
 }

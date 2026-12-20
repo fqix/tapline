@@ -85,6 +85,7 @@
     "max": "最大",
     "Filter by URL, method or status…": "按 URL、方法或状态码过滤…",
     "Targets": "目标",
+    "Scope": "范围",
     "Configured target pattern": "已配置的目标模式",
     "Captured hosts": "已捕获的主机",
     "Set target": "设置目标",

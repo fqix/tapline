@@ -175,7 +175,7 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
   const vscode = acquireVsCodeApi()
   const scopeEl = document.getElementById('scope')
   const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value }
-  window.addEventListener('message', (event: MessageEvent) => {
+  window.addEventListener('message', (event) => {
     const { snapshot } = (event.data || {})
     if (!snapshot) return
     const label = snapshot.scope.kind === 'all' ? 'All traffic' : 'Scope: ' + String(snapshot.scope.host ?? snapshot.scope.id ?? '') + ' — ' + snapshot.requests + ' reqs'
@@ -187,6 +187,7 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
     set('errors', String(snapshot.errors))
     set('sent', formatBytes(snapshot.sent))
     set('received', formatBytes(snapshot.received))
+    set('elapsed', formatDuration(snapshot.duration))
     const status = snapshot.status || {}
     const bars = [['b2','n2','p2','2xx'],['b3','n3','p3','3xx'],['b4','n4','p4','4xx'],['b5','n5','p5','5xx']]
     for (const [bid, nid, pid, key] of bars) {

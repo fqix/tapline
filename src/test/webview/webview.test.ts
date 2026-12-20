@@ -234,13 +234,13 @@ describe('matches', () => {
         expect(matches(withParams, filters({ quick: ['noparams'] }))).toBe(false)
         expect(matches(withoutParams, filters({ quick: ['noparams'] }))).toBe(true)
     })
-    it('filters requests by configured target', () => {
+    it('filters requests by configured target (scope)', () => {
         const onTarget = row(33, 'https://api.example.com/data')
         const offTarget = row(34, 'https://other.test/data')
-        expect(matches(onTarget, filters({ quick: ['target'], targets: ['example.com'] }))).toBe(
+        expect(matches(onTarget, filters({ scope: ['targets'], targets: ['example.com'] }))).toBe(
             true
         )
-        expect(matches(offTarget, filters({ quick: ['target'], targets: ['example.com'] }))).toBe(
+        expect(matches(offTarget, filters({ scope: ['targets'], targets: ['example.com'] }))).toBe(
             false
         )
     })
@@ -261,6 +261,56 @@ describe('matches', () => {
     })
 })
 
+describe('scope filter', () => {
+    const api = row(8, 'https://api.example.com/v1/users')
+    const oobRow = row(6, 'https://oob.example.com/callback')
+    const cdn = row(7, 'https://cdn.example.com/app.js')
+    const targets = ['api.example.com']
+    const oobHosts = ['oob.example.com']
+
+    it('All (empty scope) matches everything', () => {
+        expect(matches(api, filters({ scope: [] }))).toBe(true)
+        expect(matches(cdn, filters({ scope: [] }))).toBe(true)
+    })
+
+    it('Targets keeps only requests matching the configured targets', () => {
+        expect(matches(api, filters({ scope: ['targets'], targets }))).toBe(true)
+        expect(matches(cdn, filters({ scope: ['targets'], targets }))).toBe(false)
+    })
+
+    it('OOB keeps only requests to or naming the OOB endpoint', () => {
+        expect(matches(oobRow, filters({ scope: ['oob'] }), [], undefined, oobHosts)).toBe(true)
+        expect(matches(api, filters({ scope: ['oob'] }), [], undefined, oobHosts)).toBe(false)
+    })
+
+    it('combines scopes with OR', () => {
+        expect(
+            matches(api, filters({ scope: ['targets', 'oob'], targets }), [], undefined, oobHosts)
+        ).toBe(true)
+        expect(
+            matches(
+                oobRow,
+                filters({ scope: ['targets', 'oob'], targets }),
+                [],
+                undefined,
+                oobHosts
+            )
+        ).toBe(true)
+        expect(
+            matches(cdn, filters({ scope: ['targets', 'oob'], targets }), [], undefined, oobHosts)
+        ).toBe(false)
+    })
+
+    it('treats OOB with no endpoint as matching nothing', () => {
+        expect(matches(oobRow, filters({ scope: ['oob'] }))).toBe(false)
+    })
+
+    it('counts an active scope as a filter', () => {
+        expect(isFiltered(filters({ scope: ['targets'], targets }))).toBe(true)
+        expect(isFiltered(filters({ scope: [] }))).toBe(false)
+    })
+})
+
 describe('quickFilters and media type helpers', () => {
     it('defines the complete list of quick filters', () => {
         expect(quickFilters).toEqual([
@@ -278,7 +328,6 @@ describe('quickFilters and media type helpers', () => {
             'ws',
             'params',
             'noparams',
-            'target',
             'vuln:sqli',
             'vuln:ssrf',
             'vuln:xss',

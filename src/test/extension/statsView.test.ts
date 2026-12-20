@@ -115,6 +115,22 @@ describe('StatsView', () => {
         stats.dispose()
     })
 
+    it('reposts a snapshot with the new transaction when one arrives after the view opens', () => {
+        vi.useFakeTimers()
+        const client = makeClient()
+        const view = makeWebviewView()
+        const stats = new StatsView(client, makeTreeView(), async () => [])
+        void stats.resolveWebviewView(view, {} as any, {} as any)
+        // The real client stores the transaction before firing the event.
+        client.transactions.set('t2', tx({ id: 't2' }))
+        client.fire({ type: 'transaction', transaction: tx({ id: 't2' }) })
+        vi.advanceTimersByTime(300)
+        const message = view.postMessage.mock.calls.at(-1)[0]
+        expect(message.snapshot.requests).toBe(1)
+        expect(message.snapshot.hosts).toEqual([{ host: 'api.example.com', requests: 1 }])
+        stats.dispose()
+    })
+
     it('scopes to the selected host and resets to All on clear', () => {
         const client = makeClient()
         client.transactions.set('t1', tx({ host: 'api.example.com', status: 200 }))

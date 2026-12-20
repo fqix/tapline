@@ -27,6 +27,9 @@ All notable changes to Tapline are documented here. The format follows
   holds every request and non-streaming response at a breakpoint until continued or
   aborted, so the browser's navigation stops at the request and again at the response for
   editing.
+- **Filter Scope** — the toolbar Target control is now a Scope multiselect (All / Targets /
+  OOB). Targets keeps requests matching the configured targets; OOB keeps requests talking
+  to the out-of-band endpoint. All clears the scope; selected scopes combine with OR.
 
 ### Changed
 

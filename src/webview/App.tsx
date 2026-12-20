@@ -108,17 +108,25 @@ export function App() {
             ? remote.ids
             : new Set<string>()
         : undefined
+    const oobHosts = useMemo(() => {
+        if (!oob.url) return []
+        try {
+            return [new URL(oob.url).hostname]
+        } catch {
+            return [oob.url.replace(/^https?:\/\//, '').split(/[/:?#]/)[0]].filter(Boolean)
+        }
+    }, [oob.url])
     const visible = useMemo(
         () =>
             sortRows(
                 [...rows.values()].filter(
                     (row) =>
                         !isNoise(row.host, row.path, noise) &&
-                        matches(row, deferred, terms, remoteIds)
+                        matches(row, deferred, terms, remoteIds, oobHosts)
                 ),
                 sort
             ),
-        [rows, deferred, terms, remoteIds, sort, noise]
+        [rows, deferred, terms, remoteIds, sort, noise, oobHosts]
     )
     const setLayout = (next: Layout) => {
         setLayoutState(next)
@@ -315,7 +323,17 @@ export function App() {
             <SplitPane
                 layout={layout}
                 first={
-                    <div style={{ flex: 1, minHeight: 0 }}>
+                    <div
+                        style={{
+                            flex: 1,
+                            minHeight: 0,
+                            // The table must be a flex item to get a bounded height; without
+                            // this column container .sequence's flex:1 never applies and the
+                            // list grows past the pane instead of scrolling.
+                            display: 'flex',
+                            flexDirection: 'column'
+                        }}
+                    >
                         <SequenceTable
                             rows={visible}
                             total={rows.size}

@@ -1934,6 +1934,7 @@ function panelStrings(): Record<string, string> {
         projectLoad: vscode.l10n.t('Load'),
         projectDelete: vscode.l10n.t('Delete'),
         target: vscode.l10n.t('Target'),
-        targets: vscode.l10n.t('Targets')
+        targets: vscode.l10n.t('Targets'),
+        scope: vscode.l10n.t('Scope')
     }
 }
