@@ -23,6 +23,16 @@ function targetDomainOf(url: string): string | undefined {
     }
 }
 
+/** How many `$FUZZ$` markers sit in the URL path (counted before any query/fragment marker). */
+function urlPathMarkerCount(url: string): number {
+    try {
+        const pathname = new URL(url).pathname
+        return (pathname.match(/\$FUZZ\$|%24FUZZ%24/gi) ?? []).length
+    } catch {
+        return 0
+    }
+}
+
 /**
  * Replace `{{OUT-OF-BAND}}` / `{{TARGET-DOMAIN}}` in URL, headers and text body
  * when the corresponding value is known.
@@ -211,7 +221,7 @@ export function startFuzz({
     request: ComposeRequest
     /** Ready-made requests (401/403 bypasses); used instead of wordlists and targets. */
     variants?: BypassVariant[]
-    send(request: ComposeRequest): Promise<Transaction>
+    send(request: ComposeRequest, options?: { signal?: AbortSignal }): Promise<Transaction>
     report(report: FuzzReport): void
     delayMs?: number
     jitterMs?: number
@@ -252,14 +262,27 @@ export function startFuzz({
 
     if (!variants && markerTargets.length) {
         switch (mode) {
-            case 'sniper':
+            case 'sniper': {
                 // One payload set; each marker position fuzzed independently with every payload.
-                for (const mt of markerTargets) {
+                // Markers sitting in the URL path use path combinations up to `pathDepth`;
+                // other markers use the raw payloads.
+                const pathMarkerCount = urlPathMarkerCount(request.url)
+                const pathMarkers = markerTargets.filter((mt) => mt.index < pathMarkerCount)
+                const plainMarkers = markerTargets.filter((mt) => mt.index >= pathMarkerCount)
+                const pathPayloads =
+                    pathDepth > 1 ? generatePathCombinations(primarySet, pathDepth) : primarySet
+                for (const mt of plainMarkers) {
                     for (const payload of primarySet) {
                         plans.push([{ kind: 'marker', index: mt.index, payload }])
                     }
                 }
+                for (const mt of pathMarkers) {
+                    for (const payload of pathPayloads) {
+                        plans.push([{ kind: 'marker', index: mt.index, payload }])
+                    }
+                }
                 break
+            }
             case 'batteringRam':
                 // One payload set; the same payload lands in every marker at once.
                 for (const payload of primarySet) {
@@ -315,11 +338,11 @@ export function startFuzz({
 
     // Legacy single-wordlist path: every non-marker target × every payload of set 0.
     // Also applies when there are no `$FUZZ$` markers (the historical behaviour).
+    // Depth only applies to path markers (above); it never multiplies query, header or body
+    // payloads, so a deep wordlist cannot explode the run.
     if (!variants && plans.length === 0) {
-        const depth = Math.max(1, Math.floor(pathDepth ?? 1))
-        const pathPayloads = generatePathCombinations(primarySet, depth)
         for (const target of otherTargets) {
-            for (const payload of pathPayloads) {
+            for (const payload of primarySet) {
                 plans.push([{ kind: 'target', target, payload }])
             }
         }
@@ -408,7 +431,12 @@ export function startFuzz({
                 const timeoutId = setTimeout(() => controller.abort(), timeout)
                 let sent: Transaction
                 try {
-                    sent = await send(applyOobToken(applyPlan(request, plan), oobUrl, targetDomain))
+                    sent = await send(
+                        applyOobToken(applyPlan(request, plan), oobUrl, targetDomain),
+                        {
+                            signal: controller.signal
+                        }
+                    )
                 } finally {
                     clearTimeout(timeoutId)
                 }
@@ -474,7 +502,9 @@ export function startFuzz({
             const timeoutId = setTimeout(() => controller.abort(), timeout)
             let sent: Transaction | undefined
             try {
-                sent = await send(applyOobToken(applyPlan(request, plan), oobUrl, targetDomain))
+                sent = await send(applyOobToken(applyPlan(request, plan), oobUrl, targetDomain), {
+                    signal: controller.signal
+                })
             } catch (error) {
                 consecutiveFailures++
                 if (stopOnFail !== null && consecutiveFailures >= stopOnFail) stopped = true
@@ -537,7 +567,7 @@ export function startFuzz({
                     const timeoutId = setTimeout(() => controller.abort(), timeout)
                     let sent: Transaction
                     try {
-                        sent = await send(variant.request)
+                        sent = await send(variant.request, { signal: controller.signal })
                     } finally {
                         clearTimeout(timeoutId)
                     }
@@ -567,22 +597,18 @@ export function startFuzz({
                     await runPlanSequential(plan)
                 }
             } else {
-                // Concurrent execution
+                // Concurrent execution: cap in-flight work and drop finished workers so a long
+                // run never queues every request at once.
                 const workers: Promise<void>[] = []
                 for (const plan of plans) {
                     if (stopped) break
-                    workers.push(runPlan(plan))
-                    // Limit how many workers we queue up
-                    if (workers.length >= maxInFlight * 2) {
-                        await Promise.race(workers)
-                        // Remove completed workers
-                        const stillRunning = workers.filter((w) => {
-                            // This is a simplification; in reality we'd track promise state
-                            return true // We'll just let them all run and await all at the end
-                        })
-                        workers.length = 0
-                        workers.push(...stillRunning)
-                    }
+                    const p = runPlan(plan)
+                    workers.push(p)
+                    p.finally(() => {
+                        const i = workers.indexOf(p)
+                        if (i >= 0) workers.splice(i, 1)
+                    })
+                    if (workers.length >= maxInFlight) await Promise.race(workers)
                 }
                 await Promise.all(workers)
             }

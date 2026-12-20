@@ -272,6 +272,9 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
         }
         case 'compose':
             return engine.compose(request.request)
+        case 'importTransactions':
+            engine.importTransactions(request.transactions)
+            return state(sessionId)
         case 'resendFrame':
             await engine.resendFrame(request.transaction, request.frame)
             return state(sessionId)

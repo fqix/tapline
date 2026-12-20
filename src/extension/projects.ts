@@ -157,6 +157,9 @@ export async function loadProject(
     await preferences.update('sessions', sessions)
     client.transactions.clear()
     for (const t of requests) client.transactions.set(t.id, t)
+    // Push the loaded requests into the agent's engine so they survive the next reset
+    // or reconnect, which resyncs the window's mirror from the agent's snapshot.
+    await client.importTransactions(requests)
     const meta = (await readMeta(root, id)) ?? {
         id,
         name: id,

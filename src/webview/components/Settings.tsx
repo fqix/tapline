@@ -808,19 +808,23 @@ function SettingItem({
                         disabled={pending || drafts[settingKey] === undefined}
                         onClick={() => {
                             try {
-                                const parsed =
-                                    schema.type === 'integer'
-                                        ? text.trim()
-                                            ? Number(text)
+                                const types = Array.isArray(schema.type)
+                                    ? schema.type
+                                    : [schema.type]
+                                const parsed = types.includes('integer')
+                                    ? text.trim() === ''
+                                        ? types.includes('null')
+                                            ? null
                                             : NaN
-                                        : schema.type === 'string'
-                                          ? text.trim()
-                                          : schema.type === 'array'
-                                            ? text
-                                                  .split('\n')
-                                                  .map((s) => s.trim())
-                                                  .filter(Boolean)
-                                            : JSON.parse(text)
+                                        : Number(text)
+                                    : types.includes('string')
+                                      ? text.trim()
+                                      : types.includes('array')
+                                        ? text
+                                              .split('\n')
+                                              .map((s) => s.trim())
+                                              .filter(Boolean)
+                                        : JSON.parse(text)
                                 save(settingKey, parsed)
                             } catch {
                                 setStatus(zh ? '请输入有效 JSON' : 'Enter valid JSON')

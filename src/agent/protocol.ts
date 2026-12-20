@@ -36,6 +36,9 @@ export type Request =
           color?: HighlightColor | null
       }
     | { method: 'compose'; request: ComposeRequest }
+    /** Import captured requests (e.g. from a project) into this session's engine so they
+     *  survive resyncs and are treated as captured traffic. */
+    | { method: 'importTransactions'; transactions: Transaction[] }
     | { method: 'resendFrame'; transaction: string; frame: string }
     /** Group the selected requests, in capture order, for the MCP tools to read. */
     | { method: 'context'; name?: string; ids: string[] }
@@ -76,6 +79,7 @@ export interface Responses {
     delete: AgentState
     annotate: AgentState
     compose: Transaction
+    importTransactions: AgentState
     resendFrame: AgentState
     context: RequestContext
     resume: AgentState

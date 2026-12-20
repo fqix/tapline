@@ -228,6 +228,29 @@ describe('matches', () => {
         expect(matches(withParams, filters({ quick: ['params'] }))).toBe(true)
         expect(matches(withoutParams, filters({ quick: ['params'] }))).toBe(false)
     })
+    it('excludes requests with parameters via noparams', () => {
+        const withParams = row(31, 'https://api.example.com/data?version=1')
+        const withoutParams = row(32, 'https://api.example.com/data')
+        expect(matches(withParams, filters({ quick: ['noparams'] }))).toBe(false)
+        expect(matches(withoutParams, filters({ quick: ['noparams'] }))).toBe(true)
+    })
+    it('filters requests by configured target', () => {
+        const onTarget = row(33, 'https://api.example.com/data')
+        const offTarget = row(34, 'https://other.test/data')
+        expect(matches(onTarget, filters({ quick: ['target'], targets: ['example.com'] }))).toBe(
+            true
+        )
+        expect(matches(offTarget, filters({ quick: ['target'], targets: ['example.com'] }))).toBe(
+            false
+        )
+    })
+    it('matches an accesscontrol parameter hit against the idor alias', () => {
+        const idor = row(35, 'https://example.com/x?admin=1')
+        const sqli = row(36, 'https://example.com/y?page=1')
+        expect(matches(idor, filters({ quick: ['vuln:idor'] }))).toBe(true)
+        expect(matches(sqli, filters({ quick: ['vuln:idor'] }))).toBe(false)
+        expect(matches(sqli, filters({ quick: ['vuln:sqli'] }))).toBe(true)
+    })
     it('reports whether filters are active', () => {
         expect(isFiltered(filters({}))).toBe(false)
         expect(isFiltered(filters({ quick: ['json'] }))).toBe(true)
@@ -255,6 +278,7 @@ describe('quickFilters and media type helpers', () => {
             'ws',
             'params',
             'noparams',
+            'target',
             'vuln:sqli',
             'vuln:ssrf',
             'vuln:xss',

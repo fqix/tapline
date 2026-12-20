@@ -271,3 +271,21 @@ it('cluster bomb sends the cartesian product of the sets', async () => {
     expect(sent).toHaveLength(4)
     expect(sent.map((s) => s.body)).toEqual(['a|1', 'a|2', 'b|1', 'b|2'])
 })
+
+it('passes the abort signal to send so a timeout can cancel the request', async () => {
+    let captured: AbortSignal | undefined
+    const run = startFuzz({
+        lists: [list],
+        targets: [{ kind: 'body' }],
+        request,
+        timeoutMs: 5,
+        send: async (_value, options) => {
+            captured = options?.signal
+            return { id: '1', status: 200 } as Transaction
+        },
+        report: () => {}
+    })
+    await run.finished
+    expect(captured).toBeDefined()
+    expect(typeof captured!.aborted).toBe('boolean')
+})

@@ -152,17 +152,13 @@ export function FuzzConfig({
         prevFiles.current = files.length
     }, [files.length])
     const availableTargets = useMemo(() => fuzzTargets(composeRequest(request)), [request])
-    const defaultTargets = availableTargets.map(fuzzTargetKey)
+    // Default to the marker positions when the request carries a `$FUZZ$` marker; otherwise
+    // nothing is pre-selected, so Start requires an explicit target (it used to send the
+    // whole wordlist against every query parameter, header and the body). An explicit
+    // `draft.targetKeys` is always respected.
     const selectedTargetKeys = draft.targetKeys
-        ? draft.targetKeys.includes('marker')
-            ? [
-                  ...new Set([
-                      ...draft.targetKeys.filter((key) => key !== 'marker'),
-                      ...defaultTargets
-                  ])
-              ]
-            : draft.targetKeys
-        : defaultTargets
+        ? draft.targetKeys
+        : availableTargets.filter((target) => target.kind === 'marker').map(fuzzTargetKey)
     const toggleTarget = (target: FuzzTarget) => {
         const key = fuzzTargetKey(target)
         const targets = selectedTargetKeys.includes(key)

@@ -315,7 +315,7 @@ export function App() {
             <SplitPane
                 layout={layout}
                 first={
-                    <>
+                    <div style={{ flex: 1, minHeight: 0 }}>
                         <SequenceTable
                             rows={visible}
                             total={rows.size}
@@ -327,7 +327,7 @@ export function App() {
                             focus={focus}
                             onClearFilters={clearFilters}
                         />
-                    </>
+                    </div>
                 }
                 second={second}
             />

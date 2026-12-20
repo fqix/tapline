@@ -26,9 +26,10 @@ const targets = values.all
 const run = (command, args, options = {}) =>
     execFileSync(command, args, { cwd: ROOT, stdio: 'inherit', ...options })
 
-// Build every target first: build-core.mjs writes each binary and records its sha256
-// into src/core/coreHash.ts, which esbuild bundles next.
-for (const target of targets) run('node', ['scripts/build-core.mjs', '--target', target])
+// Build every target in one pass: build-core.mjs records each target's sha256 into
+// src/core/coreHash.ts, which esbuild bundles next so verifyCore can authenticate each
+// binary against the hash that travels with the extension code.
+run('node', ['scripts/build-core.mjs', ...targets.flatMap((target) => ['--target', target])])
 
 run('node', ['esbuild.mjs'])
 

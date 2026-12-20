@@ -102,7 +102,7 @@ export interface PanelActions {
     replay(id: string): Promise<Transaction>
     compose(request: ComposeRequest): Promise<Transaction>
     /** Fuzzed requests are sent without a progress notification per payload. */
-    fuzz(request: ComposeRequest): Promise<Transaction>
+    fuzz(request: ComposeRequest, options?: { signal?: AbortSignal }): Promise<Transaction>
     openText(id: string): Promise<void>
     openBody(id: string, side: 'request' | 'response'): Promise<void>
     delete(ids: string[]): Promise<void>
@@ -277,7 +277,7 @@ export class TrafficPanel implements vscode.Disposable {
             rps: preferences.get<number | null>('securityTests.rps', null),
             stopOnFailures: preferences.get<number | null>('securityTests.stopOnFailures', 10),
             timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
-            send: (next) => this.actions.fuzz(next),
+            send: (next, options) => this.actions.fuzz(next, options),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
         })
         this.fuzzRun = run
@@ -320,7 +320,7 @@ export class TrafficPanel implements vscode.Disposable {
             rps: preferences.get<number | null>('securityTests.rps', null),
             stopOnFailures: preferences.get<number | null>('securityTests.stopOnFailures', 10),
             timeoutMs: preferences.get<number>('securityTests.timeoutMs', 30000),
-            send: (next) => this.actions.fuzz(next),
+            send: (next, options) => this.actions.fuzz(next, options),
             report: (status) => this.post({ type: 'fuzzStatus', ...status })
         })
         this.fuzzRun = run
@@ -468,13 +468,6 @@ export class TrafficPanel implements vscode.Disposable {
     }
 
     async deleteProject(id: string) {
-        const confirmed = await vscode.window.showWarningMessage(
-            vscode.l10n.t('Delete project "{0}"? This cannot be undone.', id),
-            { modal: true },
-            vscode.l10n.t('Delete'),
-            vscode.l10n.t('Cancel')
-        )
-        if (confirmed !== vscode.l10n.t('Delete')) return
         await deleteProject(this.context, id)
         if (this.activeProjectId === id) {
             this.activeProjectId = undefined
@@ -483,6 +476,21 @@ export class TrafficPanel implements vscode.Disposable {
             this.postProjectActive()
         }
         await this.postProjects()
+    }
+
+    async saveProject() {
+        if (!this.activeProjectId) return
+        try {
+            await saveProject(this.context, this.client, this.activeProjectId)
+            this.dirtyProject = false
+            this.post({ type: 'projectSaved', id: this.activeProjectId })
+            this.postProjects()
+        } catch (error) {
+            this.post({
+                type: 'projectError',
+                error: error instanceof Error ? error.message : String(error)
+            })
+        }
     }
 
     async renameProject(id: string, newName: string) {
@@ -1049,7 +1057,7 @@ export class TrafficPanel implements vscode.Disposable {
                         calibrate: message.start.calibrate,
                         oobUrl: oob.url,
                         pathDepth: preferences.get<number>('securityTests.pathDepth', 1),
-                        send: (request) => this.actions.fuzz(request),
+                        send: (request, options) => this.actions.fuzz(request, options),
                         report: (status) => this.post({ type: 'fuzzStatus', ...status }),
                         runNotice:
                             preferences.get<number>('securityTests.delayMs', 0) > 0
@@ -1924,6 +1932,8 @@ function panelStrings(): Record<string, string> {
             'No projects yet. Create one to snapshot targets, hosts, sessions and captured requests.'
         ),
         projectLoad: vscode.l10n.t('Load'),
-        projectDelete: vscode.l10n.t('Delete')
+        projectDelete: vscode.l10n.t('Delete'),
+        target: vscode.l10n.t('Target'),
+        targets: vscode.l10n.t('Targets')
     }
 }

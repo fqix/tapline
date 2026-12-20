@@ -683,9 +683,13 @@ export class AgentClient implements vscode.Disposable {
         })
     }
 
-    async call<M extends Method>(method: M, args: Args<M>): Promise<Responses[M]> {
+    async call<M extends Method>(
+        method: M,
+        args: Args<M>,
+        signal?: AbortSignal
+    ): Promise<Responses[M]> {
         await this.connect()
-        return this.request(method, args)
+        return this.request(method, args, undefined, undefined, signal)
     }
 
     /** Handshake uses the wire directly; public calls wait for hello and the snapshot. */
@@ -693,7 +697,8 @@ export class AgentClient implements vscode.Disposable {
         method: M,
         args: Args<M>,
         timeout = ['hello', 'start', 'shutdown'].includes(method) ? 30000 : 0,
-        onResponse?: (value: Responses[M]) => void
+        onResponse?: (value: Responses[M]) => void,
+        signal?: AbortSignal
     ): Promise<Responses[M]> {
         const socket = this.socket
         if (!socket || socket.destroyed)
@@ -704,6 +709,7 @@ export class AgentClient implements vscode.Disposable {
         return new Promise<Responses[M]>((resolve, reject) => {
             // Normal RPCs can queue behind a long replay or a user's breakpoint edit.
             // Bound startup/handshake only; do not interrupt those capture operations.
+            let settled = false
             const timer = !timeout
                 ? undefined
                 : setTimeout(() => {
@@ -720,7 +726,17 @@ export class AgentClient implements vscode.Disposable {
             const finish = () => {
                 clearTimeout(timer)
                 this.pending.delete(id)
+                settled = true
             }
+            const onAbort = () => {
+                if (settled) return
+                settled = true
+                clearTimeout(timer)
+                this.pending.delete(id)
+                reject(new Error(vscode.l10n.t('Request aborted')))
+            }
+            if (signal?.aborted) onAbort()
+            else signal?.addEventListener('abort', onAbort, { once: true })
             this.pending.set(id, {
                 resolve: (value) => {
                     finish()
@@ -764,8 +780,11 @@ export class AgentClient implements vscode.Disposable {
     async delete(ids: string[]) {
         await this.call('delete', { ids })
     }
-    compose(request: ComposeRequest) {
-        return this.call('compose', { request })
+    compose(request: ComposeRequest, options?: { signal?: AbortSignal }) {
+        return this.call('compose', { request }, options?.signal)
+    }
+    importTransactions(transactions: Transaction[]) {
+        return this.call('importTransactions', { transactions })
     }
     resume(id: string, edit?: BreakpointEdit) {
         return this.apply(this.call('resume', { transaction: id, edit }))

@@ -191,6 +191,36 @@ export function Toolbar({
             <span className="toolbar-sep" />
             <div className="filter-groups" role="group" aria-label="Request filters">
                 <DropdownButton
+                    label={
+                        filters.quick.includes('target')
+                            ? `Target: ${t('targets')}`
+                            : `Target: ${t('all')}`
+                    }
+                    active={filters.quick.includes('target')}
+                    title={t('target')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'target', label: t('targets') }
+                    ]}
+                    selected={new Set(filters.quick.includes('target') ? ['target'] : [])}
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter((q) => q !== 'target')
+                            })
+                        } else {
+                            const has = filters.quick.includes('target')
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== 'target')
+                                    : [...filters.quick, 'target']
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
                     label={`State: ${stateSelected.length > 0 ? stateSelected.join(', ') : t('all')}`}
                     active={stateActive}
                     title={t('state')}

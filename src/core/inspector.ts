@@ -177,7 +177,11 @@ export function pacer(kbps: number) {
  */
 export async function verifyCore(corePath: string) {
     const hash = createHash('sha256').update(await readFile(corePath)).digest('hex')
-    const expected = expectedCoreHash[`${process.platform}-${process.arch}`]
+    // A `TAPLINE_TEST_CORE` override points at a foreign binary; don't hold it to the baked
+    // hash (only the manifest's self-check still applies).
+    const expected = !process.env.TAPLINE_TEST_CORE
+        ? expectedCoreHash[`${process.platform}-${process.arch}`]
+        : undefined
     if (expected !== undefined && expected !== hash)
         throw new Error('Bundled sing-box core failed its integrity check')
     const manifest = JSON.parse(await readFile(corePath + '.build.json', 'utf8'))

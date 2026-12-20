@@ -220,6 +220,8 @@ export type HostMessage =
       }
     /** The local projects, the active one and whether the active one has unsaved changes. */
     | { type: 'projects'; projects: ProjectMeta[]; activeId: string | undefined; dirty: boolean }
+    /** The enabled targets (hosts/patterns) synced from the extension host. */
+    | { type: 'targets'; targets: string[] }
     /** The active project id (set after load/create/delete). */
     | { type: 'projectActive'; id: string | undefined }
     /** Confirmation that the active project was persisted. */

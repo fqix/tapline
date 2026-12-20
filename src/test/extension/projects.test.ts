@@ -36,7 +36,8 @@ const makeContext = (root: string) => {
 
 const makeClient = () =>
     ({
-        transactions: new Map<string, Transaction>()
+        transactions: new Map<string, Transaction>(),
+        importTransactions: vi.fn(async () => {})
     }) as any
 
 const dir = () => mkdtempSync(join(tmpdir(), 'tapline-projects-'))

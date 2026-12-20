@@ -320,6 +320,9 @@ export function useTraffic() {
                 case 'projectError':
                     await uiRequest('alert', message.error)
                     return
+                case 'targets':
+                    setFilters((current) => ({ ...current, targets: message.targets }))
+                    return
             }
         }
         window.addEventListener('message', listener)

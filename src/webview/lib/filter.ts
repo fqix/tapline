@@ -17,6 +17,7 @@ export type Quick =
     | 'ws'
     | 'params'
     | 'noparams'
+    | 'target'
     | `vuln:${string}`
     | `color:${HighlightColor}`
 export const quickFilters: (Quick | 'all')[] = [
@@ -34,6 +35,7 @@ export const quickFilters: (Quick | 'all')[] = [
     'ws',
     'params',
     'noparams',
+    'target',
     'vuln:sqli',
     'vuln:ssrf',
     'vuln:xss',
@@ -56,11 +58,47 @@ export const quickFilters: (Quick | 'all')[] = [
     'color:purple'
 ]
 
+/** Vulnerability category aliases, shared by the `vuln:` text search and the quick filter. */
+const VULN_ALIASES: Record<string, string> = {
+    sql: 'sqli',
+    sqli: 'sqli',
+    nosql: 'nosqli',
+    mongo: 'nosqli',
+    ssrf: 'ssrf',
+    xss: 'xss',
+    lfi: 'lfi',
+    path: 'lfi',
+    traversal: 'lfi',
+    or: 'openredirect',
+    redirect: 'openredirect',
+    openredirect: 'openredirect',
+    rce: 'rce',
+    cmd: 'rce',
+    cmdi: 'rce',
+    xxe: 'xxe',
+    ssti: 'ssti',
+    template: 'ssti',
+    tpl: 'ssti',
+    upload: 'fileupload',
+    fileupload: 'fileupload',
+    auth: 'auth',
+    token: 'auth',
+    gql: 'graphql',
+    graphql: 'graphql',
+    jwt: 'jwt',
+    idor: 'accesscontrol',
+    authz: 'accesscontrol',
+    access: 'accesscontrol',
+    prototype: 'prototypepollution',
+    pp: 'prototypepollution'
+}
+
 export interface Filters {
     text: string
     quick: Quick[]
     host?: string
     hostTarget?: boolean
+    targets?: string[]
     hideTunnels: boolean
 }
 
@@ -388,39 +426,7 @@ export function termMatches(row: Row, term: Term): boolean {
             hit = lower === 'none' || lower === 'unhighlighted' ? !row.color : row.color === lower
             break
         case 'param': {
-            const aliases: Record<string, string> = {
-                sql: 'sqli',
-                sqli: 'sqli',
-                nosql: 'nosqli',
-                mongo: 'nosqli',
-                ssrf: 'ssrf',
-                xss: 'xss',
-                lfi: 'lfi',
-                path: 'lfi',
-                traversal: 'lfi',
-                or: 'openredirect',
-                redirect: 'openredirect',
-                openredirect: 'openredirect',
-                rce: 'rce',
-                cmd: 'rce',
-                cmdi: 'rce',
-                xxe: 'xxe',
-                ssti: 'ssti',
-                template: 'ssti',
-                tpl: 'ssti',
-                upload: 'fileupload',
-                fileupload: 'fileupload',
-                auth: 'auth',
-                token: 'auth',
-                gql: 'graphql',
-                graphql: 'graphql',
-                jwt: 'jwt',
-                idor: 'accesscontrol',
-                authz: 'accesscontrol',
-                access: 'accesscontrol',
-                prototype: 'prototypepollution',
-                pp: 'prototypepollution'
-            }
+            const aliases = VULN_ALIASES
             const wanted = aliases[lower] ?? lower
             hit =
                 lower === 'any' || lower === 'all'
@@ -452,7 +458,8 @@ function quickStatusMatches(row: Row, quick: Quick): boolean {
 
 /** Normalize a param-hit category the same way quick filter values are stored. */
 function normalizeVuln(category: string): string {
-    return category.toLowerCase().replace(/\s+/g, '')
+    const normalized = category.toLowerCase().replace(/\s+/g, '')
+    return VULN_ALIASES[normalized] ?? normalized
 }
 
 function typeMatches(row: Row, quick: Quick): boolean {
@@ -472,7 +479,7 @@ function typeMatches(row: Row, quick: Quick): boolean {
     }
 }
 
-function quickMatches(row: Row, selected: Quick[]): boolean {
+function quickMatches(row: Row, selected: Quick[], targets?: string[]): boolean {
     const statuses = selected.filter((quick) =>
         ['1xx', '2xx', '3xx', '4xx', '5xx', 'pending', 'error', 'success'].includes(quick)
     )
@@ -485,9 +492,13 @@ function quickMatches(row: Row, selected: Quick[]): boolean {
         (!colors.length || colors.some((quick) => row.color === quick.slice('color:'.length))) &&
         (!vulns.length ||
             row.paramHits?.some((hit) =>
-                vulns.some((quick) => normalizeVuln(hit) === quick.slice('vuln:'.length))
+                vulns.some(
+                    (quick) => normalizeVuln(hit) === normalizeVuln(quick.slice('vuln:'.length))
+                )
             )) &&
-        (!selected.includes('params') || row.hasParams)
+        (!selected.includes('params') || row.hasParams) &&
+        (!selected.includes('noparams') || !row.hasParams) &&
+        (!selected.includes('target') || isTargetRequest(row.host, row.path, targets ?? []))
     )
 }
 
@@ -509,7 +520,7 @@ export function matches(
             : row.host !== filters.host)
     )
         return false
-    if (!quickMatches(row, filters.quick)) return false
+    if (!quickMatches(row, filters.quick, filters.targets)) return false
     if (!terms.every((term) => termMatches(row, term))) return false
     // The host answers the body/header terms as one id set (all of them together).
     return !remote || !terms.some((t) => remoteKeys.includes(t.key)) || remote.has(row.id)

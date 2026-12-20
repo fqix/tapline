@@ -117,7 +117,7 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
 <title>Tapline Stats</title>
 <style>
   html, body { margin: 0; height: 138px; overflow: hidden; font: 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--vscode-foreground); }
-  body { overflow-y: auto; overflow-x: hidden; background: var(--vscode-widget-background); border-top: 1px solid var(--vscode-panel-border); }
+  body { background: var(--vscode-widget-background); border-top: 1px solid var(--vscode-panel-border); }
   .wrap { padding: 6px 8px 2px; }
   .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 600; }
   .scope { color: var(--vscode-descriptionForeground); cursor: pointer; text-decoration: underline; }
@@ -125,8 +125,8 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
   .state { margin-left: auto; font-weight: 400; }
   .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; background: var(--vscode-testing-iconPassed); }
   .dot.stopped { background: var(--vscode-list-errorForeground); }
-  .tiles { display: flex; gap: 8px; margin-bottom: 8px; overflow-x: auto; }
-  .tile { min-width: 78px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 4px 6px; background: var(--vscode-sidePanel-headerBackground); }
+  .tiles { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .tile { width: 100%; display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 4px 6px; background: var(--vscode-sidePanel-headerBackground); }
   .tile .v { font-size: 13px; font-weight: 700; }
   .tile .l { color: var(--vscode-descriptionForeground); font-size: 10px; }
   .tile .v.err { color: var(--vscode-list-errorForeground); }
@@ -149,7 +149,7 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
 <div class="wrap">
   <div class="head">
     <span class="scope" id="scope">All traffic</span>
-    <span class="state" id="state"><span class="dot" id="dot"></span>Capturing</span>
+    <span class="state" id="state"></span>
   </div>
   <div class="tiles">
     <div class="tile"><div class="v" id="req">0</div><div class="l">Requests</div></div>
@@ -174,17 +174,13 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi()
   const scopeEl = document.getElementById('scope')
-  const stateEl = document.getElementById('state')
-  const dotEl = document.getElementById('dot')
-  const set = (id: string, value: string) => { const el = document.getElementById(id); if (el) el.textContent = value }
+  const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value }
   window.addEventListener('message', (event: MessageEvent) => {
     const { snapshot } = (event.data || {})
     if (!snapshot) return
     const label = snapshot.scope.kind === 'all' ? 'All traffic' : 'Scope: ' + String(snapshot.scope.host ?? snapshot.scope.id ?? '') + ' — ' + snapshot.requests + ' reqs'
     if (scopeEl) scopeEl.textContent = label
     const running = !!snapshot.running
-    if (stateEl) stateEl.textContent = (running ? 'Capturing' : 'Stopped') + (snapshot.duration ? ' · ' + formatDuration(snapshot.duration) : '')
-    if (dotEl) dotEl.className = 'dot' + (running ? '' : ' stopped')
     const total = snapshot.requests || 1
     set('req', String(snapshot.requests))
     set('inflight', String(snapshot.inflight))
@@ -209,8 +205,8 @@ export class StatsView implements vscode.WebviewViewProvider, vscode.Disposable 
   scopeEl?.addEventListener('click', () => {
     vscode.postMessage({ type: 'statsScope', scope: 'all' })
   })
-  function formatDuration(ms: number){ const s=Math.floor(ms/1000); const m=Math.floor(s/60); return (m%60).toString().padStart(2,'0')+':'+(s%60).toString().padStart(2,'0')}
-  function formatBytes(b: number){ if(!b) return '0 B'; const k=1024; const sizes=['B','KB','MB','GB']; const i=Math.floor(Math.log(b)/Math.log(k)); return Number((b/Math.pow(k,i)).toFixed(2))+' '+sizes[i]}
+  function formatDuration(ms){ const s=Math.floor(ms/1000); const m=Math.floor(s/60); return (m%60).toString().padStart(2,'0')+':'+(s%60).toString().padStart(2,'0')}
+  function formatBytes(b){ if(!b) return '0 B'; const k=1024; const sizes=['B','KB','MB','GB']; const i=Math.floor(Math.log(b)/Math.log(k)); return Number((b/Math.pow(k,i)).toFixed(2))+' '+sizes[i]}
 </script>
 </body>
 </html>`

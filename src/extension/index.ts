@@ -245,7 +245,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         sendContext,
         replay: (id) => replay(byId(id)),
         compose,
-        fuzz: (request) => client!.compose(request),
+        fuzz: (request, options) => client!.compose(request, options),
         openText: async (id) => void (await openText(byId(id))),
         openBody: async (id, side) =>
             void (await vscode.window.showTextDocument(
@@ -867,6 +867,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
         if (confirmed !== vscode.l10n.t('Delete')) return
         await panel.deleteProject(id)
+        await refreshProjects()
+    })
+    command('tapline.project.save', async () => {
+        if (!panel) return
+        await panel.saveProject()
         await refreshProjects()
     })
     command('tapline.addBreakpoint', async (node?: TrafficNode) => {
