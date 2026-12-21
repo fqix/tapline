@@ -5,10 +5,12 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0]
+
 ### Added
 
 - **Hidden noisy headers** — the eye button in the request table hides typical browser
-  headers (User-Agent, Sec-Fetch-_, Sec-Ch-Ua-_, …) in request/response and fuzzer views
+  headers (User-Agent, `Sec-Fetch-*`, `Sec-Ch-Ua-*`, …) in request/response and fuzzer views
   only; capture, sending, storage and rules are untouched. The comma-separated list is
   configurable under Settings → General; `Prefix-*` matches by prefix, otherwise exact,
   case-insensitively, and an empty list hides nothing. Filtered views show how many headers
@@ -30,6 +32,24 @@ All notable changes to Tapline are documented here. The format follows
 - **Filter Scope** — the toolbar Target control is now a Scope multiselect (All / Targets /
   OOB). Targets keeps requests matching the configured targets; OOB keeps requests talking
   to the out-of-band endpoint. All clears the scope; selected scopes combine with OR.
+- **Filter toolbar** — besides Scope, the request table filters by status class (1xx–5xx),
+  State (success / pending / error), highlight Color, Params (with or without parameters)
+  and Vuln category.
+- **WAF detection and bypass** — captured requests are fingerprinted for WAF vendors
+  (Cloudflare, AWS, Akamai, Azure, Sucuri, F5, Imperva) and flagged with a `security::waf`
+  module. _Test bypass WAF_ in the request context menu sends bypass probes (padding,
+  `X-Forwarded-For` spoofing, `X-Original-URL` / `X-Rewrite-URL` override, content-type
+  switching, chunked and CL/TE variants, encoded paths, HTTPS-to-HTTP downgrade), each as
+  its own captured row. Settings → WAF picks which probes run.
+- **Fuzzer attack modes** — Sniper, Battering ram, Pitchfork and Cluster bomb decide how
+  one or more payload sets are spread over the fuzz markers.
+- **Projects** — the Projects group in the Tapline sidebar creates, loads, renames and
+  deletes projects. A project keeps its targets, sessions and captured requests in the
+  extension's global storage.
+- **Request pacing** — Settings → Fuzzing paces the requests the fuzzer and the 401/403 and
+  WAF bypass tests generate: delay, jitter, maximum concurrent requests, requests per
+  second, stop after N consecutive failures (5xx, timeout, refused connection), path
+  wordlist depth and per-request timeout.
 
 ### Changed
 
