@@ -17,6 +17,8 @@ import {
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { BodyView } from './BodyView'
+import { applyHiddenHeaders, HiddenHeadersNotice, type HiddenHeadersConfig } from './HiddenHeaders'
+import { countHidden, parseHiddenHeaders } from '../../shared/hiddenHeaders'
 import { IconButton } from './IconButton'
 import { JsonBody } from './JsonBody'
 import { PairsTable } from './PairsTable'
@@ -60,14 +62,30 @@ export function Pairs({
 }
 
 /** Request or Response tab: one scrolling page of collapsible sections. */
-export function MessageView({ x, side }: { x: Transaction; side: 'request' | 'response' }) {
+export function MessageView({
+    x,
+    side,
+    hiddenHeaders,
+    onDisableHiddenHeaders,
+    onEnableHiddenHeaders
+}: {
+    x: Transaction
+    side: 'request' | 'response'
+    hiddenHeaders?: HiddenHeadersConfig
+    onDisableHiddenHeaders?(): void
+    onEnableHiddenHeaders?(): void
+}) {
     if (x.scheme === 'connect') return <p className="note">{t('tunnel')}</p>
     const headers = side === 'request' ? x.requestHeaders : x.responseHeaders
     const pending = side === 'response' && x.state === 'pending' && x.status === undefined
     if (pending) return <p className="muted padded">{t('pending')}</p>
     if (side === 'response' && x.state === 'error' && x.status === undefined)
         return <p className="note error">{x.error}</p>
-    const raw = Object.entries(headers)
+    const view = applyHiddenHeaders(headers, hiddenHeaders)
+    const patterns = hiddenHeaders ? parseHiddenHeaders(hiddenHeaders.list) : []
+    const wouldHide = patterns.length > 0 ? countHidden(headers, patterns) : 0
+    const displayHidden = hiddenHeaders?.enabled ? view.hidden : wouldHide
+    const raw = Object.entries(view.headers)
         .map(([k, v]) => `${k}: ${v}`)
         .join('\n')
     return (
@@ -80,10 +98,16 @@ export function MessageView({ x, side }: { x: Transaction; side: 'request' | 're
                     {bytes(side === 'request' ? x.requestBytes : x.responseBytes)}
                 </span>
             </div>
+            <HiddenHeadersNotice
+                hidden={displayHidden}
+                enabled={hiddenHeaders?.enabled ?? false}
+                onDisable={onDisableHiddenHeaders}
+                onEnable={onEnableHiddenHeaders}
+            />
             <Pairs
                 id={`${side}-headers`}
                 title={t('headers')}
-                items={pairs(headers)}
+                items={pairs(view.headers)}
                 copyable={raw}
             />
             {side === 'request' && (
@@ -114,7 +138,7 @@ export function MessageView({ x, side }: { x: Transaction; side: 'request' | 're
                     items={pairs(x.responseTrailers)}
                 />
             )}
-            <JwtSections headers={headers} side={side} />
+            <JwtSections headers={view.headers} side={side} />
             <BodyView x={x} side={side} />
         </div>
     )

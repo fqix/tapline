@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatHttpVersion, type Transaction } from '../../shared/model'
+import { formatHttpVersion, formatTime, type Transaction } from '../../shared/model'
 import { searchTransactions } from '../../utils/search'
 import {
     defaultFilters,
@@ -8,7 +8,6 @@ import {
     isHtmlRow,
     isJsRow,
     isJsonRow,
-    isTarget,
     matches,
     parseQuery,
     quickFilters,
@@ -220,30 +219,6 @@ describe('matches', () => {
         expect(matches(unrelated, filters({ host: '.png', hostTarget: true }))).toBe(false)
         expect(matches(subdomain, filters({ host: 'example.com' }))).toBe(false)
     })
-    it('marks target domains/subdomains and extensions without filtering rows', () => {
-        const asset = row(20, 'https://cdn.example.com/assets/app.js')
-        const root = row(21, 'https://example.com/')
-        const other = row(22, 'https://other.test/image.png')
-        expect(isTarget(ok, 'example.com')).toBe(true)
-        expect(isTarget(asset, 'cdn.example.com')).toBe(true)
-        expect(isTarget(root, '*.example.com')).toBe(true)
-        expect(isTarget(asset, 'example.com .js')).toBe(true)
-        expect(isTarget(other, '.js')).toBe(false)
-        expect(isTarget(other, 'example.com')).toBe(false)
-        // The target list is a signal only; it must not hide other requests.
-        expect(matches(other, filters({ targets: 'example.com' }))).toBe(true)
-    })
-    it('filters to all configured target hosts and extensions', () => {
-        const subdomain = row(23, 'https://www.example.com/')
-        const secondDomain = row(24, 'https://test.net/api')
-        const unrelated = row(25, 'https://elsewhere.net/')
-        const targets = 'example.com test.net'
-
-        expect(matches(subdomain, filters({ quick: ['target'], targets }))).toBe(true)
-        expect(matches(secondDomain, filters({ quick: ['target'], targets }))).toBe(true)
-        expect(matches(unrelated, filters({ quick: ['target'], targets }))).toBe(false)
-        expect(matches(unrelated, filters({ quick: ['target'] }))).toBe(false)
-    })
     it('filters requests with ordinary query parameters', () => {
         const withParams = row(29, 'https://api.example.com/data?version=1')
         const withoutParams = row(30, 'https://api.example.com/data')
@@ -253,47 +228,28 @@ describe('matches', () => {
         expect(matches(withParams, filters({ quick: ['params'] }))).toBe(true)
         expect(matches(withoutParams, filters({ quick: ['params'] }))).toBe(false)
     })
-    it('combines multiple quick filters across groups', () => {
-        const targetJson = row(26, 'https://api.example.com/data', {
-            responseHeaders: { 'Content-Type': 'application/json' }
-        })
-        const targetHtml = row(27, 'https://api.example.com/page', {
-            responseHeaders: { 'Content-Type': 'text/html' }
-        })
-        const targetJsonWithParams = {
-            ...targetJson,
-            hasParams: true,
-            paramHits: ['SSRF']
-        }
-        const filtersOn = filters({
-            quick: ['2xx', '4xx', 'json', 'target', 'params'],
-            targets: 'example.com'
-        })
-
-        expect(matches(targetJsonWithParams, filtersOn)).toBe(true)
-        expect(matches(targetJson, filtersOn)).toBe(false)
-        expect(matches(targetHtml, filtersOn)).toBe(false)
-        expect(
-            matches(
-                row(28, 'https://other.example.net/data', {
-                    status: 404,
-                    responseHeaders: { 'Content-Type': 'application/json' }
-                }),
-                filtersOn
-            )
-        ).toBe(false)
+    it('excludes requests with parameters via noparams', () => {
+        const withParams = row(31, 'https://api.example.com/data?version=1')
+        const withoutParams = row(32, 'https://api.example.com/data')
+        expect(matches(withParams, filters({ quick: ['noparams'] }))).toBe(false)
+        expect(matches(withoutParams, filters({ quick: ['noparams'] }))).toBe(true)
     })
-    it('preserves multiple targets when resetting transient filters', () => {
-        const current = filters({
-            text: 'status:500',
-            host: 'api.example.com',
-            targets: 'example.com test.net'
-        })
-
-        expect(resetFilters(current, { host: 'test.net' })).toEqual(
-            filters({ host: 'test.net', targets: 'example.com test.net' })
+    it('filters requests by configured target (scope)', () => {
+        const onTarget = row(33, 'https://api.example.com/data')
+        const offTarget = row(34, 'https://other.test/data')
+        expect(matches(onTarget, filters({ scope: ['targets'], targets: ['example.com'] }))).toBe(
+            true
         )
-        expect(resetFilters(current)).toEqual(filters({ targets: 'example.com test.net' }))
+        expect(matches(offTarget, filters({ scope: ['targets'], targets: ['example.com'] }))).toBe(
+            false
+        )
+    })
+    it('matches an accesscontrol parameter hit against the idor alias', () => {
+        const idor = row(35, 'https://example.com/x?admin=1')
+        const sqli = row(36, 'https://example.com/y?page=1')
+        expect(matches(idor, filters({ quick: ['vuln:idor'] }))).toBe(true)
+        expect(matches(sqli, filters({ quick: ['vuln:idor'] }))).toBe(false)
+        expect(matches(sqli, filters({ quick: ['vuln:sqli'] }))).toBe(true)
     })
     it('reports whether filters are active', () => {
         expect(isFiltered(filters({}))).toBe(false)
@@ -301,15 +257,63 @@ describe('matches', () => {
         expect(isFiltered(filters({ quick: ['js'] }))).toBe(true)
         expect(isFiltered(filters({ quick: ['html'] }))).toBe(true)
         expect(isFiltered(filters({ quick: ['ws'] }))).toBe(true)
-        expect(isFiltered(filters({ quick: ['target'] }))).toBe(true)
         expect(isFiltered(filters({ quick: ['params'] }))).toBe(true)
     })
 })
 
+describe('scope filter', () => {
+    const api = row(8, 'https://api.example.com/v1/users')
+    const oobRow = row(6, 'https://oob.example.com/callback')
+    const cdn = row(7, 'https://cdn.example.com/app.js')
+    const targets = ['api.example.com']
+    const oobHosts = ['oob.example.com']
+
+    it('All (empty scope) matches everything', () => {
+        expect(matches(api, filters({ scope: [] }))).toBe(true)
+        expect(matches(cdn, filters({ scope: [] }))).toBe(true)
+    })
+
+    it('Targets keeps only requests matching the configured targets', () => {
+        expect(matches(api, filters({ scope: ['targets'], targets }))).toBe(true)
+        expect(matches(cdn, filters({ scope: ['targets'], targets }))).toBe(false)
+    })
+
+    it('OOB keeps only requests to or naming the OOB endpoint', () => {
+        expect(matches(oobRow, filters({ scope: ['oob'] }), [], undefined, oobHosts)).toBe(true)
+        expect(matches(api, filters({ scope: ['oob'] }), [], undefined, oobHosts)).toBe(false)
+    })
+
+    it('combines scopes with OR', () => {
+        expect(
+            matches(api, filters({ scope: ['targets', 'oob'], targets }), [], undefined, oobHosts)
+        ).toBe(true)
+        expect(
+            matches(
+                oobRow,
+                filters({ scope: ['targets', 'oob'], targets }),
+                [],
+                undefined,
+                oobHosts
+            )
+        ).toBe(true)
+        expect(
+            matches(cdn, filters({ scope: ['targets', 'oob'], targets }), [], undefined, oobHosts)
+        ).toBe(false)
+    })
+
+    it('treats OOB with no endpoint as matching nothing', () => {
+        expect(matches(oobRow, filters({ scope: ['oob'] }))).toBe(false)
+    })
+
+    it('counts an active scope as a filter', () => {
+        expect(isFiltered(filters({ scope: ['targets'], targets }))).toBe(true)
+        expect(isFiltered(filters({ scope: [] }))).toBe(false)
+    })
+})
+
 describe('quickFilters and media type helpers', () => {
-    it('defines the complete list of 13 quick filters', () => {
+    it('defines the complete list of quick filters', () => {
         expect(quickFilters).toEqual([
-            'target',
             'all',
             '2xx',
             '3xx',
@@ -317,11 +321,33 @@ describe('quickFilters and media type helpers', () => {
             '5xx',
             'pending',
             'error',
+            'success',
             'json',
             'js',
             'html',
             'ws',
-            'params'
+            'params',
+            'noparams',
+            'vuln:sqli',
+            'vuln:ssrf',
+            'vuln:xss',
+            'vuln:lfi',
+            'vuln:rce',
+            'vuln:xxe',
+            'vuln:ssti',
+            'vuln:fileupload',
+            'vuln:jwt',
+            'vuln:graphql',
+            'vuln:accesscontrol',
+            'vuln:prototypepollution',
+            'vuln:openredirect',
+            'vuln:idor',
+            'color:red',
+            'color:orange',
+            'color:yellow',
+            'color:green',
+            'color:blue',
+            'color:purple'
         ])
     })
 
@@ -749,7 +775,7 @@ describe('body helpers', () => {
             label: 'Audience',
             value: 'a.example.com, b.example.com'
         })
-        expect(claims[3].value).toBe(new Date(1700000000 * 1000).toLocaleString())
+        expect(claims[3].value).toBe(formatTime(1700000000 * 1000))
         expect(jwtClaims('not an object', labels)).toEqual([])
     })
 

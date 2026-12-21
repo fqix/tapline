@@ -12,6 +12,9 @@ import type {
     FuzzTarget,
     HighlightColor,
     InterceptorScope,
+    Project,
+    ProjectData,
+    ProjectMeta,
     RequestInterceptor,
     ResponseInterceptor,
     Rule,
@@ -21,6 +24,7 @@ import type {
     Transaction,
     WafRecord
 } from '../../shared/model'
+import type { StatsSnapshot } from '../../shared/stats'
 
 /** Copy a captured request into an editable composer/fuzzer draft. */
 export function composeDraft(t: Transaction): ComposeDraft {
@@ -198,6 +202,8 @@ export type HostMessage =
           reset?: boolean
           result?: FuzzResult
           error?: string
+          /** One-time notice shown at the start of a run (e.g. active global delay). */
+          notice?: string
       }
     /** One session × method cell per matrix combination. */
     | { type: 'matrixResult'; results: MatrixCell[] }
@@ -208,15 +214,33 @@ export type HostMessage =
           type: 'interceptors'
           active: boolean
           intercepting: boolean
+          running: boolean
           requestInterceptors: (RequestInterceptor & { enabled: boolean })[]
           responseInterceptors: (ResponseInterceptor & { enabled: boolean })[]
       }
+    /** The local projects, the active one and whether the active one has unsaved changes. */
+    | { type: 'projects'; projects: ProjectMeta[]; activeId: string | undefined; dirty: boolean }
+    /** The enabled targets (hosts/patterns) synced from the extension host. */
+    | { type: 'targets'; targets: string[] }
+    /** The active project id (set after load/create/delete). */
+    | { type: 'projectActive'; id: string | undefined }
+    /** Confirmation that the active project was persisted. */
+    | { type: 'projectSaved'; id: string }
+    /** A project operation failed. */
+    | { type: 'projectError'; error: string }
+    /** Hidden-headers state: enabled + comma-separated list. */
+    | { type: 'uiHiddenHeaders'; enabled: boolean; list: string }
+    /** Result of a `uiRequest` dialog shown in the extension host. */
+    | { type: 'uiResult'; id: number; ok: boolean | string | undefined }
+    /** Stats snapshot for the sidebar stats view (global or scoped). */
+    | { type: 'stats'; snapshot: StatsSnapshot }
 
 /** Messages from the panel to the extension host. */
 export type PanelMessage =
     | { type: 'setVSCodeProxy' | 'removeVSCodeProxy' }
     | { type: 'openSettings'; draft?: ComposeDraft | null }
     | { type: 'closeSettings' | 'openRules' | 'openMcp' }
+    | { type: 'statsScope'; scope: 'all' }
     | { type: 'loadSettings' }
     | { type: 'saveSetting'; key: string; value: unknown }
     | { type: 'ready' }
@@ -250,6 +274,22 @@ export type PanelMessage =
     | { type: 'stopFuzz' }
     /** Parse a curl command on the host (curlconverter) into a composer draft. */
     | { type: 'importCurl'; text: string }
+    /** List local projects (host replies with `projects`). */
+    | { type: 'projectsList' }
+    /** Create a new project (host replies with `projectActive`). */
+    | { type: 'projectCreate'; name: string }
+    /** Save the active project's current targets/hosts/sessions/requests to disk. */
+    | { type: 'projectSave' }
+    /** Replace in-memory targets/hosts/sessions/requests with the project's snapshot. */
+    | { type: 'projectLoad'; id: string }
+    /** Delete a project from disk. */
+    | { type: 'projectDelete'; id: string }
+    /** Read hidden-headers state from the host. */
+    | { type: 'uiHiddenHeadersGet' }
+    /** Persist whether hidden headers are enabled. */
+    | { type: 'uiHiddenHeadersSetEnabled'; enabled: boolean }
+    /** Persist the comma-separated hidden-headers list. */
+    | { type: 'uiHiddenHeadersSetList'; list: string }
     /**
      * Evaluate the host-side terms of a filter query; `ids` restricts the scan to the
      * rows the panel has not had an answer for yet.
@@ -270,6 +310,20 @@ export type PanelMessage =
     | { type: 'setInterceptorsActive'; active: boolean }
     /** Hold every request and response at a breakpoint while active. */
     | { type: 'setIntercepting'; active: boolean }
+    /** Start or stop capture. */
+    | { type: 'startCapture' | 'stopCapture' }
+    /** Clear all captured traffic. */
+    | { type: 'clearTraffic' }
+    /** Open the captured browser in an external browser window. */
+    | { type: 'openBrowser' }
+    /** Ask the extension host to show a native dialog (confirm/alert/prompt). */
+    | {
+          type: 'uiRequest'
+          id: number
+          kind: 'alert' | 'confirm' | 'prompt'
+          prompt: string
+          value?: string
+      }
 
 /** One payload sent by the fuzzer; the request itself is in the traffic table. */
 export interface FuzzResult {
@@ -288,17 +342,28 @@ export interface FuzzFile {
     error?: string
 }
 
+export type AttackMode = 'sniper' | 'batteringRam' | 'pitchfork' | 'clusterBomb'
+export type { ProjectMeta }
+
+/** One payload set: a wordlist file plus optional in-memory edits. */
+export interface FuzzPayloadSet {
+    /** Wordlist path (key used to look up `words` overrides and cached lists). */
+    path: string
+}
+
 export interface FuzzStart {
     request: ComposeRequest
-    /** One wordlist per run. */
-    file: string
+    /** Attack mode: how payload sets combine across `$FUZZ$` markers. */
+    mode: AttackMode
+    /** Payload sets in order; set 0 is the single set for Sniper/Battering Ram. */
+    files: FuzzPayloadSet[]
     targets: FuzzTarget[]
-    /** Payloads edited in the webview; these are used instead of the file contents. */
+    /** Payloads edited in the webview, keyed by set path; used instead of file contents. */
     words?: Record<string, string[]>
-    /** Delay between requests in ms; 0 sends as fast as possible. */
-    delayMs?: number
     /** Send random-payload baseline requests and mark matching replies as noise. */
     calibrate?: boolean
+    /** Marker index → set index (0-based into `files`) for Pitchfork/Cluster bomb. */
+    markerToSet?: Record<number, number>
 }
 
 export type Layout = 'stacked' | 'side'
@@ -307,14 +372,16 @@ export type Pane = 'inspector' | 'stats' | 'rules' | 'composer'
 
 /** Fuzz wordlists; the base request is the same draft the Fuzz editor holds. */
 export interface FuzzDraft {
-    /** Chosen wordlist; fuzzing uses exactly one. */
-    file?: string
+    /** Attack mode. */
+    mode: AttackMode
+    /** Payload sets in order. */
+    files: FuzzPayloadSet[]
     /** Enabled request locations, stored as `fuzzTargetKey` values. */
     targetKeys?: string[]
-    /** Delay between requests in ms; 0 sends as fast as possible. */
-    delayMs?: number
     /** Send random-payload baseline requests and mark matching replies as noise. */
     calibrate?: boolean
+    /** Marker index → set index (0-based into `files`) for Pitchfork/Cluster bomb. */
+    markerToSet?: Record<number, number>
 }
 
 /** One session × method cell in the matrix comparison. */
@@ -359,8 +426,6 @@ export interface PanelState {
     filter?: string
     host?: string
     hostTarget?: boolean
-    /** Target hosts/extensions that get a signal in the table. */
-    targets?: string
     ratio?: number
     collapsed?: string[]
     bodyView?: Record<string, string>

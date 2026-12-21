@@ -10,7 +10,13 @@ import {
     responseInterceptorFromDescriptor
 } from '../core/interceptors'
 import { McpEndpoint } from './mcp/endpoint'
-import { applyRuleChange, type AgentState, type Event, type RequestContext } from '../shared/model'
+import {
+    applyRuleChange,
+    type AgentState,
+    type Event,
+    type RequestContext,
+    type SecurityTests
+} from '../shared/model'
 import { pipePath } from './paths'
 import type { Message, Request, Responses } from './protocol'
 
@@ -168,7 +174,9 @@ function ensureSession(id: string, name = '') {
 
 function dispatch(request: Request, sessionId: string): Promise<unknown> {
     if (shuttingDown) return Promise.reject(new Error('Capture agent is shutting down'))
-    return ['hello', 'settings', 'start', 'stop', 'promote'].includes(request.method)
+    return ['hello', 'settings', 'rateLimit.update', 'start', 'stop', 'promote'].includes(
+        request.method
+    )
         ? serial(() => handle(request, sessionId))
         : handle(request, sessionId)
 }
@@ -203,6 +211,13 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
             }
             broadcast({ type: 'state', state: state(sessionId) }, sessionId)
             return state(sessionId)
+        }
+        case 'rateLimit.update': {
+            engine.settings.securityTests = {
+                ...engine.settings.securityTests,
+                ...request.securityTests
+            } as SecurityTests
+            return engine.settings.securityTests
         }
         case 'state':
             return state(sessionId)
@@ -257,6 +272,9 @@ async function handle(request: Request, sessionId: string): Promise<unknown> {
         }
         case 'compose':
             return engine.compose(request.request)
+        case 'importTransactions':
+            engine.importTransactions(request.transactions)
+            return state(sessionId)
         case 'resendFrame':
             await engine.resendFrame(request.transaction, request.frame)
             return state(sessionId)

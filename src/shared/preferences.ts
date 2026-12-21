@@ -1,4 +1,6 @@
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
+import { DEFAULT_HIDDEN_HEADERS } from './hiddenHeaders'
+import { WAF_SUBMODULES, BYPASS403_SUBMODULES } from './security'
 
 /** Auth security test modules in catalog order: [module id, submodule count]. */
 export const AUTH_TEST_MODULES = [
@@ -96,7 +98,7 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
     },
     'mcp.port': {
         type: 'integer',
-        minimum: 1024,
+        minimum: 0,
         maximum: 65535,
         default: 3607,
         description: '%config.mcp.port%'
@@ -110,7 +112,7 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
     'mcp.analysisTrigger': {
         type: 'string',
         enum: ['auto', 'manual'],
-        default: 'auto',
+        default: 'manual',
         description:
             'Send completed captured traffic to MCP analysis automatically or only on demand.'
     },
@@ -192,10 +194,77 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
         default: true,
         description: 'Enable the "Test bypass 401/403" security module for denied requests.'
     },
+    'securityTests.bypass403.enabledTests': {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [...BYPASS403_SUBMODULES],
+        description: 'Bypass 401/403 sub-tests enabled in the Security tests settings tab.'
+    },
     'securityTests.waf': {
         type: 'boolean',
         default: true,
         description: 'Enable the "Test bypass WAF" security module for WAF-detected requests.'
+    },
+    'securityTests.waf.enabledTests': {
+        type: 'array',
+        items: {
+            type: 'string'
+        },
+        default: [...WAF_SUBMODULES],
+        description: 'WAF bypass sub-tests enabled in the Security tests settings tab.'
+    },
+    'securityTests.delayMs': {
+        type: 'integer',
+        minimum: 0,
+        maximum: 60000,
+        default: 0,
+        description: 'Delay between automatically generated requests, in ms.'
+    },
+    'securityTests.jitterMs': {
+        type: 'integer',
+        minimum: 0,
+        maximum: 10000,
+        default: 0,
+        description:
+            'Extra random delay added to each request, in ms (actual = delay + random(0, jitter)). Negative values clamp to 0.'
+    },
+    'securityTests.maxConcurrent': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 50,
+        default: 1,
+        description: 'Maximum automated requests in flight at once.'
+    },
+    'securityTests.rps': {
+        type: ['integer', 'null'],
+        minimum: 1,
+        default: 10,
+        description:
+            'Maximum automated requests per second; empty disables it. The most restrictive of delay and RPS wins.'
+    },
+    'securityTests.stopOnFailures': {
+        type: ['integer', 'null'],
+        minimum: 1,
+        default: 10,
+        description:
+            'Stop after N consecutive failures (5xx, timeout, refused connection); empty disables it.'
+    },
+    'securityTests.pathDepth': {
+        type: 'integer',
+        minimum: 1,
+        maximum: 5,
+        default: 1,
+        description:
+            'Recursion depth for path wordlist combinations (1 = single level, 2 = two levels, etc.).'
+    },
+    'securityTests.timeoutMs': {
+        type: 'integer',
+        minimum: 1000,
+        maximum: 120000,
+        default: 30000,
+        description: 'Default timeout per automated request, in ms.'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
@@ -440,6 +509,30 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
                 }
             }
         }
+    },
+    'hiddenHeaders.enabled': {
+        type: 'boolean',
+        default: false,
+        description: '%config.hiddenHeaders.enabled%'
+    },
+    'hiddenHeaders.list': {
+        type: 'string',
+        default: DEFAULT_HIDDEN_HEADERS.join(', '),
+        markdownDescription: '%config.hiddenHeaders.list%'
+    },
+    wordlists: {
+        type: 'array',
+        items: {
+            type: 'object',
+            properties: {
+                path: { type: 'string' },
+                words: { type: 'array', items: { type: 'string' } }
+            },
+            required: ['path', 'words'],
+            additionalProperties: false
+        },
+        default: [],
+        description: '%config.wordlists%'
     }
 }
 
@@ -562,9 +655,45 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
         en: 'Enable the "Test bypass 401/403" security module for 401/403 responses.',
         zh: '为 401/403 响应启用“测试绕过 401/403”安全模块。'
     },
+    'securityTests.bypass403.enabledTests': {
+        en: 'Bypass 401/403 sub-tests enabled in the Security tests tab.',
+        zh: '安全测试页中已启用的绕过 401/403 子测试。'
+    },
     'securityTests.waf': {
         en: 'Enable the "Test bypass WAF" security module for WAF-detected requests.',
         zh: '为 WAF 检测到的请求启用“测试绕过 WAF”安全模块。'
+    },
+    'securityTests.waf.enabledTests': {
+        en: 'WAF bypass sub-tests enabled in the Security tests tab.',
+        zh: '安全测试页中已启用的 WAF 绕过子测试。'
+    },
+    'securityTests.delayMs': {
+        en: 'Delay between automatically generated requests, in ms.',
+        zh: '延迟自动生成请求之间的时间，毫秒。'
+    },
+    'securityTests.jitterMs': {
+        en: 'Extra random delay added to each request, in ms (actual = delay + random(0, jitter)). Negative values clamp to 0.',
+        zh: '每个请求额外增加的随机延迟，毫秒（实际 = delay + random(0, jitter)). 负值会被截断为 0。'
+    },
+    'securityTests.maxConcurrent': {
+        en: 'Maximum automated requests in flight at once.',
+        zh: '同时在飞行的自动请求最大数。'
+    },
+    'securityTests.rps': {
+        en: 'Maximum automated requests per second; empty disables it. The most restrictive of delay and RPS wins.',
+        zh: '每秒自动请求数上限；留空表示禁用。延迟与 RPS 限制中最严格的生效。'
+    },
+    'securityTests.stopOnFailures': {
+        en: 'Stop after N consecutive failures (5xx, timeout, refused connection); empty disables it.',
+        zh: '连续 N 次失败（5xx、超时、连接被拒绝）后停止；留空表示禁用。'
+    },
+    'securityTests.pathDepth': {
+        en: 'Recursion depth for path wordlist combinations (1 = single level, 2 = two levels, etc.).',
+        zh: '路径词表组合的递归深度（1 = 单层，2 = 双层，以此类推）。'
+    },
+    'securityTests.timeoutMs': {
+        en: 'Default timeout per automated request, in ms.',
+        zh: '每个自动请求的默认超时时间，毫秒。'
     },
     ...Object.fromEntries(
         NOISE_GROUPS.map((group) => [
@@ -587,5 +716,17 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'sessions.headers': {
         en: 'Headers merged into every captured and replayed request of the session, e.g. Authorization.',
         zh: '合并到该会话每个已捕获和重放请求的头部，例如 Authorization。'
+    },
+    'hiddenHeaders.enabled': {
+        en: 'Hide noisy headers from request/response and fuzzer views (visualization only; capture, sending and storage stay intact).',
+        zh: '在请求/响应和模糊测试视图中隐藏常见的噪声请求头（仅视觉隐藏；抓包、发送和存储保持不变）。'
+    },
+    'hiddenHeaders.list': {
+        en: 'Comma-separated header names to hide. `Prefix-*` hides by prefix; without `*` it matches exactly (case-insensitive). Leave empty to hide nothing.',
+        zh: '逗号分隔的请求头名称。`Prefix-*` 按前缀隐藏；不带 `*` 时精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
+    },
+    wordlists: {
+        en: 'Custom wordlists for fuzzing. Each wordlist is an object with a path and an array of words.',
+        zh: '用于模糊测试的自定义字典。每个字典包含路径和词数组。'
     }
 }

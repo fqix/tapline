@@ -198,12 +198,12 @@ export function Matrix({
             </header>
             <div className="inspector-body padded">
                 <div className="matrix-base">
-                    <Field label={t('requestUrl')}>
-                        <span className="mono ellipsis">{request.url}</span>
-                    </Field>
-                    <Field label={t('method')}>
-                        <span className="mono">{request.method}</span>
-                    </Field>
+                    <div className="matrix-request-row">
+                        <span className="mono ellipsis" title={request.url}>
+                            {request.url}
+                        </span>
+                        <span className="mono method-badge">{request.method}</span>
+                    </div>
                 </div>
                 <div className="matrix-selections">
                     <div className="matrix-selection-group">

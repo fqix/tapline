@@ -4,21 +4,26 @@ import { t } from '../lib/i18n'
 import { aggregate } from '../lib/stats'
 import type { Row } from '../types/messages'
 import { IconButton } from './IconButton'
+import { HostOverview } from './Overview'
 
 /** Statistics over the rows currently shown (filters apply). */
 export function Stats({
     rows,
     onSelect,
     onHost,
-    onClose
+    onClose,
+    host
 }: {
     rows: Row[]
     onSelect(id: string): void
     onHost(host: string): void
     onClose(): void
+    /** When a host filter is active, show its overview instead of the global stats. */
+    host?: string
 }) {
     const s = useMemo(() => aggregate(rows), [rows])
     const done = s.requests - rows.filter((r) => r.state === 'pending').length
+    if (host) return <HostOverview host={host} rows={rows} />
     return (
         <div className="inspector pane">
             <header className="inspector-head">

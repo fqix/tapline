@@ -46,7 +46,7 @@ _安装并信任 CA，抓取 httpbin 请求，编辑并重发，与原请求 Dif
   `REQUESTS_CA_BUNDLE`、`CURL_CA_BUNDLE`、`GIT_SSL_CAINFO`、`JAVA_TOOL_OPTIONS`……）。
   其他程序用 _复制代理环境变量_：一行 `https_proxy`、`http_proxy` 和 `all_proxy`
   （SOCKS5），并按所选 shell 转义。
-- **抓包浏览器** — _打开抓包浏览器_ 会以独立配置启动 Chrome、Firefox、Edge、Brave 或
+- **抓包浏览器** — _打开浏览器_ 会以独立配置启动 Chrome、Firefox、Edge、Brave 或
   Chromium，其代理默认为 Tapline。
 - **根证书** — 在 macOS、Windows、Linux 的系统证书存储中一键安装、信任和卸载 CA
   （[见下文](#根证书)）。
@@ -110,6 +110,10 @@ _Tapline: 设置_（或流量面板的齿轮）打开带搜索的设置标签页
 | `tapline.grpc.protoFiles`                   | `["**/*.proto"]` | 解码 gRPC 消息用的 schema                                   |
 | `tapline.filter.*`                          | 全部 `true`      | 隐藏 CDN、分析、字体、媒体、组件、认证/支付及静态扩展名请求 |
 | `tapline.rules`                             | `[]`             | 拦截规则，用 _Tapline: 规则…_ 编辑                          |
+
+请求表格工具栏的眼睛按钮只在请求/响应和模糊测试视图中隐藏常见噪声请求头，抓包、发送、
+存储和规则保持不变。逗号分隔的列表位于 设置 → 常规（`hiddenHeaders.list`）：`Prefix-*`
+按前缀匹配，不含 `*` 的名称精确匹配，均不区分大小写；列表留空则不隐藏任何请求头。
 
 ## 规则
 
@@ -215,7 +219,7 @@ CA 位于扩展的全局存储目录（_Tapline: 复制根证书路径_）。只
 | Windows | 当前用户受信任的根证书，通过 `certutil`（确认对话框） |
 | Linux   | 发行版锚点目录 + 更新命令，在终端中以 `sudo` 执行     |
 
-_打开抓包浏览器_ 会让 Firefox 信任系统证书存储（Windows/macOS 使用企业根证书，Linux 加载
+_打开浏览器_ 会让 Firefox 信任系统证书存储（Windows/macOS 使用企业根证书，Linux 加载
 p11-kit trust 模块），因此已安装的 Tapline CA 可用于 HTTPS；snap/flatpak 浏览器仍需手动导入。
 将 `tapline.ssl.hosts` 设为 `[]` 可在不解密、不安装证书的情况下抓包。
 
@@ -363,7 +367,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 时序比较与响应缓存检查）原样重发请求——重复提交本身就是探测。这类结构性探测使用占位符
 攻击者值（`https://attacker.example` 等）：发送前请替换为你自己控制的基础设施。
 
-### 模块 1 — auth::jwt (JWT)
+### auth::jwt (JWT)
 
 - 1.1 alg:none acceptance
 - 1.2 RS256->HS256 confusion via public key
@@ -383,7 +387,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 1.16 typ confusion
 - 1.17 nested JWT
 
-### 模块 2 — auth::oauth2_oidc (OAuth 2.0 / OIDC)
+### auth::oauth2_oidc (OAuth 2.0 / OIDC)
 
 - 2.1 redirect_uri path traversal
 - 2.2 redirect_uri deceptive subdomain
@@ -418,7 +422,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 2.31 open DCR
 - 2.32 untrusted request/request_uri
 
-### 模块 3 — auth::saml (SAML 2.0)
+### auth::saml (SAML 2.0)
 
 - 3.1 unsigned assertion accepted
 - 3.2 XSW1
@@ -441,7 +445,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 3.19 attacker KeyInfo trusted
 - 3.20 IdP/SP confusion
 
-### 模块 4 — auth::wsfed (WS-Federation)
+### auth::wsfed (WS-Federation)
 
 - 4.1 wresult tampering
 - 4.2 wctx not bound
@@ -454,7 +458,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 4.9 wtrealm/wreply not allowlisted
 - 4.10 wfresh/wauth ignored
 
-### 模块 5 — auth::cas (CAS)
+### auth::cas (CAS)
 
 - 5.1 service ticket replay
 - 5.2 long-lived ticket
@@ -467,7 +471,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 5.9 gateway leaks auth
 - 5.10 ticket validation without TLS
 
-### 模块 6 — auth::chain （SSO 链）
+### auth::chain (SSO chain)
 
 - 6.1 aud not validated across services
 - 6.2 ID token used as access token
@@ -480,16 +484,33 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 6.9 insecure SSO cookies
 - 6.10 token exchange type confusion
 
-### 模块 7 — auth::common （横切）
+### auth::common （横切）
 
 - 7.1 non-constant-time signature compare
 - 7.2 case-insensitive token validation
 - 7.3 duplicate Authorization headers
 - 7.4 token accepted in multiple transports
 - 7.5 token existence enumeration
-- 7.6 CORS \* with credentials
+- 7.6 CORS * with credentials
 - 7.7 cached token responses
 - 7.8 tokens in logs/Referer
+
+### WAF Bypass
+
+- 8.1 WAF fingerprint evasion
+- 8.2 Header obfuscation
+- 8.3 Parameter pollution
+- 8.4 Encoding bypass (double encoding, Unicode)
+- 8.5 HTTP verb tampering
+- 8.6 Chunked encoding bypass
+
+### 401 / 403
+
+- 9.1 401 bypass via Authorization header manipulation
+- 9.2 403 bypass via path traversal
+- 9.3 403 bypass via header spoofing (X-Forwarded-For, etc.)
+- 9.4 403 bypass via method override
+- 9.5 401/403 response caching confusion
 
 ## 发版
 

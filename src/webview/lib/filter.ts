@@ -1,5 +1,5 @@
 // Pure filtering and sorting for the sequence table; covered by src/test/webview/webview.test.ts.
-import { matchWildcard } from '../../shared/model'
+import { matchWildcard, type HighlightColor } from '../../shared/model'
 import { isTargetRequest } from '../../shared/targets'
 import type { Row } from '../types/messages'
 
@@ -10,14 +10,16 @@ export type Quick =
     | '5xx'
     | 'pending'
     | 'error'
+    | 'success'
     | 'json'
     | 'js'
     | 'html'
     | 'ws'
-    | 'target'
     | 'params'
+    | 'noparams'
+    | `vuln:${string}`
+    | `color:${HighlightColor}`
 export const quickFilters: (Quick | 'all')[] = [
-    'target',
     'all',
     '2xx',
     '3xx',
@@ -25,33 +27,94 @@ export const quickFilters: (Quick | 'all')[] = [
     '5xx',
     'pending',
     'error',
+    'success',
     'json',
     'js',
     'html',
     'ws',
-    'params'
+    'params',
+    'noparams',
+    'vuln:sqli',
+    'vuln:ssrf',
+    'vuln:xss',
+    'vuln:lfi',
+    'vuln:rce',
+    'vuln:xxe',
+    'vuln:ssti',
+    'vuln:fileupload',
+    'vuln:jwt',
+    'vuln:graphql',
+    'vuln:accesscontrol',
+    'vuln:prototypepollution',
+    'vuln:openredirect',
+    'vuln:idor',
+    'color:red',
+    'color:orange',
+    'color:yellow',
+    'color:green',
+    'color:blue',
+    'color:purple'
 ]
+
+/** Vulnerability category aliases, shared by the `vuln:` text search and the quick filter. */
+const VULN_ALIASES: Record<string, string> = {
+    sql: 'sqli',
+    sqli: 'sqli',
+    nosql: 'nosqli',
+    mongo: 'nosqli',
+    ssrf: 'ssrf',
+    xss: 'xss',
+    lfi: 'lfi',
+    path: 'lfi',
+    traversal: 'lfi',
+    or: 'openredirect',
+    redirect: 'openredirect',
+    openredirect: 'openredirect',
+    rce: 'rce',
+    cmd: 'rce',
+    cmdi: 'rce',
+    xxe: 'xxe',
+    ssti: 'ssti',
+    template: 'ssti',
+    tpl: 'ssti',
+    upload: 'fileupload',
+    fileupload: 'fileupload',
+    auth: 'auth',
+    token: 'auth',
+    gql: 'graphql',
+    graphql: 'graphql',
+    jwt: 'jwt',
+    idor: 'accesscontrol',
+    authz: 'accesscontrol',
+    access: 'accesscontrol',
+    prototype: 'prototypepollution',
+    pp: 'prototypepollution'
+}
+
+/** Scope filter: which traffic to show. Multiselect, combined with OR. */
+export type Scope = 'targets' | 'oob'
 
 export interface Filters {
     text: string
     quick: Quick[]
     host?: string
     hostTarget?: boolean
+    targets?: string[]
+    /** Active scope; empty means All. Multiselect, combined with OR. */
+    scope: Scope[]
     hideTunnels: boolean
-    /** Space/comma-separated domains or .extensions that mark rows and power the Target quick filter. */
-    targets: string
 }
 
 export const defaultFilters: Filters = {
     text: '',
     quick: [],
-    hideTunnels: false,
-    targets: ''
+    scope: [],
+    hideTunnels: false
 }
 
-/** Reset transient filters without discarding the user's persistent target scope. */
+/** Reset transient filters. */
 export function resetFilters(current: Filters, overrides: Partial<Filters> = {}): Filters {
-    return { ...defaultFilters, ...overrides, targets: current.targets }
+    return { ...defaultFilters, ...overrides }
 }
 
 export type Column =
@@ -252,34 +315,6 @@ export function isJsRow(row: Row): boolean {
     return isJsType || isJsUrl
 }
 
-const scopeTokens = (value: string) =>
-    value
-        .toLowerCase()
-        .split(/[\s,]+/)
-        .map((t) => t.trim())
-        .filter(Boolean)
-
-/**
- * A scope token is either a domain/subdomain (`example.com`, `*.corp.com`) or an
- * extension (`.png`, `png`). Domains match subdomains; extensions match the path.
- */
-function scopeMatches(row: Row, token: string): boolean {
-    const path = (row.path || row.url).toLowerCase().split(/[?#]/, 1)[0]
-    if (token.startsWith('.')) return path.endsWith(token)
-    const t = token.startsWith('*.') ? token.slice(2) : token
-    if (t.includes('*')) return matchWildcard(t, row.host.toLowerCase())
-    // A bare word is an extension (`png`), not a host: hosts normally contain a dot.
-    if (!t.includes('.')) return path.endsWith('.' + t)
-    const host = row.host.toLowerCase()
-    return host === t || host.endsWith('.' + t)
-}
-
-/** Whether a row matches any target token; used for the signal in the table. */
-export function isTarget(row: Row, targets: string): boolean {
-    const tokens = scopeTokens(targets)
-    return tokens.length > 0 && tokens.some((token) => scopeMatches(row, token))
-}
-
 export function isHtmlRow(row: Row): boolean {
     if (row.scheme === 'connect' || row.method === 'OPTIONS') return false
     const isHtmlUrl =
@@ -395,39 +430,7 @@ export function termMatches(row: Row, term: Term): boolean {
             hit = lower === 'none' || lower === 'unhighlighted' ? !row.color : row.color === lower
             break
         case 'param': {
-            const aliases: Record<string, string> = {
-                sql: 'sqli',
-                sqli: 'sqli',
-                nosql: 'nosqli',
-                mongo: 'nosqli',
-                ssrf: 'ssrf',
-                xss: 'xss',
-                lfi: 'lfi',
-                path: 'lfi',
-                traversal: 'lfi',
-                or: 'openredirect',
-                redirect: 'openredirect',
-                openredirect: 'openredirect',
-                rce: 'rce',
-                cmd: 'rce',
-                cmdi: 'rce',
-                xxe: 'xxe',
-                ssti: 'ssti',
-                template: 'ssti',
-                tpl: 'ssti',
-                upload: 'fileupload',
-                fileupload: 'fileupload',
-                auth: 'auth',
-                token: 'auth',
-                gql: 'graphql',
-                graphql: 'graphql',
-                jwt: 'jwt',
-                idor: 'accesscontrol',
-                authz: 'accesscontrol',
-                access: 'accesscontrol',
-                prototype: 'prototypepollution',
-                pp: 'prototypepollution'
-            }
+            const aliases = VULN_ALIASES
             const wanted = aliases[lower] ?? lower
             hit =
                 lower === 'any' || lower === 'all'
@@ -447,7 +450,20 @@ export function termMatches(row: Row, term: Term): boolean {
 function quickStatusMatches(row: Row, quick: Quick): boolean {
     if (quick === 'pending') return row.state === 'pending'
     if (quick === 'error') return row.state === 'error' || (row.status ?? 0) >= 400
+    if (quick === 'success')
+        return (
+            row.state !== 'pending' &&
+            row.state !== 'error' &&
+            (row.status ?? 0) >= 200 &&
+            (row.status ?? 0) < 400
+        )
     return Math.floor((row.status ?? 0) / 100) === Number(quick[0])
+}
+
+/** Normalize a param-hit category the same way quick filter values are stored. */
+function normalizeVuln(category: string): string {
+    const normalized = category.toLowerCase().replace(/\s+/g, '')
+    return VULN_ALIASES[normalized] ?? normalized
 }
 
 function typeMatches(row: Row, quick: Quick): boolean {
@@ -467,16 +483,41 @@ function typeMatches(row: Row, quick: Quick): boolean {
     }
 }
 
-function quickMatches(row: Row, selected: Quick[], targets: string): boolean {
+function quickMatches(row: Row, selected: Quick[]): boolean {
     const statuses = selected.filter((quick) =>
-        ['2xx', '3xx', '4xx', '5xx', 'pending', 'error'].includes(quick)
+        ['1xx', '2xx', '3xx', '4xx', '5xx', 'pending', 'error', 'success'].includes(quick)
     )
     const types = selected.filter((quick) => ['json', 'js', 'html', 'ws'].includes(quick))
+    const colors = selected.filter((quick) => quick.startsWith('color:'))
+    const vulns = selected.filter((quick) => quick.startsWith('vuln:'))
     return (
         (!statuses.length || statuses.some((quick) => quickStatusMatches(row, quick))) &&
         (!types.length || types.some((quick) => typeMatches(row, quick))) &&
-        (!selected.includes('target') || isTarget(row, targets)) &&
-        (!selected.includes('params') || row.hasParams)
+        (!colors.length || colors.some((quick) => row.color === quick.slice('color:'.length))) &&
+        (!vulns.length ||
+            row.paramHits?.some((hit) =>
+                vulns.some(
+                    (quick) => normalizeVuln(hit) === normalizeVuln(quick.slice('vuln:'.length))
+                )
+            )) &&
+        (!selected.includes('params') || row.hasParams) &&
+        (!selected.includes('noparams') || !row.hasParams)
+    )
+}
+
+/** Out-of-band scope: rows talking to the OOB endpoint host (or naming it in the URL). */
+function oobHostMatches(row: Row, host: string): boolean {
+    const h = host.toLowerCase()
+    const target = row.host.toLowerCase()
+    return target === h || target.endsWith(`.${h}`) || row.url.toLowerCase().includes(h)
+}
+
+function scopeMatches(row: Row, filters: Filters, oobHosts?: string[]): boolean {
+    if (!filters.scope?.length) return true
+    return filters.scope.some((scope) =>
+        scope === 'targets'
+            ? isTargetRequest(row.host, row.path, filters.targets ?? [])
+            : (oobHosts?.some((host) => oobHostMatches(row, host)) ?? false)
     )
 }
 
@@ -488,7 +529,8 @@ export function matches(
     row: Row,
     filters: Filters,
     terms: Term[] = parseQuery(filters.text),
-    remote?: Set<string>
+    remote?: Set<string>,
+    oobHosts?: string[]
 ): boolean {
     if (filters.hideTunnels && row.scheme === 'connect') return false
     if (
@@ -498,7 +540,8 @@ export function matches(
             : row.host !== filters.host)
     )
         return false
-    if (!quickMatches(row, filters.quick, filters.targets)) return false
+    if (!quickMatches(row, filters.quick)) return false
+    if (!scopeMatches(row, filters, oobHosts)) return false
     if (!terms.every((term) => termMatches(row, term))) return false
     // The host answers the body/header terms as one id set (all of them together).
     return !remote || !terms.some((t) => remoteKeys.includes(t.key)) || remote.has(row.id)
@@ -537,6 +580,10 @@ export function toggleSort(sort: Sort, column: Column): Sort {
 
 export function isFiltered(filters: Filters): boolean {
     return (
-        !!filters.text.trim() || filters.quick.length > 0 || !!filters.host || filters.hideTunnels
+        !!filters.text.trim() ||
+        filters.quick.length > 0 ||
+        !!filters.host ||
+        (filters.scope?.length ?? 0) > 0 ||
+        filters.hideTunnels
     )
 }

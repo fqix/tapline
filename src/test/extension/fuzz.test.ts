@@ -191,3 +191,101 @@ it('sends ready-made bypass variants instead of wordlist payloads', async () => 
         variants.map(() => 'Bypass')
     )
 })
+
+it('sniper fuzzes each marker position one at a time with every payload', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [{ path: 'w', lines: 2, words: ['a', 'b'] }],
+        targets: [{ kind: 'marker', index: 0 }],
+        request: { ...request, body: '$FUZZ$' },
+        mode: 'sniper',
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent).toHaveLength(2)
+    expect(sent[0].body).toBe('a')
+    expect(sent[1].body).toBe('b')
+})
+
+it('battering ram sends the same payload in every marker', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [{ path: 'w', lines: 2, words: ['x', 'y'] }],
+        targets: [
+            { kind: 'marker', index: 0 },
+            { kind: 'marker', index: 1 }
+        ],
+        request: { ...request, body: '$FUZZ$|$FUZZ$' },
+        mode: 'batteringRam',
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent).toHaveLength(2)
+    expect(sent[0].body).toBe('x|x')
+    expect(sent[1].body).toBe('y|y')
+})
+
+it('pitchfork steps N sets in parallel, length = shortest set', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [
+            { path: 'a', lines: 2, words: ['a', 'b'] },
+            { path: 'b', lines: 2, words: ['1', '2'] }
+        ],
+        targets: [
+            { kind: 'marker', index: 0 },
+            { kind: 'marker', index: 1 }
+        ],
+        request: { ...request, body: '$FUZZ$|$FUZZ$' },
+        mode: 'pitchfork',
+        markerToSet: { 0: 0, 1: 1 },
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent).toHaveLength(2)
+    expect(sent[0].body).toBe('a|1')
+    expect(sent[1].body).toBe('b|2')
+})
+
+it('cluster bomb sends the cartesian product of the sets', async () => {
+    const sent: ComposeRequest[] = []
+    const run = startFuzz({
+        lists: [
+            { path: 'a', lines: 2, words: ['a', 'b'] },
+            { path: 'b', lines: 2, words: ['1', '2'] }
+        ],
+        targets: [
+            { kind: 'marker', index: 0 },
+            { kind: 'marker', index: 1 }
+        ],
+        request: { ...request, body: '$FUZZ$|$FUZZ$' },
+        mode: 'clusterBomb',
+        markerToSet: { 0: 0, 1: 1 },
+        send: send(sent),
+        report: () => {}
+    })
+    await run.finished
+    expect(sent).toHaveLength(4)
+    expect(sent.map((s) => s.body)).toEqual(['a|1', 'a|2', 'b|1', 'b|2'])
+})
+
+it('passes the abort signal to send so a timeout can cancel the request', async () => {
+    let captured: AbortSignal | undefined
+    const run = startFuzz({
+        lists: [list],
+        targets: [{ kind: 'body' }],
+        request,
+        timeoutMs: 5,
+        send: async (_value, options) => {
+            captured = options?.signal
+            return { id: '1', status: 200 } as Transaction
+        },
+        report: () => {}
+    })
+    await run.finished
+    expect(captured).toBeDefined()
+    expect(typeof captured!.aborted).toBe('boolean')
+})

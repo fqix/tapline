@@ -4,6 +4,7 @@ import {
     settingsCategories,
     type SettingsCategory
 } from '../lib/settingsCatalog'
+import { Section } from './Section'
 import { useEffect, useState } from 'react'
 import {
     preferenceSchema,
@@ -12,7 +13,9 @@ import {
     authTestsEnabledPreferenceKey,
     isAuthTestsPreferenceKey
 } from '../../shared/preferences'
+import { WAF_SUBMODULES, BYPASS403_SUBMODULES } from '../../shared/security'
 import { authTests, type AuthTest } from '../lib/authTests'
+import { DEFAULT_WORDLISTS } from '../../shared/defaultWordlists'
 import {
     captureEnvironment,
     PROFILES,
@@ -26,8 +29,19 @@ import {
     NOISE_GROUPS,
     noisePatternsPreferenceKey
 } from '../../shared/noise'
-import { vscode } from '../lib/vscode'
+import { vscode, uiRequest } from '../lib/vscode'
 import type { HostMessage } from '../types/messages'
+
+type VscodeProxy = Extract<HostMessage, { type: 'settings' }>['vscodeProxy']
+
+interface SettingSchema {
+    type?: string
+    minimum?: number
+    maximum?: number
+    enum?: string[]
+    items?: { enum?: string[] }
+    [key: string]: unknown
+}
 
 const isProfile = (name: unknown): name is Profile =>
     typeof name === 'string' && (PROFILES as string[]).includes(name)
@@ -48,7 +62,26 @@ const authModules: [string, AuthTest[]][] = Object.entries(
         return acc
     }, {})
 )
-const submoduleOf = (id: string) => id.split('.').slice(1).join('.')
+const authTestsByModule = new Map(authModules)
+const MODULE_OF_CATEGORY: Record<string, string> = {
+    jwt: 'auth::jwt',
+    oauth2_oidc: 'auth::oauth2_oidc',
+    saml: 'auth::saml',
+    wsfed: 'auth::wsfed',
+    cas: 'auth::cas',
+    chain: 'auth::chain',
+    common: 'auth::common'
+}
+/** Settings controlled by a custom section, so the generic group must not repeat them. */
+const CUSTOM_CATEGORY_KEYS: Partial<Record<string, string[]>> = {
+    waf: ['securityTests.waf', 'securityTests.waf.enabledTests'],
+    bypass403: ['securityTests.bypass403', 'securityTests.bypass403.enabledTests']
+}
+/** Number of selectable submodules shown inside each custom category section. */
+const SUBMODULE_COUNT: Record<string, number> = {
+    waf: WAF_SUBMODULES.length,
+    bypass403: BYPASS403_SUBMODULES.length
+}
 
 /** `NAME=value` rows for one set of profiles, resolved against this machine. */
 function VariableTable({ target, profiles }: { target: CaptureTarget; profiles: unknown }) {
@@ -108,9 +141,17 @@ function EnvironmentPreview({
     )
 }
 
-export function Settings({ onClose, onRules }: { onClose(): void; onRules(): void }) {
+export function Settings({
+    onClose,
+    onRules,
+    initialCategory
+}: {
+    onClose(): void
+    onRules(): void
+    initialCategory?: SettingsCategory
+}) {
     const zh = document.documentElement.lang.toLowerCase().startsWith('zh')
-    const [values, setValues] = useState<Record<string, unknown>>()
+    const [values, setValues] = useState<Record<string, unknown>>({})
     const [target, setTarget] = useState<CaptureTarget>()
     const [proxy, setProxy] = useState<Extract<HostMessage, { type: 'settings' }>['vscodeProxy']>()
     const [mcp, setMcp] = useState<Extract<HostMessage, { type: 'settings' }>['mcp']>()
@@ -119,7 +160,7 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
     const [status, setStatus] = useState('')
     const [pending, setPending] = useState(false)
     const [query, setQuery] = useState('')
-    const [category, setCategory] = useState<SettingsCategory>('all')
+    const [category, setCategory] = useState<SettingsCategory>(initialCategory ?? 'general')
     const [selectedExamples, setSelectedExamples] = useState<Record<string, string>>({})
     const locale = zh ? 'zh' : 'en'
     const matches = Object.entries(preferenceSchema).filter(
@@ -129,24 +170,29 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
             !isAuthTestsPreferenceKey(key) &&
             matchesSetting(key, query)
     )
+    const storedWordlists = Array.isArray(values.wordlists)
+        ? (values.wordlists as Array<{ path: string }>)
+        : []
+    const wordlistCount =
+        DEFAULT_WORDLISTS.length +
+        storedWordlists.filter((w) => !w.path.startsWith('builtin/')).length
     const enabledAuthTests = new Set(
         values && Array.isArray(values[authTestsEnabledPreferenceKey])
             ? (values[authTestsEnabledPreferenceKey] as string[])
             : AUTH_TEST_IDS
     )
-    const visible = matches.filter(
-        ([key]) => category === 'all' || settingsCatalog[key]?.category === category
-    )
+    const visible = query
+        ? matches
+        : matches.filter(([key]) => {
+              return settingsCatalog[key]?.category === category
+          })
     // Security Tests list is filtered to the modules detected for the selected request.
     // Security Tests list shows every module regardless of the detected auth mechanism.
     const visibleAuthModules = authModules
-    const categories = [
-        { id: 'all' as const, en: 'All settings', zh: '全部设置' },
-        ...settingsCategories
-    ]
+    const categories = [...settingsCategories]
     const clearSearch = () => {
         setQuery('')
-        setCategory('all')
+        setCategory('general')
     }
 
     useEffect(() => {
@@ -216,7 +262,6 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                         value={query}
                         onChange={(e) => {
                             setQuery(e.target.value)
-                            setCategory('all')
                         }}
                     />
                     {query && (
@@ -236,13 +281,26 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                         >
                             <span>{item[locale]}</span>
                             <span className="settings-count">
-                                {item.id === 'all'
-                                    ? matches.length
-                                    : item.id === 'security'
-                                      ? enabledAuthTests.size
-                                      : matches.filter(
-                                            ([key]) => settingsCatalog[key]?.category === item.id
-                                        ).length}
+                                {[
+                                    'jwt',
+                                    'oauth2_oidc',
+                                    'saml',
+                                    'wsfed',
+                                    'cas',
+                                    'chain',
+                                    'common'
+                                ].includes(item.id)
+                                    ? authTestsByModule.get(MODULE_OF_CATEGORY[item.id])!.length
+                                    : ['fuzzing', 'waf', 'bypass403'].includes(item.id)
+                                      ? (SUBMODULE_COUNT[item.id] ??
+                                        Object.values(settingsCatalog).filter(
+                                            (v) => v.category === item.id
+                                        ).length)
+                                      : item.id === 'wordlists'
+                                        ? wordlistCount
+                                        : matches.filter(
+                                              ([key]) => settingsCatalog[key]?.category === item.id
+                                          ).length}
                             </span>
                         </button>
                     ))}
@@ -255,13 +313,31 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                     <div className="settings-section-heading">
                         <h3>{categories.find((item) => item.id === category)?.[locale]}</h3>
                         <span className="muted" role="status">
-                            {category === 'security'
-                                ? zh
-                                    ? `${enabledAuthTests.size}/${authTests.length} 项已启用`
-                                    : `${enabledAuthTests.size}/${authTests.length} enabled`
-                                : zh
-                                  ? `${visible.length} 项设置`
-                                  : `${visible.length} settings`}
+                            {[
+                                'jwt',
+                                'oauth2_oidc',
+                                'saml',
+                                'wsfed',
+                                'cas',
+                                'chain',
+                                'common'
+                            ].includes(category)
+                                ? authTestsByModule
+                                      .get(MODULE_OF_CATEGORY[category])!
+                                      .filter((t) => enabledAuthTests.has(t.id)).length +
+                                  '/' +
+                                  authTestsByModule.get(MODULE_OF_CATEGORY[category])!.length +
+                                  (zh ? ' 项已启用' : ' enabled')
+                                : ['fuzzing', 'waf', 'bypass403'].includes(category)
+                                  ? (SUBMODULE_COUNT[category] ??
+                                    Object.values(settingsCatalog).filter(
+                                        (v) => v.category === category
+                                    ).length)
+                                  : category === 'wordlists'
+                                    ? wordlistCount
+                                    : zh
+                                      ? `${visible.length} 项设置`
+                                      : `${visible.length} settings`}
                         </span>
                     </div>
                     <p className="settings-save-status" role="status" aria-live="polite">
@@ -361,479 +437,614 @@ export function Settings({ onClose, onRules }: { onClose(): void; onRules(): voi
                             </p>
                         </div>
                     )}
-                    {category === 'security' && values && (
-                        <div>
-                            <p className="settings-description muted">
-                                {zh
-                                    ? '所有测试默认启用；取消勾选子模块即可停用，取消勾选模块标题可一次性停用整个模块。'
-                                    : 'Every test starts enabled. Uncheck a submodule to disable it, or uncheck a module heading to disable the whole module at once.'}
-                            </p>
-                            {visibleAuthModules.map(([module, tests], i) => {
-                                const enabledCount = tests.filter((t) =>
-                                    enabledAuthTests.has(t.id)
-                                ).length
-                                const toggleModule = (on: boolean) => {
-                                    const next = new Set(enabledAuthTests)
-                                    for (const t of tests) on ? next.add(t.id) : next.delete(t.id)
-                                    save(authTestsEnabledPreferenceKey, [...next])
-                                }
-                                return (
-                                    <div className="settings-field" key={module}>
-                                        <label htmlFor={`auth-module-${module}`}>
-                                            {zh ? '模块' : 'Module'} {i + 1} — {module} (
-                                            {AUTH_MODULE_LABELS[module] ?? module})
-                                        </label>
-                                        <p className="settings-description muted">
-                                            {zh
-                                                ? `${enabledCount}/${tests.length} 项已启用`
-                                                : `${enabledCount}/${tests.length} enabled`}
-                                        </p>
-                                        <input
-                                            id={`auth-module-${module}`}
-                                            type="checkbox"
-                                            aria-label={
-                                                zh
-                                                    ? `启用 ${module} 的全部测试`
-                                                    : `Enable all ${module} tests`
-                                            }
-                                            checked={enabledCount === tests.length}
-                                            ref={(element) => {
-                                                if (element)
-                                                    element.indeterminate =
-                                                        enabledCount > 0 &&
-                                                        enabledCount < tests.length
-                                            }}
-                                            disabled={pending}
-                                            onChange={(e) => toggleModule(e.target.checked)}
-                                        />
-                                        <div className="settings-examples">
-                                            <div className="settings-example-list">
-                                                {tests.map((t) => (
-                                                    <div
-                                                        className="settings-example-item"
-                                                        key={t.id}
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={enabledAuthTests.has(t.id)}
-                                                            disabled={pending}
-                                                            aria-label={
-                                                                zh
-                                                                    ? `启用 ${submoduleOf(t.id)} ${t.title}`
-                                                                    : `Enable ${submoduleOf(t.id)} ${t.title}`
-                                                            }
-                                                            onChange={(e) => {
-                                                                const next = new Set(
-                                                                    enabledAuthTests
-                                                                )
-                                                                if (e.target.checked) next.add(t.id)
-                                                                else next.delete(t.id)
-                                                                save(
-                                                                    authTestsEnabledPreferenceKey,
-                                                                    [...next]
-                                                                )
-                                                            }}
-                                                        />
-                                                        <span className="settings-example">
-                                                            {submoduleOf(t.id)} · {t.title}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )
-                            })}
-                        </div>
+
+                    {category === 'waf' && (
+                        <SecurityModuleSection
+                            module="security::waf"
+                            title={zh ? 'WAF' : 'WAF'}
+                            masterKey="securityTests.waf"
+                            enabledKey="securityTests.waf.enabledTests"
+                            tests={WAF_SUBMODULES}
+                            labels={WAF_LABELS}
+                            values={values ?? {}}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
+                    )}
+                    {category === 'bypass403' && (
+                        <SecurityModuleSection
+                            module="security::bypass403"
+                            title={zh ? '绕过 401/403' : '401/403 bypass'}
+                            masterKey="securityTests.bypass403"
+                            enabledKey="securityTests.bypass403.enabledTests"
+                            tests={BYPASS403_SUBMODULES}
+                            labels={BYPASS403_LABELS}
+                            values={values ?? {}}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
+                    )}
+
+                    {category === 'wordlists' && (
+                        <WordlistsSettings
+                            values={values ?? {}}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
+                    )}
+                    {['jwt', 'oauth2_oidc', 'saml', 'wsfed', 'cas', 'chain', 'common'].includes(
+                        category
+                    ) && (
+                        <AuthModuleSection
+                            module={MODULE_OF_CATEGORY[category]}
+                            tests={authTestsByModule.get(MODULE_OF_CATEGORY[category])!}
+                            enabledAuthTests={enabledAuthTests}
+                            values={values ?? {}}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            pending={pending}
+                            zh={zh}
+                        />
                     )}
                     {!values ? (
                         <p className="muted">{zh ? '正在加载设置…' : 'Loading settings…'}</p>
-                    ) : !visible.length && category !== 'security' ? (
-                        <div className="settings-empty">
-                            <p>{zh ? '没有匹配的设置' : 'No matching settings'}</p>
-                            <p className="muted">
-                                {zh
-                                    ? '尝试其他关键词，或查看全部设置。'
-                                    : 'Try another keyword, or view all settings.'}
-                            </p>
-                            <button
-                                type="button"
-                                className="button secondary"
-                                onClick={clearSearch}
-                            >
-                                {zh ? '查看全部设置' : 'View all settings'}
-                            </button>
-                        </div>
                     ) : (
-                        visible.map(([key, schema]) => {
-                            const value = values[key]
-                            const description = preferenceDescriptions[key][zh ? 'zh' : 'en']
-                            const noiseGroup = key.startsWith('filter.')
-                                ? NOISE_GROUPS.find((group) => key === `filter.${group.id}`)
-                                : undefined
-                            const patternsKey = noiseGroup
-                                ? noisePatternsPreferenceKey(noiseGroup.id)
-                                : undefined
-                            const enabledPatterns = new Set(
-                                noiseGroup
-                                    ? (Array.isArray(values[patternsKey!])
-                                          ? (values[patternsKey!] as string[])
-                                          : Boolean(value)
-                                            ? noiseGroup.tokens
-                                            : []
-                                      ).filter((token) => noiseGroup.tokens.includes(token))
-                                    : []
-                            )
-                            const selectedExample = noiseGroup
-                                ? selectedExamples[noiseGroup.id]
-                                : undefined
-                            const text =
-                                drafts[key] ??
-                                (schema.type === 'array'
-                                    ? (value as string[]).join('\n')
-                                    : schema.type === 'object'
-                                      ? JSON.stringify(value, null, 2)
-                                      : String(value))
-                            return (
-                                <div className="settings-field" key={key}>
-                                    <label htmlFor={`setting-${key}`}>
-                                        {settingsCatalog[key]?.[locale] ?? key}
-                                    </label>
-                                    <p
-                                        className="settings-description muted"
-                                        id={`description-${key}`}
-                                    >
-                                        {description}
-                                    </p>
-                                    {noiseGroup ? (
-                                        <input
-                                            id={`setting-${key}`}
-                                            aria-describedby={`description-${key}`}
-                                            type="checkbox"
-                                            checked={
-                                                enabledPatterns.size === noiseGroup.tokens.length
-                                            }
-                                            ref={(element) => {
-                                                if (element)
-                                                    element.indeterminate =
-                                                        enabledPatterns.size > 0 &&
-                                                        enabledPatterns.size <
-                                                            noiseGroup.tokens.length
-                                            }}
-                                            disabled={pending}
-                                            onChange={(e) =>
-                                                save(
-                                                    patternsKey!,
-                                                    e.target.checked ? [...noiseGroup.tokens] : []
-                                                )
-                                            }
-                                        />
-                                    ) : schema.type === 'boolean' ? (
-                                        <input
-                                            id={`setting-${key}`}
-                                            aria-describedby={`description-${key}`}
-                                            type="checkbox"
-                                            checked={Boolean(value)}
-                                            disabled={pending}
-                                            onChange={(e) => save(key, e.target.checked)}
-                                        />
-                                    ) : (
-                                        <>
-                                            {schema.enum ? (
-                                                <select
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    value={String(value)}
-                                                    disabled={pending}
-                                                    onChange={(e) => save(key, e.target.value)}
-                                                >
-                                                    {schema.enum.map((option) => (
-                                                        <option key={option} value={option}>
-                                                            {key === 'mcp.analysisTrigger'
-                                                                ? option === 'auto'
-                                                                    ? zh
-                                                                        ? '自动'
-                                                                        : 'Auto'
-                                                                    : zh
-                                                                      ? '手动'
-                                                                      : 'Manual'
-                                                                : key === 'mcp.analysisMode'
-                                                                  ? option === 'off'
-                                                                      ? zh
-                                                                          ? '关闭'
-                                                                          : 'Off'
-                                                                      : option === 'metadata'
-                                                                        ? zh
-                                                                            ? '元数据和请求头'
-                                                                            : 'Metadata and headers'
-                                                                        : zh
-                                                                          ? '完整请求和响应'
-                                                                          : 'Full request and response'
-                                                                  : key === 'mcp.analysisScope'
-                                                                    ? option === 'targets'
-                                                                        ? zh
-                                                                            ? '仅目标'
-                                                                            : 'Targets'
-                                                                        : zh
-                                                                          ? '全部请求'
-                                                                          : 'All'
-                                                                    : option}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            ) : schema.type === 'integer' ? (
-                                                <input
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    type="number"
-                                                    min={schema.minimum}
-                                                    max={schema.maximum}
-                                                    value={text}
-                                                    onChange={(e) =>
-                                                        setDrafts({
-                                                            ...drafts,
-                                                            [key]: e.target.value
-                                                        })
-                                                    }
-                                                />
-                                            ) : schema.type === 'string' ? (
-                                                <input
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    type="text"
-                                                    value={text}
-                                                    disabled={pending}
-                                                    onChange={(e) =>
-                                                        setDrafts({
-                                                            ...drafts,
-                                                            [key]: e.target.value
-                                                        })
-                                                    }
-                                                />
-                                            ) : (
-                                                <textarea
-                                                    id={`setting-${key}`}
-                                                    aria-describedby={`description-${key}`}
-                                                    rows={schema.type === 'object' ? 12 : 3}
-                                                    value={text}
-                                                    onChange={(e) =>
-                                                        setDrafts({
-                                                            ...drafts,
-                                                            [key]: e.target.value
-                                                        })
-                                                    }
-                                                />
-                                            )}
-                                            {schema.type === 'array' && (
-                                                <small className="muted">
-                                                    {zh ? '每行一项' : 'One item per line'}
-                                                    {schema.items?.enum
-                                                        ? `: ${schema.items.enum.join(', ')}`
-                                                        : ''}
-                                                </small>
-                                            )}
-                                            {target && key === 'terminal.profiles' && (
-                                                <EnvironmentPreview
-                                                    value={value}
-                                                    target={target}
-                                                    zh={zh}
-                                                />
-                                            )}
-                                            <button
-                                                type="button"
-                                                className="button"
-                                                disabled={pending || drafts[key] === undefined}
-                                                onClick={() => {
-                                                    try {
-                                                        const parsed =
-                                                            schema.type === 'integer'
-                                                                ? text.trim()
-                                                                    ? Number(text)
-                                                                    : NaN
-                                                                : schema.type === 'string'
-                                                                  ? text.trim()
-                                                                  : schema.type === 'array'
-                                                                    ? text
-                                                                          .split('\n')
-                                                                          .map((s) => s.trim())
-                                                                          .filter(Boolean)
-                                                                    : JSON.parse(text)
-                                                        save(key, parsed)
-                                                    } catch {
-                                                        setStatus(
-                                                            zh
-                                                                ? '请输入有效 JSON'
-                                                                : 'Enter valid JSON'
-                                                        )
-                                                    }
-                                                }}
-                                            >
-                                                {zh ? '保存' : 'Save'}
-                                            </button>
-                                        </>
-                                    )}
-                                    {noiseGroup && (
-                                        <div className="settings-examples">
-                                            <small className="muted">
-                                                {zh
-                                                    ? '匹配的域名和扩展名示例'
-                                                    : 'Matching host and extension examples'}
-                                            </small>
-                                            <div className="settings-example-list">
-                                                {noiseGroup.tokens.map((token) => (
-                                                    <div
-                                                        className="settings-example-item"
-                                                        key={token}
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={enabledPatterns.has(token)}
-                                                            disabled={pending}
-                                                            aria-label={
-                                                                zh
-                                                                    ? `启用 ${token}`
-                                                                    : `Enable ${token}`
-                                                            }
-                                                            onChange={(e) => {
-                                                                const next = new Set(
-                                                                    enabledPatterns
-                                                                )
-                                                                if (e.target.checked)
-                                                                    next.add(token)
-                                                                else next.delete(token)
-                                                                save(patternsKey!, [...next])
-                                                            }}
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            className="settings-example"
-                                                            aria-expanded={
-                                                                selectedExample === token
-                                                            }
-                                                            aria-controls={`filter-example-${noiseGroup.id}`}
-                                                            onClick={() =>
-                                                                setSelectedExamples((previous) => ({
-                                                                    ...previous,
-                                                                    [noiseGroup.id]:
-                                                                        previous[noiseGroup.id] ===
-                                                                        token
-                                                                            ? ''
-                                                                            : token
-                                                                }))
-                                                            }
-                                                        >
-                                                            {token}
-                                                        </button>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                            <p
-                                                className="settings-example-match muted"
-                                                id={`filter-example-${noiseGroup.id}`}
-                                                aria-live="polite"
-                                            >
-                                                {selectedExample
-                                                    ? `${zh ? '示例请求' : 'Example request'}: ${sampleRequest(selectedExample)} — ${
-                                                          enabledPatterns.has(selectedExample)
-                                                              ? zh
-                                                                  ? '启用此过滤器时会隐藏'
-                                                                  : 'hidden while this filter is enabled'
-                                                              : zh
-                                                                ? '停用此过滤器时会显示'
-                                                                : 'shown while this filter is disabled'
-                                                      }`
-                                                    : zh
-                                                      ? '点击示例查看会被匹配的请求。'
-                                                      : 'Click an example to see a request it matches.'}
-                                            </p>
-                                        </div>
-                                    )}
-                                    {key === 'port' && (
-                                        <div className="settings-proxy-actions">
-                                            <p className="muted">
-                                                {zh
-                                                    ? 'VS Code 用户级代理，影响共用用户配置的窗口。跟随当前抓包端口，停止或退出时恢复原用户设置。移除仅清除用户级覆盖。HTTPS 解密需要信任 Tapline 根证书。'
-                                                    : 'VS Code user proxy, shared by windows using this profile. Follows the live capture port and restores the previous user setting on stop or exit. Remove clears only the user override. HTTPS decryption requires trusting the Tapline root certificate.'}
-                                            </p>
-                                            <p className="muted">
-                                                {proxy?.canSet
-                                                    ? `http://127.0.0.1:${target?.port}`
-                                                    : zh
-                                                      ? '请先开始抓包'
-                                                      : 'Start capture first'}
-                                                {' · '}
-                                                {proxy?.configured
-                                                    ? zh
-                                                        ? '已配置用户代理'
-                                                        : 'User proxy configured'
-                                                    : zh
-                                                      ? '未配置用户代理'
-                                                      : 'No user proxy configured'}
-                                            </p>
-                                            <p className="muted">
-                                                {zh ? '生效代理' : 'Effective proxy'}:{' '}
-                                                {proxy?.effective ||
-                                                    (zh ? '默认 / 系统' : 'Default / system')}
-                                                {' · '}
-                                                {proxy?.scope === 'user'
-                                                    ? zh
-                                                        ? '用户级'
-                                                        : 'User'
-                                                    : zh
-                                                      ? '工作区覆盖；请在工作区设置中修改'
-                                                      : 'Workspace override; edit in workspace settings'}
-                                                {proxy?.effective &&
-                                                    !proxy.matches &&
-                                                    (zh
-                                                        ? ' · 与当前抓包端口不同'
-                                                        : ' · Differs from current capture port')}
-                                            </p>
-                                            <div
-                                                className="settings-proxy-buttons"
-                                                aria-busy={pending}
-                                            >
-                                                <button
-                                                    type="button"
-                                                    className="button"
-                                                    disabled={pending || !proxy?.canSet}
-                                                    onClick={() => {
-                                                        setPending(true)
-                                                        setStatus(
-                                                            zh ? '正在设置代理…' : 'Setting proxy…'
-                                                        )
-                                                        vscode.postMessage({
-                                                            type: 'setVSCodeProxy'
-                                                        })
-                                                    }}
-                                                >
-                                                    {zh ? '设置 VS Code 代理' : 'Set VS Code proxy'}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="button secondary"
-                                                    disabled={pending || !proxy?.configured}
-                                                    onClick={() => {
-                                                        setPending(true)
-                                                        setStatus(
-                                                            zh ? '正在移除代理…' : 'Removing proxy…'
-                                                        )
-                                                        vscode.postMessage({
-                                                            type: 'removeVSCodeProxy'
-                                                        })
-                                                    }}
-                                                >
-                                                    {zh ? '移除用户级代理' : 'Remove user proxy'}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )
-                        })
+                        <SettingsCategoryGroup
+                            categoryId={category}
+                            query={query}
+                            title={
+                                category === 'fuzzing'
+                                    ? undefined
+                                    : (settingsCategories.find((c) => c.id === category)?.[
+                                          locale
+                                      ] ?? category)
+                            }
+                            visible={visible}
+                            values={values}
+                            drafts={drafts}
+                            setDrafts={setDrafts}
+                            save={save}
+                            setPending={setPending}
+                            pending={pending}
+                            zh={zh}
+                            locale={locale}
+                            selectedExamples={selectedExamples}
+                            setSelectedExamples={setSelectedExamples}
+                            proxy={proxy}
+                            target={target}
+                            setStatus={setStatus}
+                        />
                     )}
                 </main>
             </div>
         </section>
+    )
+}
+function AuthModuleSection({
+    module,
+    tests,
+    enabledAuthTests,
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    module: string
+    tests: AuthTest[]
+    enabledAuthTests: Set<string>
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const enabledCount = tests.filter((t) => enabledAuthTests.has(t.id)).length
+    const label = AUTH_MODULE_LABELS[module] ?? module
+    const toggleModule = (on: boolean) => {
+        const next = new Set(enabledAuthTests)
+        for (const t of tests) on ? next.add(t.id) : next.delete(t.id)
+        save(authTestsEnabledPreferenceKey, [...next])
+    }
+    return (
+        <div className="settings-field">
+            <label htmlFor={`auth-module-${module}`}>
+                {zh ? '模块' : 'Module'} — {module} ({label})
+            </label>
+            <p className="settings-description muted">
+                {zh
+                    ? `${enabledCount}/${tests.length} 项已启用`
+                    : `${enabledCount}/${tests.length} enabled`}
+            </p>
+            <input
+                id={`auth-module-${module}`}
+                type="checkbox"
+                aria-label={zh ? `启用 ${module} 的全部测试` : `Enable all ${module} tests`}
+                checked={enabledCount === tests.length}
+                ref={(element) => {
+                    if (element)
+                        element.indeterminate = enabledCount > 0 && enabledCount < tests.length
+                }}
+                disabled={pending}
+                onChange={(e) => toggleModule(e.target.checked)}
+            />
+            <div className="settings-examples">
+                <div className="settings-example-list">
+                    {tests.map((t) => (
+                        <div className="settings-example-item" key={t.id}>
+                            <input
+                                type="checkbox"
+                                checked={enabledAuthTests.has(t.id)}
+                                disabled={pending}
+                                aria-label={zh ? `启用 ${t.title}` : `Enable ${t.title}`}
+                                onChange={(e) => {
+                                    const next = new Set(enabledAuthTests)
+                                    if (e.target.checked) next.add(t.id)
+                                    else next.delete(t.id)
+                                    save(authTestsEnabledPreferenceKey, [...next])
+                                }}
+                            />
+                            <span className="settings-example">{t.title}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+function SettingItem({
+    settingKey,
+    schema,
+    values,
+    drafts,
+    setDrafts,
+    save,
+    setPending,
+    pending,
+    zh,
+    locale,
+    selectedExamples,
+    setSelectedExamples,
+    proxy,
+    target,
+    setStatus
+}: {
+    settingKey: string
+    schema: SettingSchema
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    setPending: (pending: boolean) => void
+    pending: boolean
+    zh: boolean
+    locale: 'en' | 'zh'
+    selectedExamples: Record<string, string>
+    setSelectedExamples: React.Dispatch<React.SetStateAction<Record<string, string>>>
+    proxy: VscodeProxy
+    target?: CaptureTarget
+    setStatus: (s: string) => void
+}) {
+    const value = values[settingKey]
+    const description = preferenceDescriptions[settingKey]?.[locale] ?? ''
+    const noiseGroup = settingKey.startsWith('filter.')
+        ? NOISE_GROUPS.find((group) => settingKey === `filter.${group.id}`)
+        : undefined
+    const patternsKey = noiseGroup ? noisePatternsPreferenceKey(noiseGroup.id) : undefined
+    const enabledPatterns = new Set(
+        noiseGroup
+            ? (Array.isArray(values[patternsKey!])
+                  ? (values[patternsKey!] as string[])
+                  : Boolean(value)
+                    ? noiseGroup.tokens
+                    : []
+              ).filter((token) => noiseGroup.tokens.includes(token))
+            : []
+    )
+    const selectedExample = noiseGroup ? selectedExamples[noiseGroup.id] : undefined
+    const text =
+        drafts[settingKey] ??
+        (schema.type === 'array'
+            ? ((value as string[]) ?? []).join('\n')
+            : schema.type === 'object'
+              ? JSON.stringify(value, null, 2)
+              : String(value))
+    return (
+        <div className="settings-field" key={settingKey}>
+            <label htmlFor={`setting-${settingKey}`}>
+                {settingsCatalog[settingKey]?.[locale] ?? settingKey}
+            </label>
+            <p className="settings-description muted" id={`description-${settingKey}`}>
+                {description}
+            </p>
+            {noiseGroup ? (
+                <input
+                    id={`setting-${settingKey}`}
+                    aria-describedby={`description-${settingKey}`}
+                    type="checkbox"
+                    checked={enabledPatterns.size === noiseGroup.tokens.length}
+                    ref={(element) => {
+                        if (element)
+                            element.indeterminate =
+                                enabledPatterns.size > 0 &&
+                                enabledPatterns.size < noiseGroup.tokens.length
+                    }}
+                    disabled={pending}
+                    onChange={(e) =>
+                        save(patternsKey!, e.target.checked ? [...noiseGroup.tokens] : [])
+                    }
+                />
+            ) : schema.type === 'boolean' ? (
+                <input
+                    id={`setting-${settingKey}`}
+                    aria-describedby={`description-${settingKey}`}
+                    type="checkbox"
+                    checked={Boolean(value)}
+                    disabled={pending}
+                    onChange={(e) => save(settingKey, e.target.checked)}
+                />
+            ) : (
+                <>
+                    {schema.enum ? (
+                        <select
+                            id={`setting-${settingKey}`}
+                            aria-describedby={`description-${settingKey}`}
+                            value={String(value)}
+                            disabled={pending}
+                            onChange={(e) => save(settingKey, e.target.value)}
+                        >
+                            {schema.enum.map((option) => (
+                                <option key={option} value={option}>
+                                    {settingKey === 'mcp.analysisTrigger'
+                                        ? option === 'auto'
+                                            ? zh
+                                                ? '自动'
+                                                : 'Auto'
+                                            : zh
+                                              ? '手动'
+                                              : 'Manual'
+                                        : settingKey === 'mcp.analysisMode'
+                                          ? option === 'off'
+                                              ? zh
+                                                  ? '关闭'
+                                                  : 'Off'
+                                              : option === 'metadata'
+                                                ? zh
+                                                    ? '元数据和请求头'
+                                                    : 'Metadata and headers'
+                                                : zh
+                                                  ? '完整请求和响应'
+                                                  : 'Full request and response'
+                                          : settingKey === 'mcp.analysisScope'
+                                            ? option === 'targets'
+                                                ? zh
+                                                    ? '仅目标'
+                                                    : 'Targets'
+                                                : zh
+                                                  ? '全部请求'
+                                                  : 'All'
+                                            : option}
+                                </option>
+                            ))}
+                        </select>
+                    ) : schema.type === 'integer' ? (
+                        <input
+                            id={`setting-${settingKey}`}
+                            aria-describedby={`description-${settingKey}`}
+                            type="number"
+                            min={schema.minimum}
+                            max={schema.maximum}
+                            value={text}
+                            onChange={(e) =>
+                                setDrafts({
+                                    ...drafts,
+                                    [settingKey]: e.target.value
+                                })
+                            }
+                        />
+                    ) : schema.type === 'string' ? (
+                        <>
+                            <input
+                                id={`setting-${settingKey}`}
+                                aria-describedby={`description-${settingKey}`}
+                                type="text"
+                                placeholder={
+                                    settingKey === 'hiddenHeaders.list'
+                                        ? 'User-Agent, Sec-Fetch-*, Sec-Ch-Ua-*'
+                                        : undefined
+                                }
+                                value={text}
+                                disabled={pending}
+                                onChange={(e) =>
+                                    setDrafts({
+                                        ...drafts,
+                                        [settingKey]: e.target.value
+                                    })
+                                }
+                            />
+                            {settingKey === 'hiddenHeaders.list' && (
+                                <small className="muted">
+                                    {zh
+                                        ? '使用 Prefix-* 按前缀匹配；否则精确匹配（不区分大小写）。留空则不隐藏任何请求头。'
+                                        : 'Use Prefix-* for prefix matching; otherwise exact (case-insensitive). Empty hides nothing.'}
+                                </small>
+                            )}
+                        </>
+                    ) : (
+                        <textarea
+                            id={`setting-${settingKey}`}
+                            aria-describedby={`description-${settingKey}`}
+                            rows={schema.type === 'object' ? 12 : 3}
+                            value={text}
+                            onChange={(e) =>
+                                setDrafts({
+                                    ...drafts,
+                                    [settingKey]: e.target.value
+                                })
+                            }
+                        />
+                    )}
+                    {schema.type === 'array' && (
+                        <small className="muted">
+                            {zh ? '每行一项' : 'One item per line'}
+                            {schema.items?.enum ? `: ${schema.items.enum.join(', ')}` : ''}
+                        </small>
+                    )}
+                    {target && settingKey === 'terminal.profiles' && (
+                        <EnvironmentPreview value={value} target={target} zh={zh} />
+                    )}
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={pending || drafts[settingKey] === undefined}
+                        onClick={() => {
+                            try {
+                                const types = Array.isArray(schema.type)
+                                    ? schema.type
+                                    : [schema.type]
+                                const parsed = types.includes('integer')
+                                    ? text.trim() === ''
+                                        ? types.includes('null')
+                                            ? null
+                                            : NaN
+                                        : Number(text)
+                                    : types.includes('string')
+                                      ? text.trim()
+                                      : types.includes('array')
+                                        ? text
+                                              .split('\n')
+                                              .map((s) => s.trim())
+                                              .filter(Boolean)
+                                        : JSON.parse(text)
+                                save(settingKey, parsed)
+                            } catch {
+                                setStatus(zh ? '请输入有效 JSON' : 'Enter valid JSON')
+                            }
+                        }}
+                    >
+                        {zh ? '保存' : 'Save'}
+                    </button>
+                </>
+            )}
+            {noiseGroup && (
+                <div className="settings-examples">
+                    <small className="muted">
+                        {zh ? '匹配的域名和扩展名示例' : 'Matching host and extension examples'}
+                    </small>
+                    <div className="settings-example-list">
+                        {noiseGroup.tokens.map((token) => (
+                            <div className="settings-example-item" key={token}>
+                                <input
+                                    type="checkbox"
+                                    checked={enabledPatterns.has(token)}
+                                    disabled={pending}
+                                    aria-label={zh ? `启用 ${token}` : `Enable ${token}`}
+                                    onChange={(e) => {
+                                        const next = new Set(enabledPatterns)
+                                        if (e.target.checked) next.add(token)
+                                        else next.delete(token)
+                                        save(patternsKey!, [...next])
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className="settings-example"
+                                    aria-expanded={selectedExample === token}
+                                    aria-controls={`filter-example-${noiseGroup.id}`}
+                                    onClick={() =>
+                                        setSelectedExamples((previous) => ({
+                                            ...previous,
+                                            [noiseGroup.id]:
+                                                previous[noiseGroup.id] === token ? '' : token
+                                        }))
+                                    }
+                                >
+                                    {token}
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                    <p
+                        className="settings-example-match muted"
+                        id={`filter-example-${noiseGroup.id}`}
+                        aria-live="polite"
+                    >
+                        {selectedExample
+                            ? `${zh ? '示例请求' : 'Example request'}: ${sampleRequest(selectedExample)} — ${
+                                  enabledPatterns.has(selectedExample)
+                                      ? zh
+                                          ? '启用此过滤器时会隐藏'
+                                          : 'hidden while this filter is enabled'
+                                      : zh
+                                        ? '停用此过滤器时会显示'
+                                        : 'shown while this filter is disabled'
+                              }`
+                            : zh
+                              ? '点击示例查看会被匹配的请求。'
+                              : 'Click an example to see a request it matches.'}
+                    </p>
+                </div>
+            )}
+            {settingKey === 'port' && (
+                <div className="settings-proxy-actions">
+                    <p className="muted">
+                        {zh
+                            ? 'VS Code 用户级代理，影响共用用户配置的窗口。跟随当前抓包端口，停止或退出时恢复原用户设置。移除仅清除用户级覆盖。HTTPS 解密需要信任 Tapline 根证书。'
+                            : 'VS Code user proxy, shared by windows using this profile. Follows the live capture port and restores the previous user setting on stop or exit. Remove clears only the user override. HTTPS decryption requires trusting the Tapline root certificate.'}
+                    </p>
+                    <p className="muted">
+                        {proxy?.canSet
+                            ? `http://127.0.0.1:${target?.port}`
+                            : zh
+                              ? '请先开始抓包'
+                              : 'Start capture first'}
+                        {' · '}
+                        {proxy?.configured
+                            ? zh
+                                ? '已配置用户代理'
+                                : 'User proxy configured'
+                            : zh
+                              ? '未配置用户代理'
+                              : 'No user proxy configured'}
+                    </p>
+                    <p className="muted">
+                        {zh ? '生效代理' : 'Effective proxy'}:{' '}
+                        {proxy?.effective || (zh ? '默认 / 系统' : 'Default / system')}
+                        {' · '}
+                        {proxy?.scope === 'user'
+                            ? zh
+                                ? '用户级'
+                                : 'User'
+                            : zh
+                              ? '工作区覆盖；请在工作区设置中修改'
+                              : 'Workspace override; edit in workspace settings'}
+                        {proxy?.effective &&
+                            !proxy.matches &&
+                            (zh ? ' · 与当前抓包端口不同' : ' · Differs from current capture port')}
+                    </p>
+                    <div className="settings-proxy-buttons" aria-busy={pending}>
+                        <button
+                            type="button"
+                            className="button"
+                            disabled={pending || !proxy?.canSet}
+                            onClick={() => {
+                                setPending(true)
+                                setStatus(zh ? '正在设置代理…' : 'Setting proxy…')
+                                vscode.postMessage({
+                                    type: 'setVSCodeProxy'
+                                })
+                            }}
+                        >
+                            {zh ? '设置 VS Code 代理' : 'Set VS Code proxy'}
+                        </button>
+                        <button
+                            type="button"
+                            className="button secondary"
+                            disabled={pending || !proxy?.configured}
+                            onClick={() => {
+                                setPending(true)
+                                setStatus(zh ? '正在移除代理…' : 'Removing proxy…')
+                                vscode.postMessage({
+                                    type: 'removeVSCodeProxy'
+                                })
+                            }}
+                        >
+                            {zh ? '移除用户级代理' : 'Remove user proxy'}
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    )
+}
+
+function SettingsCategoryGroup({
+    categoryId,
+    query,
+    title,
+    visible,
+    values,
+    drafts,
+    setDrafts,
+    save,
+    setPending,
+    pending,
+    zh,
+    locale,
+    selectedExamples,
+    setSelectedExamples,
+    proxy,
+    target,
+    setStatus
+}: {
+    categoryId: string
+    query: string
+    title?: string
+    visible: [string, unknown][]
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    setPending: (pending: boolean) => void
+    pending: boolean
+    zh: boolean
+    locale: 'en' | 'zh'
+    selectedExamples: Record<string, string>
+    setSelectedExamples: React.Dispatch<React.SetStateAction<Record<string, string>>>
+    proxy: VscodeProxy
+    target?: CaptureTarget
+    setStatus: (s: string) => void
+}) {
+    const customKeys = CUSTOM_CATEGORY_KEYS[categoryId] ?? []
+    const groupVisible = visible.filter(([k]) => {
+        if (query) return !customKeys.includes(k)
+        return settingsCatalog[k]?.category === categoryId && !customKeys.includes(k)
+    })
+    if (!groupVisible.length) {
+        if (query)
+            return (
+                <div className="settings-category-group">
+                    <p className="muted">{zh ? '没有匹配的设置' : 'No matching settings'}</p>
+                </div>
+            )
+        return null
+    }
+    const items = groupVisible.map(([key, schema]) => (
+        <SettingItem
+            key={key}
+            settingKey={key}
+            schema={schema as SettingSchema}
+            values={values}
+            drafts={drafts}
+            setDrafts={setDrafts}
+            save={save}
+            setPending={setPending}
+            pending={pending}
+            zh={zh}
+            locale={locale}
+            selectedExamples={selectedExamples}
+            setSelectedExamples={setSelectedExamples}
+            proxy={proxy}
+            target={target}
+            setStatus={setStatus}
+        />
+    ))
+    // No title means the pane heading already names the category; render bare.
+    if (!title) return <>{items}</>
+    return (
+        <div className="settings-category-group">
+            <h4 className="settings-category-title">{title}</h4>
+            {items}
+        </div>
     )
 }
 
@@ -841,4 +1052,289 @@ function sampleRequest(token: string): string {
     if (token.startsWith('.')) return `https://example.com/assets/sample${token}`
     const host = token.startsWith('*.') ? `api.${token.slice(2)}` : token
     return `https://${host}/resource`
+}
+
+function WordlistsSettings({
+    values,
+    drafts,
+    setDrafts,
+    save,
+    pending,
+    zh
+}: {
+    values: Record<string, unknown>
+    drafts: Record<string, string>
+    setDrafts: (drafts: Record<string, string>) => void
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const wordlists = (values.wordlists as Array<{ path: string; words: string[] }>) ?? []
+    const stored = new Map(wordlists.map((w) => [w.path, w.words]))
+    const customWordlists = wordlists.filter((w) => isCustom(w.path))
+    const builtinWordlists = DEFAULT_WORDLISTS.map((wl) => ({
+        ...wl,
+        words: stored.get(wl.path) ?? wl.words
+    }))
+
+    function isCustom(path: string) {
+        return !path.startsWith('builtin/')
+    }
+
+    const addWordlist = async () => {
+        const newPath = `custom/wordlist-${Date.now()}.txt`
+        const newWordlists = [...wordlists, { path: newPath, words: [] }]
+        save('wordlists', newWordlists)
+    }
+
+    const removeWordlist = (path: string) => {
+        const newWordlists = wordlists.filter((w) => w.path !== path)
+        save('wordlists', newWordlists)
+    }
+
+    const updateWordlist = (path: string, words: string[]) => {
+        if (path.startsWith('builtin/')) return // built-ins are read-only; saveWordlists filters them out
+        const existing = wordlists.find((w) => w.path === path)
+        const newWordlists = existing
+            ? wordlists.map((w) => (w.path === path ? { ...w, words } : w))
+            : [...wordlists, { path, words }]
+        save('wordlists', newWordlists)
+    }
+
+    const resetWordlists = async () => {
+        if (
+            !(await uiRequest(
+                'confirm',
+                zh ? '确定要重置所有字典为默认值吗？' : 'Reset all wordlists to defaults?'
+            ))
+        )
+            return
+        save('wordlists', DEFAULT_WORDLISTS)
+    }
+
+    return (
+        <Section id="wordlists" title={zh ? '字典列表' : 'Wordlists'}>
+            <p className="settings-description muted">
+                {zh
+                    ? '管理用于模糊测试的自定义字典。内置字典是只读的，但在模糊测试视图中可用。'
+                    : 'Manage custom wordlists for fuzzing. Built-in wordlists are read-only but available in the Fuzz view.'}
+            </p>
+            {customWordlists.length > 0 && (
+                <div className="settings-category-group">
+                    <h4 className="settings-category-title">
+                        {zh ? '自定义字典' : 'Custom wordlists'}
+                    </h4>
+                    {customWordlists.map((wl) => (
+                        <div key={wl.path} className="settings-field">
+                            <div className="settings-row">
+                                <label htmlFor={`wordlist-${wl.path}`}>{wl.path}</label>
+                                <button
+                                    type="button"
+                                    className="button secondary"
+                                    disabled={pending}
+                                    onClick={() => {
+                                        setDrafts({
+                                            ...drafts,
+                                            [`wordlists:${wl.path}`]: wl.words.join('\n')
+                                        })
+                                    }}
+                                >
+                                    {zh ? '编辑' : 'Edit'}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="button secondary"
+                                    disabled={pending}
+                                    onClick={() => removeWordlist(wl.path)}
+                                >
+                                    {zh ? '删除' : 'Remove'}
+                                </button>
+                            </div>
+                            {drafts[`wordlists:${wl.path}`] !== undefined && (
+                                <div className="settings-row">
+                                    <textarea
+                                        id={`wordlist-${wl.path}`}
+                                        value={drafts[`wordlists:${wl.path}`]}
+                                        onChange={(e) =>
+                                            setDrafts({
+                                                ...drafts,
+                                                [`wordlists:${wl.path}`]: e.target.value
+                                            })
+                                        }
+                                        rows={5}
+                                        style={{
+                                            width: '100%',
+                                            fontFamily: 'monospace',
+                                            fontSize: '12px'
+                                        }}
+                                        disabled={pending}
+                                    />
+                                    <div className="settings-row">
+                                        <button
+                                            type="button"
+                                            className="button"
+                                            disabled={pending}
+                                            onClick={() => {
+                                                const words = drafts[`wordlists:${wl.path}`]
+                                                    .split('\n')
+                                                    .filter(Boolean)
+                                                updateWordlist(wl.path, words)
+                                                const next = { ...drafts }
+                                                delete next[`wordlists:${wl.path}`]
+                                                setDrafts(next)
+                                            }}
+                                        >
+                                            {zh ? '保存' : 'Save'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="button secondary"
+                                            disabled={pending}
+                                            onClick={() => {
+                                                const next = { ...drafts }
+                                                delete next[`wordlists:${wl.path}`]
+                                                setDrafts(next)
+                                            }}
+                                        >
+                                            {zh ? '取消' : 'Cancel'}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
+            {builtinWordlists.length > 0 && (
+                <div className="settings-category-group">
+                    <h4 className="settings-category-title">
+                        {zh ? '内置字典' : 'Built-in wordlists'}
+                    </h4>
+                    {builtinWordlists.map((wl) => {
+                        return (
+                            <div key={wl.path} className="settings-field">
+                                <div className="settings-row">
+                                    <span>
+                                        {wl.path} ({wl.words.length} {zh ? '载荷' : 'payloads'})
+                                    </span>
+                                </div>
+                            </div>
+                        )
+                    })}
+                </div>
+            )}
+            <div className="settings-row">
+                <button
+                    type="button"
+                    className="button secondary"
+                    disabled={pending}
+                    onClick={addWordlist}
+                >
+                    {zh ? '添加字典…' : 'Add wordlist…'}
+                </button>
+                <button
+                    type="button"
+                    className="button secondary"
+                    disabled={pending}
+                    onClick={resetWordlists}
+                >
+                    {zh ? '重置为默认值' : 'Reset to defaults'}
+                </button>
+            </div>
+        </Section>
+    )
+}
+
+const WAF_LABELS: Record<string, { en: string; zh: string }> = {
+    'security::waf.padding': { en: 'Body / param padding', zh: 'Body / 参数填充' },
+    'security::waf.headers': { en: 'Extra / duplicate headers', zh: '额外 / 重复请求头' },
+    'security::waf.content-type': { en: 'Content-type switch', zh: 'Content-Type 切换' },
+    'security::waf.transfer-encoding': {
+        en: 'Transfer-encoding / smuggling',
+        zh: '传输编码 / 走私'
+    },
+    'security::waf.encoding': { en: 'Query / path encoding', zh: '查询 / 路径编码' },
+    'security::waf.protocol': { en: 'Protocol downgrade', zh: '协议降级' }
+}
+const BYPASS403_LABELS: Record<string, { en: string; zh: string }> = {
+    'security::bypass403.path': { en: 'Path traversal', zh: '路径遍历' },
+    'security::bypass403.method': { en: 'Method override', zh: '方法覆盖' },
+    'security::bypass403.header': { en: 'Header injection', zh: '请求头注入' },
+    'security::bypass403.ip': { en: 'Client IP spoof', zh: '客户端 IP 欺骗' },
+    'security::bypass403.host': { en: 'Host override', zh: 'Host 覆盖' },
+    'security::bypass403.encoding': { en: 'Encoding tricks', zh: '编码技巧' },
+    'security::bypass403.case': { en: 'Case variation', zh: '大小写变体' },
+    'security::bypass403.original': { en: 'Original request', zh: '原始请求' }
+}
+
+function SecurityModuleSection({
+    module,
+    title,
+    masterKey,
+    enabledKey,
+    tests,
+    labels,
+    values,
+    save,
+    pending,
+    zh
+}: {
+    module: string
+    title: string
+    masterKey: string
+    enabledKey: string
+    tests: string[]
+    labels: Record<string, { en: string; zh: string }>
+    values: Record<string, unknown>
+    save: (key: string, value: unknown) => void
+    pending: boolean
+    zh: boolean
+}) {
+    const enabled = new Set((values[enabledKey] as string[] | undefined) ?? tests)
+    const masterOn = Boolean(values[masterKey])
+    const enabledCount = tests.filter((t) => enabled.has(t)).length
+    const toggleMaster = (on: boolean) => save(masterKey, on)
+    const toggleTest = (id: string, checked: boolean) => {
+        const next = new Set(enabled)
+        if (checked) next.add(id)
+        else next.delete(id)
+        save(enabledKey, [...next])
+    }
+    const labelOf = (id: string) => labels[id]?.[zh ? 'zh' : 'en'] ?? id
+    return (
+        <div className="settings-field">
+            <label htmlFor={`security-module-${module}`}>
+                {zh ? '模块' : 'Module'} — {module} ({title})
+            </label>
+            <p className="settings-description muted">
+                {zh
+                    ? `${enabledCount}/${tests.length} 项已启用`
+                    : `${enabledCount}/${tests.length} enabled`}
+            </p>
+            <input
+                id={`security-module-${module}`}
+                type="checkbox"
+                aria-label={zh ? `启用 ${module}` : `Enable ${module}`}
+                checked={masterOn}
+                disabled={pending}
+                onChange={(e) => toggleMaster(e.target.checked)}
+            />
+            <div className="settings-examples">
+                <div className="settings-example-list">
+                    {tests.map((id) => (
+                        <div className="settings-example-item" key={id}>
+                            <input
+                                type="checkbox"
+                                checked={enabled.has(id)}
+                                disabled={pending}
+                                aria-label={labelOf(id)}
+                                onChange={(e) => toggleTest(id, e.target.checked)}
+                            />
+                            <span className="settings-example">{labelOf(id)}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
 }

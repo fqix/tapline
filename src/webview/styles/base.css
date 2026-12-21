@@ -9,6 +9,7 @@
     --border-faint: var(--vscode-tree-tableColumnsBorder, rgba(128, 128, 128, 0.18));
     --ok: var(--vscode-testing-iconPassed, #2ea043);
     --redirect: var(--vscode-charts-blue, #3794ff);
+    --info: var(--vscode-charts-cyan, #22b8cf);
     --warn: var(--vscode-charts-orange, #d18616);
     --bad: var(--vscode-errorForeground, #f14c4c);
     --row: 22px;
@@ -144,6 +145,89 @@ button {
     border-color: var(--vscode-inputOption-activeBorder, transparent);
     color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
 }
+.capture-start .codicon {
+    color: var(--vscode-foreground, #cccccc);
+    opacity: 0.6;
+}
+.capture-stop .codicon {
+    color: var(--testing-icon-failed, #f44336);
+}
+.intercept-button .codicon {
+    color: var(--charts-blue, #007acc);
+}
+.clear-traffic .codicon {
+    color: var(--vscode-foreground, #cccccc);
+    opacity: 0.6;
+}
+
+/* ---- grouped filter dropdowns ---- */
+.dropdown-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    min-width: 0;
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.1));
+    color: var(--vscode-foreground);
+    font-size: var(--font-size-small);
+    cursor: pointer;
+}
+.dropdown-button:hover {
+    background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+.dropdown-button.active {
+    background: var(--vscode-inputOption-activeBackground, rgba(0, 120, 212, 0.4));
+    border-color: var(--vscode-inputOption-activeBorder, transparent);
+    color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
+}
+.dropdown-button .codicon {
+    font-size: 11px;
+}
+.dropdown-menu {
+    position: fixed;
+    z-index: 20000;
+    min-width: 130px;
+    padding: 3px 0;
+    border: 1px solid var(--vscode-editorWidget-border, var(--border));
+    border-radius: var(--radius);
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.35));
+    font-size: var(--font-size-small);
+    outline: none;
+}
+.dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 10px;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+}
+.dropdown-item:hover {
+    background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15));
+}
+.dropdown-item.highlighted {
+    background: var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.3));
+}
+.dropdown-item.selected {
+    font-weight: 600;
+}
+.dropdown-item .check {
+    margin-left: auto;
+    opacity: 0.7;
+}
+.dropdown-item .codicon {
+    font-size: 11px;
+}
+
 .link {
     padding: 0;
     border: none;
@@ -266,6 +350,9 @@ button {
 .status.pending .codicon {
     font-size: 12px;
 }
+.status.s1 .codicon {
+    color: var(--vscode-charts-cyan, #22b8cf);
+}
 .status.s2 .codicon {
     color: var(--ok);
 }
@@ -317,6 +404,9 @@ button {
 }
 .note.error {
     border-left-color: var(--bad);
+}
+.note.notice {
+    border-left-color: var(--info);
 }
 .error-text {
     color: var(--bad);
@@ -420,6 +510,14 @@ input[type='checkbox'] {
     margin: 0 2px;
     background: var(--border);
 }
+.capture-group {
+    display: inline-flex;
+    gap: 2px;
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.1));
+}
 .status.paused .codicon {
     color: var(--warn);
     font-size: 12px;
@@ -446,14 +544,13 @@ input[type='checkbox'] {
     position: relative;
 }
 .filter-help {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: 5;
+    position: fixed;
+    z-index: 1000;
     width: 360px;
     max-width: 80vw;
-    margin-top: 4px;
-    padding: 8px 10px;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 10px 12px;
     border: 1px solid var(--vscode-editorWidget-border, var(--border));
     border-radius: var(--radius);
     background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
@@ -757,4 +854,52 @@ input[type='checkbox'] {
 .env-runtime .env-table,
 .env-legend .env-table {
     margin-top: 6px;
+}
+.hidden-headers-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--vscode-inputValidation-infoBorder, var(--border));
+    border-radius: var(--radius);
+    background: var(--vscode-inputValidation-infoBackground, transparent);
+    font-size: var(--font-size-small);
+}
+.hidden-headers-notice .button {
+    margin-left: auto;
+    padding: 1px 8px;
+}
+
+/* ---- Security Tests collapsible section row helpers ---- */
+.settings-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    max-width: 720px;
+}
+.settings-row input[type='text'] {
+    width: 160px;
+    flex-shrink: 0;
+}
+.settings-muted {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--font-size-small);
+}
+.settings-error {
+    color: var(--vscode-inputValidation-errorForeground, #f48771);
+    font-size: var(--font-size-small);
+    margin: 2px 0 0;
+}
+.settings-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.settings-checkbox input[type='checkbox'] {
+    width: auto;
+    margin: 0;
 }

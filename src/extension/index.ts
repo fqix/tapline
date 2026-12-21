@@ -16,10 +16,21 @@ import {
     toHAR,
     type ComposeRequest,
     type HighlightColor,
+    type ProjectMeta,
     type Session,
     type Transaction
 } from '../shared/model'
 import { AgentClient } from './client'
+import {
+    createProject,
+    deleteProject,
+    getActiveProjectId,
+    listProjects,
+    loadProject,
+    projectHosts,
+    saveProject,
+    setActiveProjectId
+} from './projects'
 import { ComparisonDocuments } from './providers/comparisonDocuments'
 import { TransactionDocuments } from './providers/transactionDocuments'
 import { CaptureEnvironment } from './environment/captureEnvironment'
@@ -27,6 +38,7 @@ import { CapturedBrowser } from './environment/capturedBrowser'
 import { CertificateTrust } from './environment/certificateTrust'
 import { ProtoIndex } from './environment/protoIndex'
 import { TrafficView, type TrafficNode } from './views/trafficView'
+import { StatsView } from './views/statsView'
 import { TrafficPanel, type PanelActions } from './panels/trafficPanel'
 import { composeDraft, type ComposeDraft } from '../webview/types/messages'
 import { configureMcp } from './commands/mcp'
@@ -51,7 +63,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             `Settings storage did not keep: ${preferences.unsaved.join(', ')}. They fall back to their defaults.`
         )
     const certificate = new CertificateTrust(client)
-    const view = new TrafficView(client, certificate)
+    const view = new TrafficView(client, async () => {
+        const { projects, activeId } = await listProjects(context)
+        return projects.map((p) => ({
+            id: p.id,
+            name: p.name,
+            active: p.id === activeId
+        }))
+    })
+    void view.refreshProjects()
+    const statsView = new StatsView(client, view.view, (id: string) => projectHosts(context, id))
+    context.subscriptions.push(
+        statsView,
+        vscode.window.registerWebviewViewProvider('tapline.stats', statsView)
+    )
     const documents = new TransactionDocuments(client)
     const comparisons = new ComparisonDocuments()
     const environment = new CaptureEnvironment(context, client)
@@ -220,7 +245,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         sendContext,
         replay: (id) => replay(byId(id)),
         compose,
-        fuzz: (request) => client!.compose(request),
+        fuzz: (request, options) => client!.compose(request, options),
         openText: async (id) => void (await openText(byId(id))),
         openBody: async (id, side) =>
             void (await vscode.window.showTextDocument(
@@ -291,6 +316,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     let starting: Promise<boolean> | undefined
     const sync = () => {
         void vscode.commands.executeCommand('setContext', 'tapline.running', client!.running)
+        void vscode.commands.executeCommand('setContext', 'tapline.isCapturing', client!.running)
+        void vscode.commands.executeCommand(
+            'setContext',
+            'tapline.hasTraffic',
+            client!.transactions.size > 0
+        )
         void vscode.commands.executeCommand('setContext', 'tapline.starting', !!starting)
         void vscode.commands.executeCommand(
             'setContext',
@@ -416,7 +447,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             )
         )
     })
-    command('tapline.toggleRecording', () => client!.setRecording(!client!.recording))
     command('tapline.startIntercepting', () => client!.setIntercepting(true))
     command('tapline.stopIntercepting', () => client!.setIntercepting(false))
     command('tapline.clear', clearAllTraffic)
@@ -476,9 +506,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     })
     command('tapline.openHost', (node?: TrafficNode) => {
         if (node?.kind === 'host') panel.showHost(node.host)
-    })
-    command('tapline.openTarget', (node?: TrafficNode) => {
-        if (node?.kind === 'targetToken') panel.showTarget(node.token)
     })
     for (const [name, action] of Object.entries({
         compareOriginal,
@@ -594,12 +621,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
             await preferences.update('targets', [...targets, node.host])
     })
     command('tapline.unsetTarget', async (node?: TrafficNode) => {
-        const token =
-            node?.kind === 'targetToken'
-                ? node.token
-                : node?.kind === 'host'
-                  ? node.host
-                  : undefined
+        const token = node?.kind === 'host' ? node.host : undefined
         if (!token) return
         const targets = preferences
             .get<string[]>('targets', [])
@@ -645,6 +667,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     })
     command('tapline.clearSingleSession', dropSingleSession)
     command('tapline.clearCapturedSession', dropSingleSession)
+    command('tapline.session.rename', async (node?: TrafficNode) => {
+        const target = view.nodeForCommand(node)
+        if (!target || target.kind !== 'session') return
+        const session = client!.sessions().find((s) => s.id === target.id)
+        if (!session) return
+        const newName = await vscode.window.showInputBox({
+            title: vscode.l10n.t('Rename session'),
+            value: session.name
+        })
+        if (!newName || !newName.trim()) return
+        await panel.renameSession(target.id, newName.trim())
+    })
+    command('tapline.session.delete', async (node?: TrafficNode) => {
+        const target = view.nodeForCommand(node)
+        if (!target || target.kind !== 'session') return
+        await panel.deleteSession(target.id)
+    })
     command('tapline.compose', (node?: TrafficNode) => {
         const t = one(node)
         panel.showPane('composer', t && t.scheme !== 'connect' ? composeDraft(t) : undefined)
@@ -701,6 +740,140 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.settings', (draft?: ComposeDraft) => settingsPanel.show(draft))
     command('tapline.rules', () => panel.showPane('rules'))
     command('tapline.stats', () => panel.showPane('stats'))
+    command('tapline.project.create', async () => {
+        const name = await vscode.window.showInputBox({
+            title: vscode.l10n.t('New project name'),
+            prompt: vscode.l10n.t('Enter a name for the project')
+        })
+        if (!name || !name.trim()) return
+        await panel.createProject(name.trim())
+        await refreshProjects()
+    })
+
+    const refreshProjects = async () => {
+        const { projects, activeId } = await listProjects(context)
+        view.setProjects(
+            projects.map((p) => ({ id: p.id, name: p.name, active: p.id === activeId }))
+        )
+    }
+
+    /** The selected project node when the command was invoked from the tree, else undefined. */
+    const asProject = (
+        node?: TrafficNode
+    ): { kind: 'project'; id: string; name: string } | undefined =>
+        node?.kind === 'project'
+            ? (node as { kind: 'project'; id: string; name: string })
+            : undefined
+    const projectNodeId = (node?: TrafficNode) => asProject(node)?.id
+
+    command('tapline.project.load', async (node?: TrafficNode) => {
+        const id = projectNodeId(node)
+        if (!id) {
+            const { projects } = await listProjects(context)
+            if (!projects.length) {
+                void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+                return
+            }
+            const picks = projects.map((p) => ({
+                label: p.name,
+                description: p.id,
+                id: p.id
+            }))
+            const pick = await vscode.window.showQuickPick(picks, {
+                title: vscode.l10n.t('Load project')
+            })
+            if (!pick) return
+            // pick.id may be undefined when the picker returns a label-only item; fall back to label match.
+            const chosen = pick.id ?? projects.find((p) => p.name === pick.label)?.id
+            if (!chosen) return
+            await panel.loadProject(chosen)
+            await refreshProjects()
+            return
+        }
+        await panel.loadProject(id)
+        await refreshProjects()
+    })
+    command('tapline.project.rename', async (node?: TrafficNode) => {
+        const id = projectNodeId(node)
+        if (!id) {
+            const { projects } = await listProjects(context)
+            if (!projects.length) {
+                void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+                return
+            }
+            const picks = projects.map((p) => ({
+                label: p.name,
+                description: p.id,
+                id: p.id
+            }))
+            const pick = await vscode.window.showQuickPick(picks, {
+                title: vscode.l10n.t('Rename project')
+            })
+            if (!pick) return
+            const chosen = pick.id ?? projects.find((p) => p.name === pick.label)?.id
+            if (!chosen) return
+            const newName = await vscode.window.showInputBox({
+                title: vscode.l10n.t('New project name'),
+                value: pick.label
+            })
+            if (!newName || !newName.trim()) return
+            await panel.renameProject(chosen, newName.trim())
+            await refreshProjects()
+            return
+        }
+        const newName = await vscode.window.showInputBox({
+            title: vscode.l10n.t('New project name'),
+            value: asProject(node)!.name
+        })
+        if (!newName || !newName.trim()) return
+        await panel.renameProject(id, newName.trim())
+        await refreshProjects()
+    })
+    command('tapline.project.delete', async (node?: TrafficNode) => {
+        const id = projectNodeId(node)
+        if (!id) {
+            const { projects } = await listProjects(context)
+            if (!projects.length) {
+                void vscode.window.showInformationMessage(vscode.l10n.t('No projects'))
+                return
+            }
+            const picks = projects.map((p) => ({
+                label: p.name,
+                description: p.id,
+                id: p.id
+            }))
+            const pick = await vscode.window.showQuickPick(picks, {
+                title: vscode.l10n.t('Delete project')
+            })
+            if (!pick) return
+            const chosen = pick.id ?? projects.find((p) => p.name === pick.label)?.id
+            if (!chosen) return
+            const confirmed = await vscode.window.showWarningMessage(
+                vscode.l10n.t('Delete project "{0}"? This cannot be undone.', chosen),
+                { modal: true },
+                vscode.l10n.t('Delete'),
+                vscode.l10n.t('Cancel')
+            )
+            if (confirmed !== vscode.l10n.t('Delete')) return
+            await panel.deleteProject(chosen)
+            await refreshProjects()
+            return
+        }
+        const confirmed = await vscode.window.showWarningMessage(
+            vscode.l10n.t('Delete project "{0}"? This cannot be undone.', asProject(node)!.name),
+            { modal: true },
+            vscode.l10n.t('Delete'),
+            vscode.l10n.t('Cancel')
+        )
+        if (confirmed !== vscode.l10n.t('Delete')) return
+        await panel.deleteProject(id)
+        await refreshProjects()
+    })
+    command('tapline.project.save', async () => {
+        if (!panel) return
+        await panel.saveProject()
+        await refreshProjects()
+    })
     command('tapline.addBreakpoint', async (node?: TrafficNode) => {
         const t = one(node)
         const url = t ? new URL(t.url) : undefined

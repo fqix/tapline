@@ -191,6 +191,12 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.emit('event', { type: 'reset' })
     }
 
+    /** Import captured requests (e.g. from a saved project) into this engine so they survive
+     *  resyncs and are treated as normal captured traffic. */
+    importTransactions(transactions: Transaction[]) {
+        for (const t of transactions) this.add(t)
+    }
+
     annotate(id: string, patch: { note?: string; color?: HighlightColor | null }) {
         const t = this.transactions.get(id)
         if (!t) throw new Error('This request is no longer available.')

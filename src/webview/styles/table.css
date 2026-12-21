@@ -1,19 +1,21 @@
 /* Toolbar, split layout and the windowed sequence grid. */
 .toolbar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 4px 6px;
     flex: none;
     min-height: 34px;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    white-space: nowrap;
 }
-.toolbar .chips {
+.toolbar .filter-groups {
     display: inline-flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
 }
 .toolbar .count {
     font-variant-numeric: tabular-nums;
@@ -270,9 +272,6 @@ body.resizing-column {
 .grid-row.selected.param-hit .param-hit-icon {
     color: inherit;
 }
-.grid-row.target-hit .target-hit-icon {
-    color: var(--ok);
-}
 .grid-row.ai-finding {
     box-shadow: inset 2px 0 var(--bad);
 }
@@ -300,20 +299,37 @@ body.resizing-column {
 .grid-row .ai-analyzing-icon {
     color: var(--vscode-charts-blue, #3794ff);
 }
-.grid-row.selected.target-hit .target-hit-icon {
-    color: inherit;
-}
 .grid-row .seq,
-.grid-row .c-proto {
+.grid-row .c-proto,
+.grid-row .c-server,
+.grid-row .c-start,
+.grid-row .c-duration,
+.grid-row .c-size {
     color: var(--vscode-descriptionForeground);
 }
 .grid-row.selected .seq,
-.grid-row.selected .c-proto {
+.grid-row.selected .c-proto,
+.grid-row.selected .c-server,
+.grid-row.selected .c-start,
+.grid-row.selected .c-duration,
+.grid-row.selected .c-size {
     color: inherit;
+}
+.grid-row.selected > span:first-child {
+    border-left: 3px solid var(--vscode-focusBorder, #007acc);
+    padding-left: 5px;
 }
 .grid-row .dim {
     margin-right: 4px;
 }
 .grid-row .slot-empty {
     visibility: hidden;
+}
+
+/* Capture toggle: green when stopped (start), red when capturing (stop). */
+.toolbar .icon-button.capture-toggle {
+    color: var(--vscode-charts-green);
+}
+.toolbar .icon-button.capture-toggle.active {
+    color: var(--vscode-list-errorForeground);
 }

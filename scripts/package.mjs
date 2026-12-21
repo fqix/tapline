@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Produce platform-specific VSIX files: `node scripts/package.mjs [--all | --target darwin-arm64 ...]`.
 // Each VSIX carries only its own sing-box build under core/.
+// The core is built (recording each target's hash into src/core/coreHash.ts) before
+// esbuild bundles the extension so verifyCore can authenticate the binary against a
+// hash that travels with the extension code.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -23,11 +26,16 @@ const targets = values.all
 const run = (command, args, options = {}) =>
     execFileSync(command, args, { cwd: ROOT, stdio: 'inherit', ...options })
 
+// Build every target in one pass: build-core.mjs records each target's sha256 into
+// src/core/coreHash.ts, which esbuild bundles next so verifyCore can authenticate each
+// binary against the hash that travels with the extension code.
+run('node', ['scripts/build-core.mjs', ...targets.flatMap((target) => ['--target', target])])
+
 run('node', ['esbuild.mjs'])
+
 mkdirSync(join(ROOT, 'core'), { recursive: true })
 for (const target of targets) {
     const source = join(ROOT, 'core', target)
-    if (!existsSync(source)) run('node', ['scripts/build-core.mjs', '--target', target])
     const staged = []
     try {
         for (const name of readdirSync(source)) {

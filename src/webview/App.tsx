@@ -1,7 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Composer, emptyDraft } from './components/Composer'
 import { emptyFuzzDraft } from './components/Fuzzer'
-import { HostOverview } from './components/Overview'
 import { Inspector } from './components/Inspector'
 import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
@@ -12,7 +11,6 @@ import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
 import { useTraffic } from './hooks/useTraffic'
 import { isNoise } from '../shared/noise'
-import { isTargetRequest } from '../shared/targets'
 import {
     defaultSort,
     matches,
@@ -58,13 +56,16 @@ export function App() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        hiddenHeaders,
+        setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
         oob,
         oobStart,
         oobStop,
         intercepting,
-        setIntercepting
+        setIntercepting,
+        captureRunning
     } = useTraffic()
     const [layout, setLayoutState] = useState<Layout>(() => state().layout ?? 'stacked')
     const [sort, setSort] = useState<Sort>(defaultSort)
@@ -107,28 +108,25 @@ export function App() {
             ? remote.ids
             : new Set<string>()
         : undefined
+    const oobHosts = useMemo(() => {
+        if (!oob.url) return []
+        try {
+            return [new URL(oob.url).hostname]
+        } catch {
+            return [oob.url.replace(/^https?:\/\//, '').split(/[/:?#]/)[0]].filter(Boolean)
+        }
+    }, [oob.url])
     const visible = useMemo(
         () =>
             sortRows(
                 [...rows.values()].filter(
                     (row) =>
                         !isNoise(row.host, row.path, noise) &&
-                        matches(row, deferred, terms, remoteIds)
+                        matches(row, deferred, terms, remoteIds, oobHosts)
                 ),
                 sort
             ),
-        [rows, deferred, terms, remoteIds, sort, noise]
-    )
-    const hostRows = useMemo(
-        () =>
-            deferred.host
-                ? [...rows.values()].filter((r) =>
-                      deferred.hostTarget
-                          ? isTargetRequest(r.host, r.path, [deferred.host!])
-                          : r.host === deferred.host
-                  )
-                : [],
-        [rows, deferred.host, deferred.hostTarget]
+        [rows, deferred, terms, remoteIds, sort, noise, oobHosts]
     )
     const setLayout = (next: Layout) => {
         setLayoutState(next)
@@ -200,7 +198,7 @@ export function App() {
         (host: string) => {
             setFilters((current) => resetFilters(current, { host }))
             onSelect(undefined)
-            setPane('inspector')
+            setPane('stats')
         },
         [setFilters, onSelect, setPane]
     )
@@ -232,6 +230,8 @@ export function App() {
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
                 oobUrl={oob.url}
+                hiddenHeaders={hiddenHeaders}
+                onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
                 below={
                     <>
                         {draft && (
@@ -255,7 +255,13 @@ export function App() {
                 }
             />
         ) : pane === 'stats' ? (
-            <Stats rows={visible} onSelect={focusRow} onHost={showHost} onClose={closePane} />
+            <Stats
+                rows={visible}
+                onSelect={focusRow}
+                onHost={showHost}
+                onClose={closePane}
+                host={filters.host}
+            />
         ) : authorizerDetail ? (
             <Matrix
                 request={composeRequest(composeDraft(authorizerDetail))}
@@ -284,11 +290,12 @@ export function App() {
                 sessions={sessions}
                 matrixResults={matrixResults}
                 runMatrix={runMatrix}
+                hiddenHeaders={hiddenHeaders}
+                onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
+                onEnableHiddenHeaders={() => setHiddenHeadersEnabled(true)}
             />
         ) : selected && rows.has(selected) ? (
             <div className="empty">…</div>
-        ) : filters.host ? (
-            <HostOverview host={filters.host} rows={hostRows} />
         ) : (
             <div className="empty">{t('selectRow')}</div>
         )
@@ -309,24 +316,36 @@ export function App() {
                 onClearSelection={() => onSelect(undefined)}
                 oob={oob}
                 authDraft={draft}
-                intercepting={intercepting}
-                onIntercepting={setIntercepting}
+                hiddenHeaders={hiddenHeaders}
+                onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}
+                captureRunning={captureRunning}
             />
             <SplitPane
                 layout={layout}
                 first={
-                    <SequenceTable
-                        rows={visible}
-                        total={rows.size}
-                        selected={selected}
-                        selection={selection}
-                        onSelect={onSelect}
-                        sort={sort}
-                        onSort={setSort}
-                        focus={focus}
-                        targets={deferred.targets}
-                        onClearFilters={clearFilters}
-                    />
+                    <div
+                        style={{
+                            flex: 1,
+                            minHeight: 0,
+                            // The table must be a flex item to get a bounded height; without
+                            // this column container .sequence's flex:1 never applies and the
+                            // list grows past the pane instead of scrolling.
+                            display: 'flex',
+                            flexDirection: 'column'
+                        }}
+                    >
+                        <SequenceTable
+                            rows={visible}
+                            total={rows.size}
+                            selected={selected}
+                            selection={selection}
+                            onSelect={onSelect}
+                            sort={sort}
+                            onSort={setSort}
+                            focus={focus}
+                            onClearFilters={clearFilters}
+                        />
+                    </div>
                 }
                 second={second}
             />

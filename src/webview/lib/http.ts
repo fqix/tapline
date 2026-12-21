@@ -1,5 +1,5 @@
 // Pure helpers for the Contents sub-views: raw messages, hex dumps, cookies, forms.
-import type { Headers, Transaction } from '../../shared/model'
+import { formatTime, type Headers, type Transaction } from '../../shared/model'
 
 export function contentType(headers: Headers): string {
     return (
@@ -184,7 +184,7 @@ export function jwtClaims(payload: unknown, labels: Record<string, string>): Jwt
     const claims = payload as Record<string, unknown>
     const time = (value: unknown) => {
         const at = seconds(value)
-        return at === undefined ? undefined : new Date(at * 1000).toLocaleString()
+        return at === undefined ? undefined : formatTime(at * 1000)
     }
     const text = (value: unknown) =>
         Array.isArray(value)

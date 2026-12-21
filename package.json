@@ -53,6 +53,12 @@
                     "id": "tapline.traffic",
                     "name": "%view.traffic%",
                     "contextualTitle": "%view.traffic.title%"
+                },
+                {
+                    "id": "tapline.stats",
+                    "name": "%view.stats%",
+                    "contextualTitle": "%view.stats.title%",
+                    "type": "webview"
                 }
             ]
         },
@@ -83,7 +89,7 @@
                 "title": "%command.start%",
                 "enablement": "!tapline.starting",
                 "category": "Tapline",
-                "icon": "$(play)"
+                "icon": "media/start-capture.svg"
             },
             {
                 "command": "tapline.stop",
@@ -92,16 +98,10 @@
                 "icon": "$(debug-stop)"
             },
             {
-                "command": "tapline.toggleRecording",
-                "title": "%command.toggleRecording%",
-                "category": "Tapline",
-                "icon": "$(record)"
-            },
-            {
                 "command": "tapline.startIntercepting",
                 "title": "%command.startIntercepting%",
                 "category": "Tapline",
-                "icon": "$(debug-continue)"
+                "icon": "media/start-intercepting.svg"
             },
             {
                 "command": "tapline.stopIntercepting",
@@ -113,7 +113,7 @@
                 "command": "tapline.clear",
                 "title": "%command.clear%",
                 "category": "Tapline",
-                "icon": "$(clear-all)"
+                "icon": "media/clear-traffic.svg"
             },
             {
                 "command": "tapline.open",
@@ -176,7 +176,7 @@
                 "command": "tapline.openBrowser",
                 "title": "%command.openBrowser%",
                 "category": "Tapline",
-                "icon": "$(globe)"
+                "icon": "media/open-browser.svg"
             },
             {
                 "command": "tapline.copyCertificatePath",
@@ -468,6 +468,38 @@
                 "title": "%command.settings%",
                 "icon": "$(settings-gear)",
                 "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.create",
+                "title": "%command.project.create%",
+                "icon": "$(new-file)",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.load",
+                "title": "%command.project.load%",
+                "icon": "$(folder-library)",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.rename",
+                "title": "%command.project.rename%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.project.delete",
+                "title": "%command.project.delete%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.session.rename",
+                "title": "%command.session.rename%",
+                "category": "Tapline"
+            },
+            {
+                "command": "tapline.session.delete",
+                "title": "%command.session.delete%",
+                "category": "Tapline"
             }
         ],
         "submenus": [
@@ -483,6 +515,11 @@
         "menus": {
             "view/title": [
                 {
+                    "command": "tapline.openBrowser",
+                    "when": "view == tapline.traffic",
+                    "group": "navigation@0"
+                },
+                {
                     "command": "tapline.start",
                     "when": "view == tapline.traffic && !tapline.running",
                     "group": "navigation@1"
@@ -491,11 +528,6 @@
                     "command": "tapline.stop",
                     "when": "view == tapline.traffic && tapline.running",
                     "group": "navigation@1"
-                },
-                {
-                    "command": "tapline.toggleRecording",
-                    "when": "view == tapline.traffic && tapline.running",
-                    "group": "0_capture@1"
                 },
                 {
                     "command": "tapline.startIntercepting",
@@ -521,16 +553,6 @@
                     "command": "tapline.openTerminal",
                     "when": "view == tapline.traffic",
                     "group": "1_tools@1"
-                },
-                {
-                    "command": "tapline.openBrowser",
-                    "when": "view == tapline.traffic",
-                    "group": "1_tools@2"
-                },
-                {
-                    "command": "tapline.exportHar",
-                    "when": "view == tapline.traffic",
-                    "group": "2_export@1"
                 },
                 {
                     "command": "tapline.copyCertificatePath",
@@ -578,19 +600,9 @@
                     "group": "4_logs@0"
                 },
                 {
-                    "command": "tapline.compose",
-                    "when": "view == tapline.traffic",
-                    "group": "1_tools@3"
-                },
-                {
                     "command": "tapline.rules",
                     "when": "view == tapline.traffic",
                     "group": "1_tools@4"
-                },
-                {
-                    "command": "tapline.stats",
-                    "when": "view == tapline.traffic",
-                    "group": "1_tools@5"
                 },
                 {
                     "command": "tapline.copyEnvironment",
@@ -643,6 +655,16 @@
                     "command": "tapline.clearSingleSession",
                     "when": "view == tapline.traffic && (viewItem == sessionLeaf || viewItem == session)",
                     "group": "1_clear@1"
+                },
+                {
+                    "command": "tapline.session.rename",
+                    "when": "view == tapline.traffic && viewItem == session",
+                    "group": "1_project@1"
+                },
+                {
+                    "command": "tapline.session.delete",
+                    "when": "view == tapline.traffic && viewItem == session",
+                    "group": "1_project@3"
                 },
                 {
                     "command": "tapline.replay",
@@ -728,6 +750,26 @@
                     "command": "tapline.addBreakpoint",
                     "when": "view == tapline.traffic && viewItem == transaction",
                     "group": "3_act@3"
+                },
+                {
+                    "command": "tapline.project.create",
+                    "when": "view == tapline.traffic && viewItem == project-group",
+                    "group": "1_project@1"
+                },
+                {
+                    "command": "tapline.project.load",
+                    "when": "view == tapline.traffic && viewItem == project",
+                    "group": "1_project@1"
+                },
+                {
+                    "command": "tapline.project.rename",
+                    "when": "view == tapline.traffic && viewItem == project",
+                    "group": "1_project@2"
+                },
+                {
+                    "command": "tapline.project.delete",
+                    "when": "view == tapline.traffic && viewItem == project",
+                    "group": "1_project@3"
                 }
             ],
             "commandPalette": [

@@ -12,6 +12,7 @@ import type {
     ResponseInterceptor,
     Rule,
     RuleChange,
+    SecurityTests,
     Settings,
     Transaction
 } from '../shared/model'
@@ -19,6 +20,8 @@ import type {
 export type Request =
     | { method: 'hello'; settings: Settings; sessionId?: string; workspaceName?: string }
     | { method: 'settings'; settings: Settings }
+    /** Update rate-limit / safety controls for automated tests; answered with the normalized state. */
+    | { method: 'rateLimit.update'; securityTests: Partial<SecurityTests> }
     | { method: 'state' }
     | { method: 'snapshot' }
     | { method: 'start' }
@@ -33,6 +36,9 @@ export type Request =
           color?: HighlightColor | null
       }
     | { method: 'compose'; request: ComposeRequest }
+    /** Import captured requests (e.g. from a project) into this session's engine so they
+     *  survive resyncs and are treated as captured traffic. */
+    | { method: 'importTransactions'; transactions: Transaction[] }
     | { method: 'resendFrame'; transaction: string; frame: string }
     /** Group the selected requests, in capture order, for the MCP tools to read. */
     | { method: 'context'; name?: string; ids: string[] }
@@ -62,6 +68,8 @@ export type Request =
 export interface Responses {
     hello: AgentState
     settings: AgentState
+    /** Confirmation of the applied rate-limit state. */
+    'rateLimit.update': SecurityTests
     state: AgentState
     snapshot: { state: AgentState; transactions: Transaction[] }
     start: AgentState
@@ -71,6 +79,7 @@ export interface Responses {
     delete: AgentState
     annotate: AgentState
     compose: Transaction
+    importTransactions: AgentState
     resendFrame: AgentState
     context: RequestContext
     resume: AgentState
@@ -98,6 +107,5 @@ export type Message =
     { id: number; result: unknown } | { id: number; error: string } | { event: Event }
 
 /** Bumped whenever the wire format changes so stale agents are never reused. */
-// Bumped: interceptor descriptors/listInterceptors and global intercept mode changed the
-// wire format, and a same-version rebuild would otherwise keep reusing a stale agent.
-export const PROTOCOL = 'tapline-agent-12'
+// Bumped: rateLimit.update added; a same-version rebuild would otherwise reuse a stale agent.
+export const PROTOCOL = 'tapline-agent-13'

@@ -7,6 +7,12 @@ All notable changes to Tapline are documented here. The format follows
 
 ### Added
 
+- **Hidden noisy headers** — the eye button in the request table hides typical browser
+  headers (User-Agent, Sec-Fetch-_, Sec-Ch-Ua-_, …) in request/response and fuzzer views
+  only; capture, sending, storage and rules are untouched. The comma-separated list is
+  configurable under Settings → General; `Prefix-*` matches by prefix, otherwise exact,
+  case-insensitively, and an empty list hides nothing. Filtered views show how many headers
+  are hidden with a button to turn the filter off.
 - **Interceptors** — programmable request/response interceptors running after the rules
   and breakpoints: modify method, URL, headers and body, short-circuit with a synthetic
   response, replace a whole response, or fail the exchange with a readable 502 (or a
@@ -21,9 +27,21 @@ All notable changes to Tapline are documented here. The format follows
   holds every request and non-streaming response at a breakpoint until continued or
   aborted, so the browser's navigation stops at the request and again at the response for
   editing.
+- **Filter Scope** — the toolbar Target control is now a Scope multiselect (All / Targets /
+  OOB). Targets keeps requests matching the configured targets; OOB keeps requests talking
+  to the out-of-band endpoint. All clears the scope; selected scopes combine with OR.
 
 ### Changed
 
+- **Settings → WAF, 401/403 bypass, Fuzzing** — removed the redundant duplicate controls.
+  WAF and bypass now show only their module checkbox grids (the old "enabled sub-tests"
+  textarea/Save blocks are gone); Fuzzing shows the detailed setting list with
+  descriptions and Save instead of the separate top-level row list. All preference keys,
+  defaults and backend validation are unchanged.
+- **Toolbar** — _Open Captured Browser_ is now _Open Browser_. It sits left of
+  _Start capture_ in the Tapline view title and was removed from the view title's
+  more-actions menu. _Open Browser_ is yellow, _Start Capture_ green,
+  _Start Intercepting_ blue and _Clear traffic_ red.
 - Upgrade bundled sing-box core from 1.14.4 to 1.14.10 and align the inspection engine's
   QUIC dependency with upstream. Upstream fixed the SOCKS5 UDP reply race, allowing patch
   0002 to be dropped.
