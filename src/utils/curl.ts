@@ -5,6 +5,7 @@ import { toHTTPWarn } from 'curlconverter/dist/src/generators/http.js'
 import { toJsonObjectWarn } from 'curlconverter/dist/src/generators/json.js'
 import { parse, type Request } from 'curlconverter/dist/src/parse.js'
 import type { Warnings } from 'curlconverter/dist/src/Warnings.js'
+import type { Node } from 'web-tree-sitter'
 import parser, { ready } from './curlParser'
 
 /** Reads a file named on the command line (`-d @file`), or undefined when it cannot. */
@@ -49,12 +50,20 @@ function describe(warnings: Warnings): string[] {
     return warnings.filter(([code]) => !harmless.has(code)).map(([, message]) => message)
 }
 
+/** A Markdown URL is not valid bash, and how much of the command the parser wraps in ERROR
+ * nodes to recover differs between tree-sitter releases, so look through them. */
+function topLevelNodes(node: Node): Node[] {
+    return node.namedChildren.flatMap((child) =>
+        child.isError ? [child, ...topLevelNodes(child)] : [child]
+    )
+}
+
 /** Accept a standalone Markdown URL copied from documentation, outside shell strings. */
 function unwrapUrlLines(command: string): string {
     const tree = parser.parse(command)
     if (!tree) return command
     try {
-        const starts = new Set(tree.rootNode.namedChildren.map((node) => node.startIndex))
+        const starts = new Set(topLevelNodes(tree.rootNode).map((node) => node.startIndex))
         return command.replace(
             /^([\t ]*)\[[^\]\r\n]+\]\((https?:\/\/[^\s]+)\)[\t ]*\r?$/gm,
             (line, indent: string, url: string, offset: number) => {
