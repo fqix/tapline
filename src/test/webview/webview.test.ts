@@ -247,9 +247,9 @@ describe('matches', () => {
     it('matches an accesscontrol parameter hit against the idor alias', () => {
         const idor = row(35, 'https://example.com/x?admin=1')
         const sqli = row(36, 'https://example.com/y?page=1')
-        expect(matches(idor, filters({ quick: ['vuln:idor'] }))).toBe(true)
-        expect(matches(sqli, filters({ quick: ['vuln:idor'] }))).toBe(false)
-        expect(matches(sqli, filters({ quick: ['vuln:sqli'] }))).toBe(true)
+        expect(matches(idor, filters({ quick: ['interesting:idor'] }))).toBe(true)
+        expect(matches(sqli, filters({ quick: ['interesting:idor'] }))).toBe(false)
+        expect(matches(sqli, filters({ quick: ['interesting:sqli'] }))).toBe(true)
     })
     it('reports whether filters are active', () => {
         expect(isFiltered(filters({}))).toBe(false)
@@ -328,20 +328,25 @@ describe('quickFilters and media type helpers', () => {
             'ws',
             'params',
             'noparams',
-            'vuln:sqli',
-            'vuln:ssrf',
-            'vuln:xss',
-            'vuln:lfi',
-            'vuln:rce',
-            'vuln:xxe',
-            'vuln:ssti',
-            'vuln:fileupload',
-            'vuln:jwt',
-            'vuln:graphql',
-            'vuln:accesscontrol',
-            'vuln:prototypepollution',
-            'vuln:openredirect',
-            'vuln:idor',
+            'interesting:sqli',
+            'interesting:ssrf',
+            'interesting:xss',
+            'interesting:lfi',
+            'interesting:rce',
+            'interesting:xxe',
+            'interesting:ssti',
+            'interesting:fileupload',
+            'interesting:jwt',
+            'interesting:graphql',
+            'interesting:accesscontrol',
+            'interesting:prototypepollution',
+            'interesting:openredirect',
+            'interesting:idor',
+            'vuln:critical',
+            'vuln:high',
+            'vuln:medium',
+            'vuln:low',
+            'vuln:info',
             'color:red',
             'color:orange',
             'color:yellow',
