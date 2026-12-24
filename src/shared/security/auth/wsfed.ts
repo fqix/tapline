@@ -33,3 +33,29 @@ export function wsfedVariants(request: ComposeRequest): [string, ComposeRequest]
         ['WS-Fed: wherereferrer', withHeader(request, 'referer', request.url)]
     ]
 }
+
+export function categorizedWsfedVariants(
+    request: ComposeRequest,
+    module: 'auth::wsfed' | WsfedSubmodule,
+    enabledTests: Set<string>
+): [string, ComposeRequest][] {
+    const variants: [string, ComposeRequest][] = []
+    const add = (label: string, next: ComposeRequest) => variants.push([label, next])
+    const allEnabled = module === 'auth::wsfed'
+    const is = (sub: WsfedSubmodule) => module === 'auth::wsfed' || module === sub
+    const check = (sub: any) => allEnabled || enabledTests.has(sub)
+    const base = new URL(request.url).pathname
+
+    if (is('auth::wsfed.wreply-open-redirect') && check('auth::wsfed.wreply-open-redirect'))
+        add(
+            'WS-Fed: wreply open redirect',
+            withPath(request, `${base}?wa=wsignin1.0&wreply=https://evil.example`)
+        )
+    if (is('auth::wsfed.wreply-traversal') && check('auth::wsfed.wreply-traversal'))
+        add(
+            'WS-Fed: wreply traversal',
+            withPath(request, `${base}?wa=wsignin1.0&wreply=https://example.com/../admin`)
+        )
+
+    return variants
+}

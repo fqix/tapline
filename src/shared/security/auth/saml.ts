@@ -57,3 +57,36 @@ export function samlVariants(request: ComposeRequest): [string, ComposeRequest][
         ]
     ]
 }
+
+export function categorizedSamlVariants(
+    request: ComposeRequest,
+    module: 'auth::saml' | SamlSubmodule,
+    enabledTests: Set<string>
+): [string, ComposeRequest][] {
+    const variants: [string, ComposeRequest][] = []
+    const add = (label: string, next: ComposeRequest) => variants.push([label, next])
+    const allEnabled = module === 'auth::saml'
+    const is = (sub: SamlSubmodule) => module === 'auth::saml' || module === sub
+    const check = (sub: any) => allEnabled || enabledTests.has(sub)
+    const base = new URL(request.url).pathname
+
+    const subs = [
+        [
+            'auth::saml.unsigned-assertion',
+            'SAML: unsigned assertion',
+            withHeader(request, 'content-type', 'application/saml')
+        ],
+        ['auth::saml.xsw1', 'SAML: XSW1', withHeader(request, 'content-type', 'application/saml')],
+        ['auth::saml.xxe', 'SAML: XXE', withHeader(request, 'content-type', 'application/xml')]
+    ] as const
+    for (const [sub, label, req] of subs) {
+        if (is(sub as SamlSubmodule) && check(sub)) add(label, req)
+    }
+    if (is('auth::saml.relaystate-open-redirect') && check('auth::saml.relaystate-open-redirect'))
+        add(
+            'SAML: RelayState open redirect',
+            withPath(request, `${base}?RelayState=https://evil.example`)
+        )
+
+    return variants
+}

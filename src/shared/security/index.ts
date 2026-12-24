@@ -12,7 +12,13 @@ import {
     BYPASS403_SUBMODULES,
     categorizedBypassVariants
 } from './bypass403'
-import { jwtVariants } from './auth/jwt'
+import { categorizedJwtVariants } from './auth/jwt'
+import { categorizedOAuth2Variants } from './auth/oauth2'
+import { categorizedSamlVariants } from './auth/saml'
+import { categorizedWsfedVariants } from './auth/wsfed'
+import { categorizedCasVariants } from './auth/cas'
+import { categorizedChainVariants } from './auth/chain'
+import { categorizedCommonVariants } from './auth/common'
 import { oauth2Variants } from './auth/oauth2'
 import { samlVariants } from './auth/saml'
 import { wsfedVariants } from './auth/wsfed'
@@ -60,34 +66,27 @@ export function securityVariants(
 
     const base = new URL(request.url).pathname
     const session = `session=${encodeURIComponent(request.url)}`
-    if (module === 'auth::jwt') {
-        push(
-            'JWT: none algorithm',
-            withHeader(
-                request,
-                'authorization',
-                'Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJhZG1pbiJ9.'
-            )
-        )
-        push('JWT: path traversal', withPath(request, `/${base.replace(/^\/+/, '')}/..%2fadmin`))
-    } else if (module === 'auth::oauth2_oidc') {
-        push('OAuth: introspection bypass', withHeader(request, 'authorization', 'Bearer invalid'))
-        push('OAuth: redirect URI', withPath(request, `${base}?redirect_uri=https://evil.example`))
-    } else if (module === 'auth::saml') {
-        push('SAML: force consumer URL', withHeader(request, 'content-type', 'application/saml'))
-        push(
-            'SAML: replay request',
-            withPath(request, `${base}?SAMLRequest=${encodeURIComponent(session)}`)
-        )
-    } else if (module === 'auth::wsfed') {
-        push('WS-Fed: sign-in wa', withPath(request, `${base}?wa=wsignin1.0`))
-        push('WS-Fed: wherereferrer', withHeader(request, 'referer', request.url))
-    } else if (module === 'auth::cas') {
-        push('CAS: service ticket', withPath(request, `${base}?ticket=ST-fake`))
-        push('CAS: renew', withPath(request, `${base}?ticket=ST-fake&renew=true`))
-    } else if (module === 'auth::chain') {
-        push('Chain: drop secondary auth', withoutHeader(request, 'authorization'))
-        push('Chain: clear cookies', withHeader(request, 'cookie', ''))
+    if (module === 'auth::jwt' || module.startsWith('auth::jwt.')) {
+        for (const [label, req] of categorizedJwtVariants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::oauth2_oidc' || module.startsWith('auth::oauth2_oidc.')) {
+        for (const [label, req] of categorizedOAuth2Variants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::saml' || module.startsWith('auth::saml.')) {
+        for (const [label, req] of categorizedSamlVariants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::wsfed' || module.startsWith('auth::wsfed.')) {
+        for (const [label, req] of categorizedWsfedVariants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::cas' || module.startsWith('auth::cas.')) {
+        for (const [label, req] of categorizedCasVariants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::chain' || module.startsWith('auth::chain.')) {
+        for (const [label, req] of categorizedChainVariants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::common' || module.startsWith('auth::common.')) {
+        for (const [label, req] of categorizedCommonVariants(request, module as any, enabled))
+            push(label, req)
     } else if (module === 'security::bypass403' || module.startsWith('security::bypass403.')) {
         for (const variant of categorizedBypassVariants(
             request,
