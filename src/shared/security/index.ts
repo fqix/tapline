@@ -19,6 +19,7 @@ import { categorizedWsfedVariants } from './auth/wsfed'
 import { categorizedCasVariants } from './auth/cas'
 import { categorizedChainVariants } from './auth/chain'
 import { categorizedCommonVariants } from './auth/common'
+import { categorizedCookieVariants } from './auth/cookie'
 import { oauth2Variants } from './auth/oauth2'
 import { samlVariants } from './auth/saml'
 import { wsfedVariants } from './auth/wsfed'
@@ -32,7 +33,7 @@ export type { WafSubmodule, WafSignal } from './waf'
 export type { Bypass403Submodule } from './bypass403'
 export { WAF_SUBMODULES, BYPASS403_SUBMODULES }
 
-export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf'
+export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf' | 'auth::cookie'
 export type SecuritySubmodule = Bypass403Submodule | WafSubmodule
 
 /** All security modules that apply to one captured transaction. */
@@ -86,6 +87,9 @@ export function securityVariants(
             push(label, req)
     } else if (module === 'auth::common' || module.startsWith('auth::common.')) {
         for (const [label, req] of categorizedCommonVariants(request, module as any, enabled))
+            push(label, req)
+    } else if (module === 'auth::cookie' || module.startsWith('auth::cookie.')) {
+        for (const [label, req] of categorizedCookieVariants(request, module as any, enabled))
             push(label, req)
     } else if (module === 'security::bypass403' || module.startsWith('security::bypass403.')) {
         for (const variant of categorizedBypassVariants(

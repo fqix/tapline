@@ -1,5 +1,6 @@
 import type { ComposeRequest } from '../../model'
 import { withHeader, withPath } from '../../bypass'
+import { extractFormField, replaceFormField } from './tokens'
 
 export type OAuth2Submodule =
     | 'auth::oauth2_oidc.redirect-uri-traversal'
@@ -78,6 +79,318 @@ export function oauth2Variants(request: ComposeRequest): [string, ComposeRequest
     ]
 }
 
+function mutateRedirectUri(request: ComposeRequest, newUri: string): ComposeRequest {
+    const url = new URL(request.url)
+    if (url.searchParams.has('redirect_uri')) {
+        url.searchParams.set('redirect_uri', newUri)
+        return { ...request, url: url.toString() }
+    }
+    // Try body
+    if (request.body && request.body.includes('redirect_uri=')) {
+        const newBody = replaceFormField(request.body, 'redirect_uri', newUri)
+        return { ...request, body: newBody }
+    }
+    return {
+        ...request,
+        url: `${request.url}${request.url.includes('?') ? '&' : '?'}redirect_uri=${encodeURIComponent(newUri)}`
+    }
+}
+
+export function oauth2RedirectUriTraversal(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: redirect_uri path traversal',
+            mutateRedirectUri(request, 'https://good.example/..%2fadmin')
+        ]
+    ]
+}
+
+export function oauth2RedirectUriSubdomain(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: redirect_uri deceptive subdomain',
+            mutateRedirectUri(request, 'https://good.example.evil.example/cb')
+        ]
+    ]
+}
+
+export function oauth2RedirectUriSchemePort(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: redirect_uri scheme/port change',
+            mutateRedirectUri(request, 'http://good.example:8080/cb')
+        ]
+    ]
+}
+
+export function oauth2RedirectUriParamPollution(
+    request: ComposeRequest
+): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.append('redirect_uri', 'https://evil.example/cb')
+    return [['OAuth: redirect_uri param pollution', { ...request, url: url.toString() }]]
+}
+
+export function oauth2RedirectUriLooseMatch(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: redirect_uri loose matching',
+            mutateRedirectUri(request, 'https://evil.example.com')
+        ]
+    ]
+}
+
+export function oauth2MissingPkce(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.delete('code_challenge')
+    url.searchParams.delete('code_challenge_method')
+    if (request.body && request.body.includes('code_challenge')) {
+        const params = new URLSearchParams(request.body)
+        params.delete('code_challenge')
+        params.delete('code_challenge_method')
+        return [['OAuth: missing PKCE', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: missing PKCE', { ...request, url: url.toString() }]]
+}
+
+export function oauth2WeakPkce(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('code_challenge', 'abc')
+    url.searchParams.set('code_challenge_method', 'plain')
+    if (request.body && request.body.includes('code_challenge')) {
+        const params = new URLSearchParams(request.body)
+        params.set('code_challenge', 'abc')
+        params.set('code_challenge_method', 'plain')
+        return [['OAuth: weak PKCE method', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: weak PKCE method', { ...request, url: url.toString() }]]
+}
+
+export function oauth2PkceDowngrade(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('code_challenge_method', 'plain')
+    if (request.body && request.body.includes('code_challenge_method')) {
+        const params = new URLSearchParams(request.body)
+        params.set('code_challenge_method', 'plain')
+        return [['OAuth: PKCE downgrade', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: PKCE downgrade', { ...request, url: url.toString() }]]
+}
+
+export function oauth2MissingState(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.delete('state')
+    if (request.body && request.body.includes('state=')) {
+        const params = new URLSearchParams(request.body)
+        params.delete('state')
+        return [['OAuth: missing state (CSRF)', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: missing state (CSRF)', { ...request, url: url.toString() }]]
+}
+
+export function oauth2PredictableState(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('state', '12345')
+    if (request.body && request.body.includes('state=')) {
+        const params = new URLSearchParams(request.body)
+        params.set('state', '12345')
+        return [['OAuth: predictable state', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: predictable state', { ...request, url: url.toString() }]]
+}
+
+export function oauth2MissingNonce(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.delete('nonce')
+    if (request.body && request.body.includes('nonce=')) {
+        const params = new URLSearchParams(request.body)
+        params.delete('nonce')
+        return [['OAuth: missing nonce', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: missing nonce', { ...request, url: url.toString() }]]
+}
+
+export function oauth2IdTokenAudAzp(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: id_token aud/azp mismatch',
+            withHeader(
+                request,
+                'authorization',
+                'Bearer eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJhdHRhY2tlciIsImF6cCI6ImF0dGFja2VyIn0.sig'
+            )
+        ]
+    ]
+}
+
+export function oauth2IdTokenAlgNone(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: id_token alg none',
+            withHeader(request, 'authorization', 'Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9.')
+        ]
+    ]
+}
+
+export function oauth2ScopeElevation(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('scope', 'admin')
+    if (request.body && request.body.includes('scope=')) {
+        const params = new URLSearchParams(request.body)
+        params.set('scope', 'admin')
+        return [['OAuth: scope elevation', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: scope elevation', { ...request, url: url.toString() }]]
+}
+
+export function oauth2ScopeNotValidated(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: scope not validated on resource',
+            withHeader(
+                request,
+                'authorization',
+                'Bearer eyJhbGciOiJSUzI1NiJ9.eyJzY29wZSI6InJlYWQifQ.sig'
+            )
+        ]
+    ]
+}
+
+export function oauth2ImplicitFlow(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('response_type', 'token')
+    return [['OAuth: implicit flow', { ...request, url: url.toString() }]]
+}
+
+export function oauth2ResponseModeLeak(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('response_mode', 'fragment')
+    return [['OAuth: response_mode leak', { ...request, url: url.toString() }]]
+}
+
+export function oauth2ClientAuthNone(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.delete('client_secret')
+    if (request.body && request.body.includes('client_secret')) {
+        const params = new URLSearchParams(request.body)
+        params.delete('client_secret')
+        return [['OAuth: client auth none', { ...request, body: params.toString() }]]
+    }
+    return [['OAuth: client auth none', { ...request, url: url.toString() }]]
+}
+
+export function oauth2ClientSecretInUrl(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    const secret = extractFormField(request.body || url.search, 'client_secret') || 'secret123'
+    url.searchParams.set('client_secret', secret)
+    return [['OAuth: client_secret in URL', { ...request, url: url.toString() }]]
+}
+
+export function oauth2NoRefreshRotation(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: no refresh token rotation',
+            withHeader(request, 'authorization', 'Bearer refresh_token_value')
+        ]
+    ]
+}
+
+export function oauth2RefreshAfterRevocation(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: refresh token after revocation',
+            withHeader(request, 'authorization', 'Bearer revoked_refresh_token')
+        ]
+    ]
+}
+
+export function oauth2RefreshReuseDetection(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: refresh token reuse detection',
+            withHeader(request, 'authorization', 'Bearer reused_refresh_token')
+        ]
+    ]
+}
+
+export function oauth2OpenRedirectPostLogout(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('post_logout_redirect_uri', 'https://evil.example')
+    return [['OAuth: open redirect post_logout', { ...request, url: url.toString() }]]
+}
+
+export function oauth2PromptNone(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('prompt', 'none')
+    return [['OAuth: prompt=none without session', { ...request, url: url.toString() }]]
+}
+
+export function oauth2MaxAgeAuthTime(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('max_age', '0')
+    return [['OAuth: max_age/auth_time ignored', { ...request, url: url.toString() }]]
+}
+
+export function oauth2OpenDcr(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: open DCR',
+            {
+                ...request,
+                method: 'POST',
+                body: JSON.stringify({
+                    redirect_uris: ['https://evil.example/cb'],
+                    client_name: 'attacker'
+                }),
+                headers: { ...request.headers, 'content-type': 'application/json' }
+            }
+        ]
+    ]
+}
+
+export function oauth2UntrustedRequestUri(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('request_uri', 'https://evil.example/request.jwt')
+    return [['OAuth: untrusted request_uri', { ...request, url: url.toString() }]]
+}
+
+export function oauth2ReusableCode(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: reusable authorization code',
+            withHeader(request, 'authorization', 'Bearer reused_code')
+        ]
+    ]
+}
+
+export function oauth2LongLivedCode(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: long-lived authorization code',
+            withHeader(request, 'authorization', 'Bearer long_lived_code')
+        ]
+    ]
+}
+
+export function oauth2CodeOtherClient(request: ComposeRequest): [string, ComposeRequest][] {
+    const url = new URL(request.url)
+    url.searchParams.set('client_id', 'other_client')
+    return [['OAuth: code used with other client_id', { ...request, url: url.toString() }]]
+}
+
+export function oauth2CodeOtherRedirect(request: ComposeRequest): [string, ComposeRequest][] {
+    return [
+        [
+            'OAuth: code used with other redirect_uri',
+            mutateRedirectUri(request, 'https://other.example/cb')
+        ]
+    ]
+}
+
+export function oauth2CodeOtherUser(request: ComposeRequest): [string, ComposeRequest][] {
+    return [['OAuth: code used by other user', withHeader(request, 'cookie', 'session=other_user')]]
+}
+
 export function categorizedOAuth2Variants(
     request: ComposeRequest,
     module: 'auth::oauth2_oidc' | OAuth2Submodule,
@@ -85,114 +398,56 @@ export function categorizedOAuth2Variants(
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
     const add = (label: string, next: ComposeRequest) => variants.push([label, next])
-    const allEnabled = module === 'auth::oauth2_oidc'
     const is = (sub: OAuth2Submodule) => module === 'auth::oauth2_oidc' || module === sub
-    const check = (sub: any) => allEnabled || enabledTests.has(sub)
-    const base = new URL(request.url).pathname
+    const allEnabled = module === 'auth::oauth2_oidc'
+    const check = (sub: OAuth2Submodule) => allEnabled || enabledTests.has(sub)
 
-    if (
-        is('auth::oauth2_oidc.redirect-uri-traversal') &&
-        check('auth::oauth2_oidc.redirect-uri-traversal')
-    )
-        add(
-            'OAuth: redirect_uri path traversal',
-            withPath(request, `${base}?redirect_uri=https://evil.example/..%2fadmin`)
-        )
-    if (
-        is('auth::oauth2_oidc.redirect-uri-subdomain') &&
-        check('auth::oauth2_oidc.redirect-uri-subdomain')
-    )
-        add(
-            'OAuth: redirect_uri deceptive subdomain',
-            withPath(request, `${base}?redirect_uri=https://evil.example.attacker.com`)
-        )
-    if (
-        is('auth::oauth2_oidc.redirect-uri-scheme-port') &&
-        check('auth::oauth2_oidc.redirect-uri-scheme-port')
-    )
-        add(
-            'OAuth: redirect_uri scheme/port change',
-            withPath(request, `${base}?redirect_uri=http://example.com:8080`)
-        )
-    if (
-        is('auth::oauth2_oidc.redirect-uri-param-pollution') &&
-        check('auth::oauth2_oidc.redirect-uri-param-pollution')
-    )
-        add(
-            'OAuth: redirect_uri param pollution',
-            withPath(
-                request,
-                `${base}?redirect_uri=https://example.com&redirect_uri=https://evil.example`
-            )
-        )
-    if (
-        is('auth::oauth2_oidc.redirect-uri-loose-match') &&
-        check('auth::oauth2_oidc.redirect-uri-loose-match')
-    )
-        add(
-            'OAuth: redirect_uri loose matching',
-            withPath(request, `${base}?redirect_uri=https://evil.example.com`)
-        )
-    if (is('auth::oauth2_oidc.missing-pkce') && check('auth::oauth2_oidc.missing-pkce'))
-        add('OAuth: missing PKCE', {
-            ...request,
-            url: `${request.url}?response_type=code&client_id=test`
-        })
-    if (is('auth::oauth2_oidc.weak-pkce') && check('auth::oauth2_oidc.weak-pkce'))
-        add('OAuth: weak PKCE method', {
-            ...request,
-            url: `${request.url}?code_challenge=abc&code_challenge_method=plain`
-        })
-    if (is('auth::oauth2_oidc.pkce-downgrade') && check('auth::oauth2_oidc.pkce-downgrade'))
-        add('OAuth: PKCE downgrade', {
-            ...request,
-            url: `${request.url}?code_challenge=abc&code_challenge_method=S256`
-        })
-    if (is('auth::oauth2_oidc.missing-state') && check('auth::oauth2_oidc.missing-state'))
-        add('OAuth: missing state (CSRF)', {
-            ...request,
-            url: `${request.url}?response_type=code&client_id=test`
-        })
-    if (is('auth::oauth2_oidc.predictable-state') && check('auth::oauth2_oidc.predictable-state'))
-        add('OAuth: predictable state', { ...request, url: `${request.url}?state=12345` })
-    if (is('auth::oauth2_oidc.missing-nonce') && check('auth::oauth2_oidc.missing-nonce'))
-        add(
-            'OAuth: missing nonce',
-            withHeader(
-                request,
-                'authorization',
-                'Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.sig'
-            )
-        )
-    if (is('auth::oauth2_oidc.id-token-alg-none') && check('auth::oauth2_oidc.id-token-alg-none'))
-        add(
-            'OAuth: id_token alg none',
-            withHeader(request, 'authorization', 'Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9.')
-        )
-    if (is('auth::oauth2_oidc.scope-elevation') && check('auth::oauth2_oidc.scope-elevation'))
-        add('OAuth: scope elevation', { ...request, url: `${request.url}?scope=admin` })
-    if (is('auth::oauth2_oidc.implicit-flow') && check('auth::oauth2_oidc.implicit-flow'))
-        add('OAuth: implicit flow', { ...request, url: `${request.url}?response_type=token` })
-    if (is('auth::oauth2_oidc.client-auth-none') && check('auth::oauth2_oidc.client-auth-none'))
-        add('OAuth: client auth none', { ...request, url: `${request.url}?client_id=test` })
-    if (
-        is('auth::oauth2_oidc.client-secret-in-url') &&
-        check('auth::oauth2_oidc.client-secret-in-url')
-    )
-        add('OAuth: client_secret in URL', {
-            ...request,
-            url: `${request.url}?client_secret=secret`
-        })
-    if (is('auth::oauth2_oidc.open-dcr') && check('auth::oauth2_oidc.open-dcr'))
-        add('OAuth: open DCR', { ...request, method: 'POST', url: `${request.url}/register` })
-    if (
-        is('auth::oauth2_oidc.untrusted-request-uri') &&
-        check('auth::oauth2_oidc.untrusted-request-uri')
-    )
-        add('OAuth: untrusted request_uri', {
-            ...request,
-            url: `${request.url}?request_uri=https://evil.example/req`
-        })
+    const dispatch: [OAuth2Submodule, () => [string, ComposeRequest][]][] = [
+        ['auth::oauth2_oidc.redirect-uri-traversal', () => oauth2RedirectUriTraversal(request)],
+        ['auth::oauth2_oidc.redirect-uri-subdomain', () => oauth2RedirectUriSubdomain(request)],
+        ['auth::oauth2_oidc.redirect-uri-scheme-port', () => oauth2RedirectUriSchemePort(request)],
+        [
+            'auth::oauth2_oidc.redirect-uri-param-pollution',
+            () => oauth2RedirectUriParamPollution(request)
+        ],
+        ['auth::oauth2_oidc.redirect-uri-loose-match', () => oauth2RedirectUriLooseMatch(request)],
+        ['auth::oauth2_oidc.reusable-code', () => oauth2ReusableCode(request)],
+        ['auth::oauth2_oidc.long-lived-code', () => oauth2LongLivedCode(request)],
+        ['auth::oauth2_oidc.code-other-client', () => oauth2CodeOtherClient(request)],
+        ['auth::oauth2_oidc.code-other-redirect', () => oauth2CodeOtherRedirect(request)],
+        ['auth::oauth2_oidc.code-other-user', () => oauth2CodeOtherUser(request)],
+        ['auth::oauth2_oidc.missing-pkce', () => oauth2MissingPkce(request)],
+        ['auth::oauth2_oidc.weak-pkce', () => oauth2WeakPkce(request)],
+        ['auth::oauth2_oidc.pkce-downgrade', () => oauth2PkceDowngrade(request)],
+        ['auth::oauth2_oidc.missing-state', () => oauth2MissingState(request)],
+        ['auth::oauth2_oidc.predictable-state', () => oauth2PredictableState(request)],
+        ['auth::oauth2_oidc.missing-nonce', () => oauth2MissingNonce(request)],
+        ['auth::oauth2_oidc.id-token-aud-azp', () => oauth2IdTokenAudAzp(request)],
+        ['auth::oauth2_oidc.id-token-alg-none', () => oauth2IdTokenAlgNone(request)],
+        ['auth::oauth2_oidc.scope-elevation', () => oauth2ScopeElevation(request)],
+        ['auth::oauth2_oidc.scope-not-validated', () => oauth2ScopeNotValidated(request)],
+        ['auth::oauth2_oidc.implicit-flow', () => oauth2ImplicitFlow(request)],
+        ['auth::oauth2_oidc.response-mode-leak', () => oauth2ResponseModeLeak(request)],
+        ['auth::oauth2_oidc.client-auth-none', () => oauth2ClientAuthNone(request)],
+        ['auth::oauth2_oidc.client-secret-in-url', () => oauth2ClientSecretInUrl(request)],
+        ['auth::oauth2_oidc.no-refresh-rotation', () => oauth2NoRefreshRotation(request)],
+        ['auth::oauth2_oidc.refresh-after-revocation', () => oauth2RefreshAfterRevocation(request)],
+        ['auth::oauth2_oidc.refresh-reuse-detection', () => oauth2RefreshReuseDetection(request)],
+        [
+            'auth::oauth2_oidc.open-redirect-post-logout',
+            () => oauth2OpenRedirectPostLogout(request)
+        ],
+        ['auth::oauth2_oidc.prompt-none', () => oauth2PromptNone(request)],
+        ['auth::oauth2_oidc.max-age-auth-time', () => oauth2MaxAgeAuthTime(request)],
+        ['auth::oauth2_oidc.open-dcr', () => oauth2OpenDcr(request)],
+        ['auth::oauth2_oidc.untrusted-request-uri', () => oauth2UntrustedRequestUri(request)]
+    ]
+
+    for (const [sub, fn] of dispatch) {
+        if (is(sub) && check(sub)) {
+            for (const v of fn()) variants.push(v)
+        }
+    }
 
     return variants
 }
