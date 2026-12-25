@@ -104,7 +104,7 @@ export function commonCorsCredentials(request: ComposeRequest): [string, Compose
     return [
         [
             'Common: CORS * with credentials',
-            { ...request, headers: { ...request.headers, origin: 'https://evil.example' } }
+            { ...request, headers: { ...request.headers, origin: 'https://{{OUT-OF-BAND}}' } }
         ]
     ]
 }

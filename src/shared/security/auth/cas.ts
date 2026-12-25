@@ -46,7 +46,7 @@ export function casLongLivedTicket(request: ComposeRequest): [string, ComposeReq
 
 export function casLoginCsrf(request: ComposeRequest): [string, ComposeRequest][] {
     const base = new URL(request.url).pathname
-    return [['CAS: login CSRF', withPath(request, `${base}?service=https://evil.example`)]]
+    return [['CAS: login CSRF', withPath(request, `${base}?service=https://{{OUT-OF-BAND}}`)]]
 }
 
 export function casServicePathTraversal(request: ComposeRequest): [string, ComposeRequest][] {
@@ -62,7 +62,7 @@ export function casServicePathTraversal(request: ComposeRequest): [string, Compo
 export function casServiceOriginChange(request: ComposeRequest): [string, ComposeRequest][] {
     const base = new URL(request.url).pathname
     return [
-        ['CAS: service origin change', withPath(request, `${base}?service=https://evil.example/cb`)]
+        ['CAS: service origin change', withPath(request, `${base}?service=https://{{OUT-OF-BAND}}/cb`)]
     ]
 }
 

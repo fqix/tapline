@@ -5,6 +5,10 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Security test submodule expansion** — auth modules (JWT, OAuth 2.0/OIDC, SAML, WS-Federation, CAS, SSO chain, cross-cutting, WAF, 401/403, Cookie) now generate per-submodule request variants with mutate-in-place payloads instead of hardcoded tokens. Added `auth::cookie` module with 19 submodules. Added shared token helpers in `src/shared/security/auth/tokens.ts`.
+
 ## [0.17.0]
 
 ### Added

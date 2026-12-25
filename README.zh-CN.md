@@ -367,7 +367,29 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 时序比较与响应缓存检查）原样重发请求——重复提交本身就是探测。这类结构性探测使用占位符
 攻击者值（`https://attacker.example` 等）：发送前请替换为你自己控制的基础设施。
 
-### auth::jwt (JWT)
+### Cookie
+
+- 0.1 base64-tamper
+- 0.2 base64url-tamper
+- 0.3 hex-tamper
+- 0.4 url-encoded-tamper
+- 0.5 json-tamper
+- 0.6 jwt-in-cookie
+- 0.7 null-byte
+- 0.8 truncation
+- 0.9 quoted-string
+- 0.10 name-case
+- 0.11 signature-strip
+- 0.12 duplicate-name
+- 0.13 prefix-confusion
+- 0.14 httponly-strip
+- 0.15 samesite-strip
+- 0.16 domain-override
+- 0.17 path-override
+- 0.18 php-serialized
+- 0.19 java-serialized
+
+### JWT
 
 - 1.1 alg:none acceptance
 - 1.2 RS256->HS256 confusion via public key
@@ -387,7 +409,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 1.16 typ confusion
 - 1.17 nested JWT
 
-### auth::oauth2_oidc (OAuth 2.0 / OIDC)
+### OAuth 2.0 / OIDC
 
 - 2.1 redirect_uri path traversal
 - 2.2 redirect_uri deceptive subdomain
@@ -422,7 +444,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 2.31 open DCR
 - 2.32 untrusted request/request_uri
 
-### auth::saml (SAML 2.0)
+### SAML 2.0
 
 - 3.1 unsigned assertion accepted
 - 3.2 XSW1
@@ -445,7 +467,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 3.19 attacker KeyInfo trusted
 - 3.20 IdP/SP confusion
 
-### auth::wsfed (WS-Federation)
+### WS-Federation
 
 - 4.1 wresult tampering
 - 4.2 wctx not bound
@@ -458,7 +480,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 4.9 wtrealm/wreply not allowlisted
 - 4.10 wfresh/wauth ignored
 
-### auth::cas (CAS)
+### CAS
 
 - 5.1 service ticket replay
 - 5.2 long-lived ticket
@@ -471,7 +493,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 5.9 gateway leaks auth
 - 5.10 ticket validation without TLS
 
-### auth::chain (SSO chain)
+### SSO chain
 
 - 6.1 aud not validated across services
 - 6.2 ID token used as access token
@@ -484,7 +506,7 @@ openssl x509 -in <证书路径> -noout -fingerprint -sha256
 - 6.9 insecure SSO cookies
 - 6.10 token exchange type confusion
 
-### auth::common （横切）
+### 横切
 
 - 7.1 non-constant-time signature compare
 - 7.2 case-insensitive token validation

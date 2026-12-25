@@ -172,7 +172,7 @@ export function samlRecipientDestination(request: ComposeRequest): [string, Comp
             mutateSamlResponse(request, (xml) =>
                 xml.replace(
                     'Destination="https://sp.example/acs"',
-                    'Destination="https://evil.example/acs"'
+                    'Destination="https://{{OUT-OF-BAND}}/acs"'
                 )
             )
         ]
@@ -197,7 +197,7 @@ export function samlAudience(request: ComposeRequest): [string, ComposeRequest][
             mutateSamlResponse(request, (xml) =>
                 xml.replace(
                     '<saml:Audience>https://sp.example</saml:Audience>',
-                    '<saml:Audience>https://evil.example</saml:Audience>'
+                    '<saml:Audience>https://{{OUT-OF-BAND}}</saml:Audience>'
                 )
             )
         ]
@@ -209,7 +209,7 @@ export function samlIssuerAllowlist(request: ComposeRequest): [string, ComposeRe
         [
             'SAML: Issuer not allowlisted',
             mutateSamlResponse(request, (xml) =>
-                xml.replace('https://idp.example', 'https://evil.example')
+                xml.replace('https://idp.example', 'https://{{OUT-OF-BAND}}')
             )
         ]
     ]
@@ -236,7 +236,7 @@ export function samlAuthnRequestRedirect(request: ComposeRequest): [string, Comp
             'SAML: AuthnRequest redirect',
             withPath(
                 request,
-                `${base}?SAMLRequest=${encodeURIComponent(btoa('<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" Destination="https://evil.example/sso"/>'))}`
+                `${base}?SAMLRequest=${encodeURIComponent(btoa('<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" Destination="https://{{OUT-OF-BAND}}/sso"/>'))}`
             )
         ]
     ]
@@ -247,7 +247,7 @@ export function samlRelayStateOpenRedirect(request: ComposeRequest): [string, Co
     return [
         [
             'SAML: RelayState open redirect',
-            withPath(request, `${base}?RelayState=https://evil.example`)
+            withPath(request, `${base}?RelayState=https://{{OUT-OF-BAND}}`)
         ]
     ]
 }

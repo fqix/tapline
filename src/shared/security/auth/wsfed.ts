@@ -80,7 +80,7 @@ export function wsfedWreplyOpenRedirect(request: ComposeRequest): [string, Compo
     return [
         [
             'WS-Fed: wreply open redirect',
-            withPath(request, `${base}?wa=wsignin1.0&wreply=https://evil.example`)
+            withPath(request, `${base}?wa=wsignin1.0&wreply=https://{{OUT-OF-BAND}}`)
         ]
     ]
 }
@@ -124,7 +124,7 @@ export function wsfedWtrealmWreplyAllowlist(request: ComposeRequest): [string, C
             'WS-Fed: wtrealm/wreply not allowlisted',
             withPath(
                 request,
-                `${base}?wa=wsignin1.0&wtrealm=https://evil.example&wreply=https://evil.example`
+                `${base}?wa=wsignin1.0&wtrealm=https://{{OUT-OF-BAND}}&wreply=https://{{OUT-OF-BAND}}`
             )
         ]
     ]

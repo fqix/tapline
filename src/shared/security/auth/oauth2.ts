@@ -75,7 +75,7 @@ export function oauth2Variants(request: ComposeRequest): [string, ComposeRequest
     const base = new URL(request.url).pathname
     return [
         ['OAuth: introspection bypass', withHeader(request, 'authorization', 'Bearer invalid')],
-        ['OAuth: redirect URI', withPath(request, `${base}?redirect_uri=https://evil.example`)]
+        ['OAuth: redirect URI', withPath(request, `${base}?redirect_uri=https://{{OUT-OF-BAND}}`)]
     ]
 }
 
@@ -109,7 +109,7 @@ export function oauth2RedirectUriSubdomain(request: ComposeRequest): [string, Co
     return [
         [
             'OAuth: redirect_uri deceptive subdomain',
-            mutateRedirectUri(request, 'https://good.example.evil.example/cb')
+            mutateRedirectUri(request, 'https://good.example.{{OUT-OF-BAND}}/cb')
         ]
     ]
 }
@@ -127,7 +127,7 @@ export function oauth2RedirectUriParamPollution(
     request: ComposeRequest
 ): [string, ComposeRequest][] {
     const url = new URL(request.url)
-    url.searchParams.append('redirect_uri', 'https://evil.example/cb')
+    url.searchParams.append('redirect_uri', 'https://{{OUT-OF-BAND}}/cb')
     return [['OAuth: redirect_uri param pollution', { ...request, url: url.toString() }]]
 }
 
@@ -135,7 +135,7 @@ export function oauth2RedirectUriLooseMatch(request: ComposeRequest): [string, C
     return [
         [
             'OAuth: redirect_uri loose matching',
-            mutateRedirectUri(request, 'https://evil.example.com')
+            mutateRedirectUri(request, 'https://{{OUT-OF-BAND}}.com')
         ]
     ]
 }
@@ -315,7 +315,7 @@ export function oauth2RefreshReuseDetection(request: ComposeRequest): [string, C
 
 export function oauth2OpenRedirectPostLogout(request: ComposeRequest): [string, ComposeRequest][] {
     const url = new URL(request.url)
-    url.searchParams.set('post_logout_redirect_uri', 'https://evil.example')
+    url.searchParams.set('post_logout_redirect_uri', 'https://{{OUT-OF-BAND}}')
     return [['OAuth: open redirect post_logout', { ...request, url: url.toString() }]]
 }
 
@@ -339,7 +339,7 @@ export function oauth2OpenDcr(request: ComposeRequest): [string, ComposeRequest]
                 ...request,
                 method: 'POST',
                 body: JSON.stringify({
-                    redirect_uris: ['https://evil.example/cb'],
+                    redirect_uris: ['https://{{OUT-OF-BAND}}/cb'],
                     client_name: 'attacker'
                 }),
                 headers: { ...request.headers, 'content-type': 'application/json' }
@@ -350,7 +350,7 @@ export function oauth2OpenDcr(request: ComposeRequest): [string, ComposeRequest]
 
 export function oauth2UntrustedRequestUri(request: ComposeRequest): [string, ComposeRequest][] {
     const url = new URL(request.url)
-    url.searchParams.set('request_uri', 'https://evil.example/request.jwt')
+    url.searchParams.set('request_uri', 'https://{{OUT-OF-BAND}}/request.jwt')
     return [['OAuth: untrusted request_uri', { ...request, url: url.toString() }]]
 }
 
