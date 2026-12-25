@@ -6,12 +6,12 @@ import {
     WAF_SUBMODULES,
     wafVariants,
     categorizedWafVariants
-} from './waf'
+} from './auth/waf'
 import {
     type Bypass403Submodule,
     BYPASS403_SUBMODULES,
     categorizedBypassVariants
-} from './bypass403'
+} from './auth/bypass403'
 import { categorizedJwtVariants } from './auth/jwt'
 import { categorizedOAuth2Variants } from './auth/oauth2'
 import { categorizedSamlVariants } from './auth/saml'
@@ -29,8 +29,8 @@ import { bypassVariants, type BypassVariant, withoutHeader, withHeader, withPath
 
 export type { AuthModule } from './auth'
 export { detectAuthModules } from './auth'
-export type { WafSubmodule, WafSignal } from './waf'
-export type { Bypass403Submodule } from './bypass403'
+export type { WafSubmodule, WafSignal } from './auth/waf'
+export type { Bypass403Submodule } from './auth/bypass403'
 export { WAF_SUBMODULES, BYPASS403_SUBMODULES }
 
 export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf' | 'auth::cookie'

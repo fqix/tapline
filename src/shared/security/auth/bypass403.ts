@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../model'
+import type { ComposeRequest } from '../../model'
 import {
     bypassVariants,
     type BypassVariant,
@@ -8,7 +8,7 @@ import {
     middle,
     withPath,
     withHeader
-} from '../bypass'
+} from '../../bypass'
 
 export type Bypass403Submodule =
     | 'security::bypass403.path'

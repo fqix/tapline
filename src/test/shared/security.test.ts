@@ -32,7 +32,7 @@ const tx = (over: Partial<Transaction>): Transaction => ({
 it('detects JWT via bearer token', () => {
     const t = tx({
         requestHeaders: {
-            authorization: 'Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJhZG1pbiJ9.'
+            authorization: 'Bearer eyJ0ZXN0In0.e30.sig'
         }
     })
     expect(detectAuthModules(t)).toContain('auth::jwt')

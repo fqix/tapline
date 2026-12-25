@@ -27,6 +27,7 @@ import {
     relativeTime
 } from '../../webview/lib/http'
 import { tokenize } from '../../webview/lib/jsonHighlight'
+import { base64urlEncode } from '../../shared/security/auth/tokens'
 import { aggregate } from '../../webview/lib/stats'
 import { scrollIntoView, visibleRange } from '../../webview/lib/virtual'
 import { composeDraft, toRow, type Row } from '../../webview/types/messages'
@@ -724,14 +725,15 @@ describe('statistics', () => {
 
 describe('body helpers', () => {
     it('decodes JWTs found in headers', () => {
-        const [jwt] = findJwts({
-            Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjoxNzAwMDAwMDAwfQ.sig'
-        })
+        const header = base64urlEncode(JSON.stringify({ alg: 'HS256' }))
+        const payload = base64urlEncode(JSON.stringify({ sub: '1', exp: 1700000000 }))
+        const token = `${header}.${payload}.sig`
+        const [jwt] = findJwts({ Authorization: `Bearer ${token}` })
         expect(jwt.source).toBe('Authorization')
         expect(jwt.header).toEqual({ alg: 'HS256' })
         expect(jwt.payload).toEqual({ sub: '1', exp: 1700000000 })
         expect(jwt.expires).toBe(1700000000)
-        expect(jwt.token).toBe('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjoxNzAwMDAwMDAwfQ.sig')
+        expect(jwt.token).toBe(token)
         expect(findJwts({ cookie: 'a=b' })).toEqual([])
     })
 

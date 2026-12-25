@@ -1,4 +1,4 @@
-import type { ComposeRequest, Headers, Transaction } from '../model'
+import type { ComposeRequest, Headers, Transaction } from '../../model'
 
 export type WafSubmodule =
     | 'security::waf.padding'
