@@ -27,6 +27,7 @@ import {
     relativeTime
 } from '../../webview/lib/http'
 import { tokenize } from '../../webview/lib/jsonHighlight'
+import { base64urlEncode } from '../../shared/security/auth/tokens'
 import { aggregate } from '../../webview/lib/stats'
 import { scrollIntoView, visibleRange } from '../../webview/lib/virtual'
 import { composeDraft, toRow, type Row } from '../../webview/types/messages'
@@ -247,9 +248,9 @@ describe('matches', () => {
     it('matches an accesscontrol parameter hit against the idor alias', () => {
         const idor = row(35, 'https://example.com/x?admin=1')
         const sqli = row(36, 'https://example.com/y?page=1')
-        expect(matches(idor, filters({ quick: ['vuln:idor'] }))).toBe(true)
-        expect(matches(sqli, filters({ quick: ['vuln:idor'] }))).toBe(false)
-        expect(matches(sqli, filters({ quick: ['vuln:sqli'] }))).toBe(true)
+        expect(matches(idor, filters({ quick: ['interesting:idor'] }))).toBe(true)
+        expect(matches(sqli, filters({ quick: ['interesting:idor'] }))).toBe(false)
+        expect(matches(sqli, filters({ quick: ['interesting:sqli'] }))).toBe(true)
     })
     it('reports whether filters are active', () => {
         expect(isFiltered(filters({}))).toBe(false)
@@ -328,20 +329,25 @@ describe('quickFilters and media type helpers', () => {
             'ws',
             'params',
             'noparams',
-            'vuln:sqli',
-            'vuln:ssrf',
-            'vuln:xss',
-            'vuln:lfi',
-            'vuln:rce',
-            'vuln:xxe',
-            'vuln:ssti',
-            'vuln:fileupload',
-            'vuln:jwt',
-            'vuln:graphql',
-            'vuln:accesscontrol',
-            'vuln:prototypepollution',
-            'vuln:openredirect',
-            'vuln:idor',
+            'interesting:sqli',
+            'interesting:ssrf',
+            'interesting:xss',
+            'interesting:lfi',
+            'interesting:rce',
+            'interesting:xxe',
+            'interesting:ssti',
+            'interesting:fileupload',
+            'interesting:jwt',
+            'interesting:graphql',
+            'interesting:accesscontrol',
+            'interesting:prototypepollution',
+            'interesting:openredirect',
+            'interesting:idor',
+            'vuln:critical',
+            'vuln:high',
+            'vuln:medium',
+            'vuln:low',
+            'vuln:info',
             'color:red',
             'color:orange',
             'color:yellow',
@@ -719,14 +725,15 @@ describe('statistics', () => {
 
 describe('body helpers', () => {
     it('decodes JWTs found in headers', () => {
-        const [jwt] = findJwts({
-            Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjoxNzAwMDAwMDAwfQ.sig'
-        })
+        const header = base64urlEncode(JSON.stringify({ alg: 'HS256' }))
+        const payload = base64urlEncode(JSON.stringify({ sub: '1', exp: 1700000000 }))
+        const token = `${header}.${payload}.sig`
+        const [jwt] = findJwts({ Authorization: `Bearer ${token}` })
         expect(jwt.source).toBe('Authorization')
         expect(jwt.header).toEqual({ alg: 'HS256' })
         expect(jwt.payload).toEqual({ sub: '1', exp: 1700000000 })
         expect(jwt.expires).toBe(1700000000)
-        expect(jwt.token).toBe('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjoxNzAwMDAwMDAwfQ.sig')
+        expect(jwt.token).toBe(token)
         expect(findJwts({ cookie: 'a=b' })).toEqual([])
     })
 

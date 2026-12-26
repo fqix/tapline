@@ -1,5 +1,5 @@
 // Pure filtering and sorting for the sequence table; covered by src/test/webview/webview.test.ts.
-import { matchWildcard, type HighlightColor } from '../../shared/model'
+import { matchWildcard, type FindingSeverity, type HighlightColor } from '../../shared/model'
 import { isTargetRequest } from '../../shared/targets'
 import type { Row } from '../types/messages'
 
@@ -17,7 +17,8 @@ export type Quick =
     | 'ws'
     | 'params'
     | 'noparams'
-    | `vuln:${string}`
+    | `interesting:${string}`
+    | `vuln:${FindingSeverity}`
     | `color:${HighlightColor}`
 export const quickFilters: (Quick | 'all')[] = [
     'all',
@@ -34,20 +35,25 @@ export const quickFilters: (Quick | 'all')[] = [
     'ws',
     'params',
     'noparams',
-    'vuln:sqli',
-    'vuln:ssrf',
-    'vuln:xss',
-    'vuln:lfi',
-    'vuln:rce',
-    'vuln:xxe',
-    'vuln:ssti',
-    'vuln:fileupload',
-    'vuln:jwt',
-    'vuln:graphql',
-    'vuln:accesscontrol',
-    'vuln:prototypepollution',
-    'vuln:openredirect',
-    'vuln:idor',
+    'interesting:sqli',
+    'interesting:ssrf',
+    'interesting:xss',
+    'interesting:lfi',
+    'interesting:rce',
+    'interesting:xxe',
+    'interesting:ssti',
+    'interesting:fileupload',
+    'interesting:jwt',
+    'interesting:graphql',
+    'interesting:accesscontrol',
+    'interesting:prototypepollution',
+    'interesting:openredirect',
+    'interesting:idor',
+    'vuln:critical',
+    'vuln:high',
+    'vuln:medium',
+    'vuln:low',
+    'vuln:info',
     'color:red',
     'color:orange',
     'color:yellow',
@@ -56,8 +62,8 @@ export const quickFilters: (Quick | 'all')[] = [
     'color:purple'
 ]
 
-/** Vulnerability category aliases, shared by the `vuln:` text search and the quick filter. */
-const VULN_ALIASES: Record<string, string> = {
+/** Vulnerability category aliases, shared by the `interesting:` text search and the quick filter. */
+const INTERESTING_ALIASES: Record<string, string> = {
     sql: 'sqli',
     sqli: 'sqli',
     nosql: 'nosqli',
@@ -430,7 +436,7 @@ export function termMatches(row: Row, term: Term): boolean {
             hit = lower === 'none' || lower === 'unhighlighted' ? !row.color : row.color === lower
             break
         case 'param': {
-            const aliases = VULN_ALIASES
+            const aliases = INTERESTING_ALIASES
             const wanted = aliases[lower] ?? lower
             hit =
                 lower === 'any' || lower === 'all'
@@ -461,9 +467,9 @@ function quickStatusMatches(row: Row, quick: Quick): boolean {
 }
 
 /** Normalize a param-hit category the same way quick filter values are stored. */
-function normalizeVuln(category: string): string {
+function normalizeInteresting(category: string): string {
     const normalized = category.toLowerCase().replace(/\s+/g, '')
-    return VULN_ALIASES[normalized] ?? normalized
+    return INTERESTING_ALIASES[normalized] ?? normalized
 }
 
 function typeMatches(row: Row, quick: Quick): boolean {
@@ -489,16 +495,23 @@ function quickMatches(row: Row, selected: Quick[]): boolean {
     )
     const types = selected.filter((quick) => ['json', 'js', 'html', 'ws'].includes(quick))
     const colors = selected.filter((quick) => quick.startsWith('color:'))
+    const interesting = selected.filter((quick) => quick.startsWith('interesting:'))
     const vulns = selected.filter((quick) => quick.startsWith('vuln:'))
     return (
         (!statuses.length || statuses.some((quick) => quickStatusMatches(row, quick))) &&
         (!types.length || types.some((quick) => typeMatches(row, quick))) &&
         (!colors.length || colors.some((quick) => row.color === quick.slice('color:'.length))) &&
-        (!vulns.length ||
-            row.paramHits?.some((hit) =>
-                vulns.some(
-                    (quick) => normalizeVuln(hit) === normalizeVuln(quick.slice('vuln:'.length))
+        (!interesting.length ||
+            !!row.paramHits?.some((hit) =>
+                interesting.some(
+                    (quick) =>
+                        normalizeInteresting(hit) ===
+                        normalizeInteresting(quick.slice('interesting:'.length))
                 )
+            )) &&
+        (!vulns.length ||
+            !!row.aiFindings?.some((finding) =>
+                vulns.some((quick) => finding.severity === quick.slice('vuln:'.length))
             )) &&
         (!selected.includes('params') || row.hasParams) &&
         (!selected.includes('noparams') || !row.hasParams)

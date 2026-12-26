@@ -6,7 +6,7 @@ export interface BypassVariant {
     request: ComposeRequest
 }
 
-const suffix = [
+export const suffix = [
     '/',
     '//',
     '/.',
@@ -32,7 +32,7 @@ const suffix = [
     '/;',
     '?'
 ]
-const prefix = [
+export const prefix = [
     '//',
     '/./',
     '/../',
@@ -46,8 +46,20 @@ const prefix = [
     '/%20/',
     '/%23/'
 ]
-const middle = ['%2f', '%252f', '%2e', '%2e%2e', '..;/', '.;/', '%09', '%00', '%20', '%23', ';']
-const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE', 'HEAD']
+export const middle = [
+    '%2f',
+    '%252f',
+    '%2e',
+    '%2e%2e',
+    '..;/',
+    '.;/',
+    '%09',
+    '%00',
+    '%20',
+    '%23',
+    ';'
+]
+export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE', 'HEAD']
 const urlHeaders = [
     'X-Original-URL',
     'X-Rewrite-URL',
@@ -67,20 +79,28 @@ const ipHeaders = [
     'True-Client-IP'
 ]
 
-const pct = (char: string) => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')
+export const pct = (char: string) => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')
 
 /** Same request with a new raw path, keeping its query string. */
-function withPath(request: ComposeRequest, path: string): ComposeRequest {
+export function withPath(request: ComposeRequest, path: string): ComposeRequest {
     const url = new URL(request.url)
     url.pathname = path
     return { ...request, url: url.toString() }
 }
 
-function withHeader(request: ComposeRequest, name: string, value: string): ComposeRequest {
+export function withHeader(request: ComposeRequest, name: string, value: string): ComposeRequest {
     const headers = Object.fromEntries(
         Object.entries(request.headers).filter(([key]) => key.toLowerCase() !== name.toLowerCase())
     )
     return { ...request, headers: { ...headers, [name]: value } }
+}
+
+/** Same request without the named header. */
+export function withoutHeader(request: ComposeRequest, name: string): ComposeRequest {
+    const headers = Object.fromEntries(
+        Object.entries(request.headers).filter(([key]) => key.toLowerCase() !== name.toLowerCase())
+    )
+    return { ...request, headers }
 }
 
 /** Path prefix/suffix, encoding, case, method and trusted-header tricks from gobypass403. */
