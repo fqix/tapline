@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { ComposeRequest } from '../../shared/model'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
@@ -37,10 +37,8 @@ export function Composer({
     onFuzzText,
     fuzzStatus,
     onPickFiles,
-    oobUrl,
     hiddenHeaders,
-    onDisableHiddenHeaders,
-    below
+    onDisableHiddenHeaders
 }: {
     draft: ComposeDraft
     onChange(next: ComposeDraft): void
@@ -56,11 +54,8 @@ export function Composer({
     onFuzzText(path: string, text: string): void
     fuzzStatus: FuzzStatus
     onPickFiles(): void
-    oobUrl?: string
     hiddenHeaders?: HiddenHeadersConfig
     onDisableHiddenHeaders?(): void
-    /** Extra sections (matrix, OOB) rendered under the editor. */
-    below?: ReactNode
 }) {
     const [error, setError] = useState<string>()
     const [importing, setImporting] = useState(false)
@@ -177,7 +172,6 @@ export function Composer({
                             onText={onFuzzText}
                             status={fuzzStatus}
                             onPickFiles={onPickFiles}
-                            oobUrl={oobUrl}
                         />
                     }
                     action={
@@ -206,7 +200,6 @@ export function Composer({
                     </p>
                 )}
                 {draft.replayOf && <p className="muted editor-note">{t('editResendNote')}</p>}
-                {below}
             </div>
         </div>
     )

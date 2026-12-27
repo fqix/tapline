@@ -398,7 +398,7 @@ export interface FuzzStart {
 
 export type Layout = 'stacked' | 'side'
 /** What the second split pane shows besides the inspector. */
-export type Pane = 'inspector' | 'stats' | 'rules' | 'composer'
+export type Pane = 'inspector' | 'stats' | 'rules' | 'composer' | 'matrix'
 
 /** Fuzz wordlists; the base request is the same draft the Fuzz editor holds. */
 export interface FuzzDraft {

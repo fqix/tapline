@@ -19,7 +19,6 @@ import type {
     HostMessage,
     MatrixCell,
     MatrixSpec,
-    OobState,
     Pane,
     ProjectMeta,
     Row
@@ -67,7 +66,7 @@ export function useTraffic() {
     }>()
     const [pane, setPaneState] = useState<Pane>(() => {
         const saved = state().pane
-        return saved && ['inspector', 'stats', 'rules', 'composer'].includes(saved)
+        return saved && ['inspector', 'stats', 'rules', 'composer', 'matrix'].includes(saved)
             ? saved
             : 'inspector'
     })
@@ -102,8 +101,6 @@ export function useTraffic() {
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
-    /** OOB endpoint and callbacks, driven from Settings. */
-    const [oob, setOob] = useState<OobState>({ running: false, interactions: [] })
     /** Interceptor chain state. */
     const [interceptorsActive, setInterceptorsActiveState] = useState(false)
     /** Whether every request and response is held at a breakpoint. */
@@ -159,14 +156,6 @@ export function useTraffic() {
 
     const runMatrix = useCallback((spec: MatrixSpec) => {
         vscode.postMessage({ type: 'matrix', spec })
-    }, [])
-
-    const oobStart = useCallback(() => {
-        vscode.postMessage({ type: 'oobStart' })
-    }, [])
-
-    const oobStop = useCallback(() => {
-        vscode.postMessage({ type: 'oobStop' })
     }, [])
 
     /** Local edit first, then one save to the host once typing pauses. */
@@ -295,9 +284,6 @@ export function useTraffic() {
                     return
                 case 'openAuthorizer':
                     setAuthorizerFor(message.id)
-                    return
-                case 'oobState':
-                    setOob(message.oob)
                     return
                 case 'interceptors':
                     setInterceptorsActiveState(message.active)
@@ -456,9 +442,6 @@ export function useTraffic() {
         setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
-        oob,
-        oobStart,
-        oobStop,
         interceptorsActive,
         intercepting,
         captureRunning,

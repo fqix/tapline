@@ -3,7 +3,7 @@ import { isFiltered, type Filters, type Quick, type Scope } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
-import type { ComposeDraft, Layout, OobState, Pane } from '../types/messages'
+import type { ComposeDraft, Layout, Pane } from '../types/messages'
 import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
 import { DropdownButton } from './DropdownButton'
@@ -71,7 +71,6 @@ export function Toolbar({
     paused,
     selection,
     onClearSelection,
-    oob,
     authDraft,
     hiddenHeaders,
     onToggleHiddenHeaders,
@@ -91,7 +90,6 @@ export function Toolbar({
     paused: number
     selection: string[]
     onClearSelection(): void
-    oob?: OobState
     authDraft?: ComposeDraft | null
     hiddenHeaders: HiddenHeadersConfig
     onToggleHiddenHeaders(): void
@@ -552,17 +550,6 @@ export function Toolbar({
                 >
                     <span className="codicon codicon-debug-pause" aria-hidden="true" />
                     {t('pausedCount', paused)}
-                </button>
-            )}
-            {oob?.running && oob.url && (
-                <button
-                    type="button"
-                    className="chip oob active mono"
-                    title={`${t('oobEndpoint')}: ${oob.url} (${t('copy')})`}
-                    onClick={() => vscode.postMessage({ type: 'copy', text: oob.url! })}
-                >
-                    <span className="codicon codicon-radio-tower" aria-hidden="true" />
-                    <span className="ellipsis">{oob.url}</span>
                 </button>
             )}
             <span className="spacer" />

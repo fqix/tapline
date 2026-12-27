@@ -5,7 +5,6 @@ import { Inspector } from './components/Inspector'
 import { Matrix } from './components/Matrix'
 import { Rules } from './components/Rules'
 import { SequenceTable, type SelectOptions } from './components/SequenceTable'
-import { OOB } from './components/OOB'
 import { SplitPane } from './components/SplitPane'
 import { Stats } from './components/Stats'
 import { Toolbar } from './components/Toolbar'
@@ -60,9 +59,6 @@ export function App() {
         setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
-        oob,
-        oobStart,
-        oobStop,
         intercepting,
         setIntercepting,
         captureRunning
@@ -108,25 +104,17 @@ export function App() {
             ? remote.ids
             : new Set<string>()
         : undefined
-    const oobHosts = useMemo(() => {
-        if (!oob.url) return []
-        try {
-            return [new URL(oob.url).hostname]
-        } catch {
-            return [oob.url.replace(/^https?:\/\//, '').split(/[/:?#]/)[0]].filter(Boolean)
-        }
-    }, [oob.url])
     const visible = useMemo(
         () =>
             sortRows(
                 [...rows.values()].filter(
                     (row) =>
                         !isNoise(row.host, row.path, noise) &&
-                        matches(row, deferred, terms, remoteIds, oobHosts)
+                        matches(row, deferred, terms, remoteIds)
                 ),
                 sort
             ),
-        [rows, deferred, terms, remoteIds, sort, noise, oobHosts]
+        [rows, deferred, terms, remoteIds, sort, noise]
     )
     const setLayout = (next: Layout) => {
         setLayoutState(next)
@@ -229,31 +217,22 @@ export function App() {
                 onFuzzText={editFuzzList}
                 fuzzStatus={fuzzStatus}
                 onPickFiles={() => vscode.postMessage({ type: 'pickFuzzFiles' })}
-                oobUrl={oob.url}
                 hiddenHeaders={hiddenHeaders}
                 onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
-                below={
-                    <>
-                        {draft && (
-                            <Matrix
-                                request={composeRequest(draft)}
-                                sessions={sessions}
-                                matrixResults={matrixResults}
-                                runMatrix={runMatrix}
-                                onClose={closePane}
-                            />
-                        )}
-                        <OOB
-                            running={oob.running}
-                            url={oob.url}
-                            interactions={oob.interactions}
-                            onStart={oobStart}
-                            onStop={oobStop}
-                            onClose={closePane}
-                        />
-                    </>
-                }
             />
+        ) : pane === 'matrix' ? (
+            detail ? (
+                <Matrix
+                    request={composeRequest(composeDraft(detail))}
+                    sessions={sessions}
+                    matrixResults={matrixResults}
+                    runMatrix={runMatrix}
+                    onClose={closePane}
+                    host={detail.host}
+                />
+            ) : (
+                <div className="empty">{t('selectRow')}</div>
+            )
         ) : pane === 'stats' ? (
             <Stats
                 rows={visible}
@@ -287,9 +266,10 @@ export function App() {
                 onFocus={focusRow}
                 onCompose={openRequest}
                 onFuzz={openRequest}
-                sessions={sessions}
-                matrixResults={matrixResults}
-                runMatrix={runMatrix}
+                onMatrix={(draft) => {
+                    setDraft(draft)
+                    setPane('matrix')
+                }}
                 hiddenHeaders={hiddenHeaders}
                 onDisableHiddenHeaders={() => setHiddenHeadersEnabled(false)}
                 onEnableHiddenHeaders={() => setHiddenHeadersEnabled(true)}
@@ -314,7 +294,6 @@ export function App() {
                 paused={paused}
                 selection={selection}
                 onClearSelection={() => onSelect(undefined)}
-                oob={oob}
                 authDraft={draft}
                 hiddenHeaders={hiddenHeaders}
                 onToggleHiddenHeaders={() => setHiddenHeadersEnabled(!hiddenHeaders.enabled)}

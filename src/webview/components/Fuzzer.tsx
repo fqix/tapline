@@ -45,8 +45,7 @@ export function FuzzConfig({
     onText,
     onRequest,
     status,
-    onPickFiles,
-    oobUrl
+    onPickFiles
 }: {
     request: ComposeDraft
     draft: FuzzDraft
@@ -59,7 +58,6 @@ export function FuzzConfig({
     onText(path: string, text: string): void
     status: FuzzStatus
     onPickFiles(): void
-    oobUrl?: string
 }) {
     const [error, setError] = useState<string>()
     /** Transient inline feedback shown after user actions. */
@@ -297,24 +295,6 @@ export function FuzzConfig({
                                 {t('fuzzAddSet')}
                             </button>
                         </h4>
-                        {oobUrl && (
-                            <section className="fuzz-oob-callout muted">
-                                <span className="codicon codicon-globe" aria-hidden="true" />
-                                <strong>{t('oobEndpoint')}</strong>
-                                <span className="fuzz-oob-status">{t('oobReady')}</span>
-                                <IconButton
-                                    icon="copy"
-                                    title={t('copy')}
-                                    onClick={() =>
-                                        vscode.postMessage({ type: 'copy', text: oobUrl })
-                                    }
-                                />
-                                <span className="mono ellipsis" title={oobUrl}>
-                                    {oobUrl}
-                                </span>
-                                <span className="muted">{t('oobPlaceholderHint')}</span>
-                            </section>
-                        )}
                         {draft.files.length ? (
                             <div className="fuzz-sets">
                                 {draft.files.map((set, i) => (

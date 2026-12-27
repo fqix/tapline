@@ -146,7 +146,7 @@ export function Matrix({
           })
 
     const realSelected = selectedSessions.filter((id) => id !== undefined).length
-    const minSessions = authorizer ? 1 : scoped ? 2 : 1
+    const minSessions = 1
     const canRun =
         !running &&
         selectedSessions.length > 0 &&
@@ -181,7 +181,7 @@ export function Matrix({
     return (
         <div className="inspector pane matrix">
             <header className="inspector-head">
-                <span className="codicon codicon-comparison" aria-hidden="true" />
+                <span className="codicon codicon-table" aria-hidden="true" />
                 <span className="title">
                     {authorizer ? t('authorizer') : scoped ? t('authMatrix') : t('matrix')}
                 </span>
@@ -241,36 +241,28 @@ export function Matrix({
                             )}
                         </div>
                     </div>
-                    {!scoped && (
-                        <div className="matrix-selection-group">
-                            <span className="selection-label">{t('methods')}</span>
-                            <div className="selection-chips">
-                                {METHODS.map((method) => (
-                                    <button
-                                        key={method}
-                                        type="button"
-                                        className={`chip ${selectedMethods.includes(method) ? 'active' : ''}`}
-                                        onClick={() => toggleMethod(method)}
-                                        aria-pressed={selectedMethods.includes(method)}
-                                    >
-                                        {method}
-                                    </button>
-                                ))}
-                            </div>
+                    <div className="matrix-selection-group">
+                        <span className="selection-label">{t('methods')}</span>
+                        <div className="selection-chips">
+                            {METHODS.map((method) => (
+                                <button
+                                    key={method}
+                                    type="button"
+                                    className={`chip ${selectedMethods.includes(method) ? 'active' : ''}`}
+                                    onClick={() => toggleMethod(method)}
+                                    aria-pressed={selectedMethods.includes(method)}
+                                >
+                                    {method}
+                                </button>
+                            ))}
                         </div>
-                    )}
+                    </div>
                 </div>
                 {authorizer && enabledCandidates.length === 0 && (
                     <p className="muted">{t('authorizerNoSessions')}</p>
                 )}
                 {authorizer && enabledCandidates.length > 0 && realSelected < 1 && (
                     <p className="muted">{t('authorizerNeedSession')}</p>
-                )}
-                {!authorizer && scoped && enabledCandidates.length < 2 && (
-                    <p className="muted">{t('authMatrixNoSessions')}</p>
-                )}
-                {!authorizer && scoped && enabledCandidates.length >= 2 && realSelected < 2 && (
-                    <p className="muted">{t('authMatrixNeedSessions')}</p>
                 )}
                 <div className="matrix-actions">
                     <button
