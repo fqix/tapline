@@ -47,14 +47,57 @@ interface SettingSchema {
 const isProfile = (name: unknown): name is Profile =>
     typeof name === 'string' && (PROFILES as string[]).includes(name)
 
-const AUTH_MODULE_LABELS: Record<string, string> = {
-    'auth::jwt': 'JWT',
-    'auth::oauth2_oidc': 'OAuth 2.0 / OIDC',
-    'auth::saml': 'SAML 2.0',
-    'auth::wsfed': 'WS-Federation',
-    'auth::cas': 'CAS',
-    'auth::chain': 'SSO chain',
-    'auth::common': 'Cross-cutting'
+const MODULE_LABELS: Record<string, string> = {
+    jwt: 'JWT',
+    oauth2_oidc: 'OAuth 2.0 / OIDC',
+    saml: 'SAML 2.0',
+    wsfed: 'WS-Federation',
+    cas: 'CAS',
+    chain: 'SSO chain',
+    common: 'Cross-cutting'
+}
+/** Brief module description shown at the top of each section, before the enable toggle. */
+const MODULE_DESCRIPTIONS: Record<string, { en: string; zh: string }> = {
+    'security::waf': {
+        en: 'Detects WAF-bypass techniques such as header manipulation, encoding tricks, and protocol downgrades.',
+        zh: '检测 WAF 绕过技术，如请求头操纵、编码技巧和协议降级。'
+    },
+    'security::bypass403': {
+        en: 'Tests techniques to bypass 401/403 access controls, such as path traversal, method override, and IP spoofing.',
+        zh: '测试绕过 401/403 访问控制的技术，如路径遍历、方法覆盖和 IP 欺骗。'
+    },
+    cookies: {
+        en: 'Cookie manipulation attacks such as tampering, prefix confusion, and attribute stripping (HttpOnly, SameSite).',
+        zh: 'Cookie 操纵攻击，如篡改、前缀混淆和属性剥离（HttpOnly、SameSite）。'
+    },
+    jwt: {
+        en: 'JWT token attacks such as algorithm confusion, weak secrets, missing validation, and token replay.',
+        zh: 'JWT 令牌攻击，如算法混淆、弱密钥、缺失校验和令牌重放。'
+    },
+    oauth2_oidc: {
+        en: 'OAuth 2.0 / OIDC issues such as redirect URI bypass, missing PKCE, weak state, and open redirect.',
+        zh: 'OAuth 2.0 / OIDC 问题，如重定向 URI 绕过、缺失 PKCE、弱 state 和开放重定向。'
+    },
+    saml: {
+        en: 'SAML 2.0 attacks such as signature wrapping, assertion replay, and audience bypass.',
+        zh: 'SAML 2.0 攻击，如签名包装、断言重放和受众绕过。'
+    },
+    wsfed: {
+        en: 'WS-Federation issues such as token replay, issuer confusion, and audience bypass.',
+        zh: 'WS-Federation 问题，如令牌重放、颁发者混淆和受众绕过。'
+    },
+    cas: {
+        en: 'CAS attacks such as ticket replay and service bypass.',
+        zh: 'CAS 攻击，如票据重放和服务绕过。'
+    },
+    chain: {
+        en: 'SSO chain attacks that abuse chained identity providers and delegation.',
+        zh: 'SSO 链攻击，滥用链式身份提供商和委派。'
+    },
+    common: {
+        en: 'Cross-cutting auth issues such as credential transport and protections shared across modules.',
+        zh: '跨模块身份验证问题，如凭据传输和共享的缺失防护。'
+    }
 }
 /** Auth tests grouped by module, in catalog order. */
 const authModules: [string, AuthTest[]][] = Object.entries(
@@ -65,13 +108,13 @@ const authModules: [string, AuthTest[]][] = Object.entries(
 )
 const authTestsByModule = new Map(authModules)
 const MODULE_OF_CATEGORY: Record<string, string> = {
-    jwt: 'auth::jwt',
-    oauth2_oidc: 'auth::oauth2_oidc',
-    saml: 'auth::saml',
-    wsfed: 'auth::wsfed',
-    cas: 'auth::cas',
-    chain: 'auth::chain',
-    common: 'auth::common'
+    jwt: 'jwt',
+    oauth2_oidc: 'oauth2_oidc',
+    saml: 'saml',
+    wsfed: 'wsfed',
+    cas: 'cas',
+    chain: 'chain',
+    common: 'common'
 }
 /** Settings controlled by a custom section, so the generic group must not repeat them. */
 const CUSTOM_CATEGORY_KEYS: Partial<Record<string, string[]>> = {
@@ -81,25 +124,25 @@ const CUSTOM_CATEGORY_KEYS: Partial<Record<string, string[]>> = {
     cookies: ['cookies.enabled', 'cookies.filter']
 }
 const COOKIE_LABELS: Record<string, { en: string; zh: string }> = {
-    'auth::cookie.base64-tamper': { en: 'Base64 tamper', zh: 'Base64 篡改' },
-    'auth::cookie.base64url-tamper': { en: 'Base64URL tamper', zh: 'Base64URL 篡改' },
-    'auth::cookie.hex-tamper': { en: 'Hex tamper', zh: '十六进制篡改' },
-    'auth::cookie.url-encoded-tamper': { en: 'URL-encoded tamper', zh: 'URL 编码篡改' },
-    'auth::cookie.json-tamper': { en: 'JSON tamper', zh: 'JSON 篡改' },
-    'auth::cookie.jwt-in-cookie': { en: 'JWT in cookie', zh: 'Cookie 中的 JWT' },
-    'auth::cookie.null-byte': { en: 'Null byte', zh: '空字节' },
-    'auth::cookie.truncation': { en: 'Truncation', zh: '截断' },
-    'auth::cookie.quoted-string': { en: 'Quoted string', zh: '带引号字符串' },
-    'auth::cookie.name-case': { en: 'Name case', zh: '名称大小写' },
-    'auth::cookie.signature-strip': { en: 'Signature strip', zh: '签名剥离' },
-    'auth::cookie.duplicate-name': { en: 'Duplicate name', zh: '重复名称' },
-    'auth::cookie.prefix-confusion': { en: 'Prefix confusion', zh: '前缀混淆' },
-    'auth::cookie.httponly-strip': { en: 'HttpOnly strip', zh: 'HttpOnly 剥离' },
-    'auth::cookie.samesite-strip': { en: 'SameSite strip', zh: 'SameSite 剥离' },
-    'auth::cookie.domain-override': { en: 'Domain override', zh: '域覆盖' },
-    'auth::cookie.path-override': { en: 'Path override', zh: '路径覆盖' },
-    'auth::cookie.php-serialized': { en: 'PHP serialized', zh: 'PHP 序列化' },
-    'auth::cookie.java-serialized': { en: 'Java serialized', zh: 'Java 序列化' }
+    'cookie.base64-tamper': { en: 'Base64 tamper', zh: 'Base64 篡改' },
+    'cookie.base64url-tamper': { en: 'Base64URL tamper', zh: 'Base64URL 篡改' },
+    'cookie.hex-tamper': { en: 'Hex tamper', zh: '十六进制篡改' },
+    'cookie.url-encoded-tamper': { en: 'URL-encoded tamper', zh: 'URL 编码篡改' },
+    'cookie.json-tamper': { en: 'JSON tamper', zh: 'JSON 篡改' },
+    'cookie.jwt-in-cookie': { en: 'JWT in cookie', zh: 'Cookie 中的 JWT' },
+    'cookie.null-byte': { en: 'Null byte', zh: '空字节' },
+    'cookie.truncation': { en: 'Truncation', zh: '截断' },
+    'cookie.quoted-string': { en: 'Quoted string', zh: '带引号字符串' },
+    'cookie.name-case': { en: 'Name case', zh: '名称大小写' },
+    'cookie.signature-strip': { en: 'Signature strip', zh: '签名剥离' },
+    'cookie.duplicate-name': { en: 'Duplicate name', zh: '重复名称' },
+    'cookie.prefix-confusion': { en: 'Prefix confusion', zh: '前缀混淆' },
+    'cookie.httponly-strip': { en: 'HttpOnly strip', zh: 'HttpOnly 剥离' },
+    'cookie.samesite-strip': { en: 'SameSite strip', zh: 'SameSite 剥离' },
+    'cookie.domain-override': { en: 'Domain override', zh: '域覆盖' },
+    'cookie.path-override': { en: 'Path override', zh: '路径覆盖' },
+    'cookie.php-serialized': { en: 'PHP serialized', zh: 'PHP 序列化' },
+    'cookie.java-serialized': { en: 'Java serialized', zh: 'Java 序列化' }
 }
 /** Number of selectable submodules shown inside each custom category section. */
 const SUBMODULE_COUNT: Record<string, number> = {
@@ -586,7 +629,7 @@ function AuthModuleSection({
     zh: boolean
 }) {
     const enabledCount = tests.filter((t) => enabledAuthTests.has(t.id)).length
-    const label = AUTH_MODULE_LABELS[module] ?? module
+    const label = MODULE_LABELS[module] ?? module
     const toggleModule = (on: boolean) => {
         const next = new Set(enabledAuthTests)
         for (const t of tests) on ? next.add(t.id) : next.delete(t.id)
@@ -601,6 +644,9 @@ function AuthModuleSection({
                 {zh
                     ? `${enabledCount}/${tests.length} 项已启用`
                     : `${enabledCount}/${tests.length} enabled`}
+            </p>
+            <p className="settings-description muted">
+                {MODULE_DESCRIPTIONS[module]?.[zh ? 'zh' : 'en'] ?? ''}
             </p>
             <input
                 id={`auth-module-${module}`}
@@ -623,6 +669,7 @@ function AuthModuleSection({
                                 checked={enabledAuthTests.has(t.id)}
                                 disabled={pending}
                                 aria-label={zh ? `启用 ${t.title}` : `Enable ${t.title}`}
+                                title={AUTH_TEST_DESCRIPTIONS[t.id]?.[zh ? 'zh' : 'en']}
                                 onChange={(e) => {
                                     const next = new Set(enabledAuthTests)
                                     if (e.target.checked) next.add(t.id)
@@ -1480,6 +1527,318 @@ const BYPASS403_LABELS: Record<string, { en: string; zh: string }> = {
     'security::bypass403.case': { en: 'Case variation', zh: '大小写变体' },
     'security::bypass403.original': { en: 'Original request', zh: '原始请求' }
 }
+/** Hover descriptions for SecurityModuleSection submodules. */
+const SUBMODULE_DESCRIPTIONS: Record<string, { en: string; zh: string }> = {
+    'security::waf.padding': {
+        en: 'Adds body or parameter padding to confuse WAF length checks.',
+        zh: '添加正文或参数填充，干扰 WAF 长度检查。'
+    },
+    'security::waf.headers': {
+        en: 'Adds extra or duplicate headers to bypass header-based rules.',
+        zh: '添加额外或重复的请求头，绕过基于请求头的规则。'
+    },
+    'security::waf.content-type': {
+        en: 'Switches Content-Type to confuse WAF parsing.',
+        zh: '切换 Content-Type，混淆 WAF 解析。'
+    },
+    'security::waf.transfer-encoding': {
+        en: 'Exploits Transfer-Encoding to perform request smuggling.',
+        zh: '利用传输编码进行请求走私。'
+    },
+    'security::waf.encoding': {
+        en: 'Encodes query or path to evade pattern matching.',
+        zh: '编码查询或路径，规避模式匹配。'
+    },
+    'security::waf.protocol': {
+        en: 'Downgrades the protocol to weaken security controls.',
+        zh: '降级协议，削弱安全控制。'
+    },
+    'security::bypass403.path': {
+        en: 'Uses path traversal to reach restricted resources.',
+        zh: '使用路径遍历访问受限资源。'
+    },
+    'security::bypass403.method': {
+        en: 'Overrides the HTTP method to bypass method-based controls.',
+        zh: '覆盖 HTTP 方法，绕过基于方法的控制。'
+    },
+    'security::bypass403.header': {
+        en: 'Injects headers to spoof identity or bypass rules.',
+        zh: '注入请求头，伪造身份或绕过规则。'
+    },
+    'security::bypass403.ip': {
+        en: 'Spoofs the client IP to bypass IP-based restrictions.',
+        zh: '伪造客户端 IP，绕过基于 IP 的限制。'
+    },
+    'security::bypass403.host': {
+        en: 'Overrides the Host header to confuse routing.',
+        zh: '覆盖 Host 请求头，混淆路由。'
+    },
+    'security::bypass403.encoding': {
+        en: 'Uses encoding tricks to evade detection.',
+        zh: '使用编码技巧规避检测。'
+    },
+    'security::bypass403.case': {
+        en: 'Varies case to evade case-sensitive matching.',
+        zh: '改变大小写，规避区分大小写的匹配。'
+    },
+    'security::bypass403.original': {
+        en: 'Sends the original unmodified request as a baseline.',
+        zh: '发送未修改的原始请求作为基线。'
+    },
+    'cookie.base64-tamper': {
+        en: 'Tamper with Base64-encoded cookie values.',
+        zh: '篡改 Base64 编码的 Cookie 值。'
+    },
+    'cookie.base64url-tamper': {
+        en: 'Tamper with Base64URL-encoded cookie values.',
+        zh: '篡改 Base64URL 编码的 Cookie 值。'
+    },
+    'cookie.hex-tamper': {
+        en: 'Tamper with hex-encoded cookie values.',
+        zh: '篡改十六进制编码的 Cookie 值。'
+    },
+    'cookie.url-encoded-tamper': {
+        en: 'Tamper with URL-encoded cookie values.',
+        zh: '篡改 URL 编码的 Cookie 值。'
+    },
+    'cookie.json-tamper': {
+        en: 'Tamper with JSON-encoded cookie values.',
+        zh: '篡改 JSON 编码的 Cookie 值。'
+    },
+    'cookie.jwt-in-cookie': {
+        en: 'JWT stored in a cookie, subject to JWT attacks.',
+        zh: '存储在 Cookie 中的 JWT，受 JWT 攻击影响。'
+    },
+    'cookie.null-byte': {
+        en: 'Injects null bytes to truncate cookie values.',
+        zh: '注入空字节截断 Cookie 值。'
+    },
+    'cookie.truncation': {
+        en: 'Truncates cookie values to weaken integrity checks.',
+        zh: '截断 Cookie 值，削弱完整性校验。'
+    },
+    'cookie.quoted-string': {
+        en: 'Uses quoted strings to confuse cookie parsing.',
+        zh: '使用带引号字符串，混淆 Cookie 解析。'
+    },
+    'cookie.name-case': {
+        en: 'Varies cookie name case to bypass case-sensitive checks.',
+        zh: '改变 Cookie 名称大小写，绕过区分大小写的检查。'
+    },
+    'cookie.signature-strip': {
+        en: 'Removes cookie signatures to bypass integrity validation.',
+        zh: '移除 Cookie 签名，绕过完整性校验。'
+    },
+    'cookie.duplicate-name': {
+        en: 'Sends duplicate cookie names to confuse parsing.',
+        zh: '发送重复的 Cookie 名称，混淆解析。'
+    },
+    'cookie.prefix-confusion': {
+        en: 'Exploits cookie name prefixes (__Secure-, __Host-) for confusion.',
+        zh: '利用 Cookie 名称前缀（__Secure-、__Host-）造成混淆。'
+    },
+    'cookie.httponly-strip': {
+        en: 'Strips the HttpOnly attribute to expose cookies to scripts.',
+        zh: '移除 HttpOnly 属性，使脚本可读取 Cookie。'
+    },
+    'cookie.samesite-strip': {
+        en: 'Strips the SameSite attribute to allow cross-site sending.',
+        zh: '移除 SameSite 属性，允许跨站发送 Cookie。'
+    },
+    'cookie.domain-override': {
+        en: 'Overrides the cookie domain to broaden its scope.',
+        zh: '覆盖 Cookie 域，扩大作用范围。'
+    },
+    'cookie.path-override': {
+        en: 'Overrides the cookie path to broaden its scope.',
+        zh: '覆盖 Cookie 路径，扩大作用范围。'
+    },
+    'cookie.php-serialized': {
+        en: 'Injects PHP serialized objects into cookies.',
+        zh: '向 Cookie 注入 PHP 序列化对象。'
+    },
+    'cookie.java-serialized': {
+        en: 'Injects Java serialized objects into cookies.',
+        zh: '向 Cookie 注入 Java 序列化对象。'
+    }
+}
+/** Hover descriptions for AuthModuleSection tests. */
+const AUTH_TEST_DESCRIPTIONS: Record<string, { en: string; zh: string }> = {
+    'jwt::1.1': {
+        en: 'Accepts JWTs signed with the none algorithm (no signature).',
+        zh: '接受使用 none 算法（无签名）的 JWT。'
+    },
+    'jwt::1.4': {
+        en: 'Trusts a remote JWKS via the jku header.',
+        zh: '通过 jku 头信任远程 JWKS。'
+    },
+    'jwt::1.5': {
+        en: 'Trusts a remote certificate via the x5u header.',
+        zh: '通过 x5u 头信任远程证书。'
+    },
+    'jwt::1.6': {
+        en: 'Uses kid to traverse paths or inject keys.',
+        zh: '使用 kid 进行路径遍历或密钥注入。'
+    },
+    'jwt::1.7': {
+        en: 'Points kid to a known local file.',
+        zh: '将 kid 指向已知的本地文件。'
+    },
+    'jwt::1.8': {
+        en: 'Removes the signature while altering claims.',
+        zh: '移除签名并篡改声明。'
+    },
+    'jwt::1.9': { en: 'Does not validate the audience claim.', zh: '不校验受众声明。' },
+    'jwt::1.10': { en: 'Does not validate the issuer claim.', zh: '不校验颁发者声明。' },
+    'jwt::1.11': {
+        en: 'Ignores expiration and not-before claims.',
+        zh: '忽略过期和生效时间声明。'
+    },
+    'jwt::1.12': { en: 'Accepts tokens with no expiration.', zh: '接受无过期时间的令牌。' },
+    'jwt::1.14': {
+        en: 'Accepts tokens signed with a weak HS256 secret.',
+        zh: '接受使用弱 HS256 密钥签名的令牌。'
+    },
+    'jwt::1.15': {
+        en: 'Accepts tokens passed in query or cookie.',
+        zh: '接受在查询参数或 Cookie 中传递的令牌。'
+    },
+    'jwt::1.16': {
+        en: 'Confuses JWT type via the typ header.',
+        zh: '通过 typ 头混淆 JWT 类型。'
+    },
+    'jwt::1.17': { en: 'Accepts nested JWTs.', zh: '接受嵌套 JWT。' },
+    'oauth2_oidc::2.1': {
+        en: 'Uses path traversal in redirect_uri.',
+        zh: '在 redirect_uri 中使用路径遍历。'
+    },
+    'oauth2_oidc::2.4': {
+        en: 'Uses parameter pollution in redirect_uri.',
+        zh: '在 redirect_uri 中使用参数污染。'
+    },
+    'oauth2_oidc::2.5': {
+        en: 'Matches redirect_uri loosely.',
+        zh: '宽松匹配 redirect_uri。'
+    },
+    'oauth2_oidc::2.11': {
+        en: 'Omits PKCE on a public client.',
+        zh: '公开客户端省略 PKCE。'
+    },
+    'oauth2_oidc::2.12': { en: 'Uses a weak PKCE method.', zh: '使用弱 PKCE 方法。' },
+    'oauth2_oidc::2.14': {
+        en: 'Omits state, enabling login CSRF.',
+        zh: '省略 state，导致登录 CSRF。'
+    },
+    'oauth2_oidc::2.15': {
+        en: 'Uses predictable or reusable state.',
+        zh: '使用可预测或可复用的 state。'
+    },
+    'oauth2_oidc::2.16': { en: 'Omits the nonce.', zh: '省略 nonce。' },
+    'oauth2_oidc::2.18': {
+        en: 'Accepts id_token signed with none.',
+        zh: '接受使用 none 签名的 id_token。'
+    },
+    'oauth2_oidc::2.21': { en: 'Enables the implicit flow.', zh: '启用隐式授权流。' },
+    'oauth2_oidc::2.22': {
+        en: 'Leaks data via response_mode.',
+        zh: '通过 response_mode 泄露数据。'
+    },
+    'oauth2_oidc::2.23': {
+        en: 'Accepts clients with no authentication.',
+        zh: '接受无身份验证的客户端。'
+    },
+    'oauth2_oidc::2.24': {
+        en: 'Puts client_secret in the URL.',
+        zh: '将 client_secret 放入 URL。'
+    },
+    'oauth2_oidc::2.25': { en: 'Does not rotate refresh tokens.', zh: '不轮换刷新令牌。' },
+    'oauth2_oidc::2.26': {
+        en: 'Accepts revoked refresh tokens.',
+        zh: '接受已撤销的刷新令牌。'
+    },
+    'oauth2_oidc::2.27': {
+        en: 'Does not detect refresh token reuse.',
+        zh: '不检测刷新令牌重用。'
+    },
+    'oauth2_oidc::2.29': {
+        en: 'Uses prompt=none without a session.',
+        zh: '在没有会话时使用 prompt=none。'
+    },
+    'oauth2_oidc::2.32': {
+        en: 'Trusts untrusted request/request_uri.',
+        zh: '信任不可信的 request/request_uri。'
+    },
+    'saml::3.1': { en: 'Accepts unsigned SAML assertions.', zh: '接受未签名的 SAML 断言。' },
+    'saml::3.2': { en: 'XML Signature Wrapping variant 1.', zh: 'XML 签名包装变体 1。' },
+    'saml::3.3': { en: 'XML Signature Wrapping variant 2.', zh: 'XML 签名包装变体 2。' },
+    'saml::3.4': { en: 'XML Signature Wrapping variants 3-8.', zh: 'XML 签名包装变体 3-8。' },
+    'saml::3.5': {
+        en: 'Injects comments during canonicalization.',
+        zh: '在标准化期间注入注释。'
+    },
+    'saml::3.6': { en: 'Confuses XML namespaces.', zh: '混淆 XML 命名空间。' },
+    'saml::3.7': {
+        en: 'Signs Response instead of Assertion.',
+        zh: '对 Response 而非 Assertion 签名。'
+    },
+    'saml::3.8': { en: 'Ignores time conditions.', zh: '忽略时间条件。' },
+    'saml::3.9': { en: 'Replays a SAMLResponse.', zh: '重放 SAMLResponse。' },
+    'saml::3.10': {
+        en: 'Does not validate Recipient/Destination.',
+        zh: '不校验 Recipient/Destination。'
+    },
+    'saml::3.11': { en: 'Does not validate InResponseTo.', zh: '不校验 InResponseTo。' },
+    'saml::3.12': { en: 'Does not validate Audience.', zh: '不校验 Audience。' },
+    'saml::3.13': { en: 'Does not allowlist the Issuer.', zh: '不将 Issuer 加入白名单。' },
+    'saml::3.14': { en: 'XML External Entity injection.', zh: 'XML 外部实体注入。' },
+    'saml::3.15': {
+        en: 'Billion laughs XML entity expansion.',
+        zh: 'XML 实体膨胀（billion laughs）。'
+    },
+    'saml::3.18': { en: 'Uses a weak signature algorithm.', zh: '使用弱签名算法。' },
+    'saml::3.19': {
+        en: 'Trusts attacker-controlled KeyInfo.',
+        zh: '信任攻击者控制的 KeyInfo。'
+    },
+    'saml::3.20': { en: 'Confuses IdP and SP roles.', zh: '混淆 IdP 和 SP 角色。' },
+    'wsfed::4.1': { en: 'Tampers with wresult.', zh: '篡改 wresult。' },
+    'wsfed::4.2': { en: 'Does not bind wctx.', zh: '不绑定 wctx。' },
+    'wsfed::4.3': {
+        en: 'Uses wreply for open redirect.',
+        zh: '使用 wreply 造成开放重定向。'
+    },
+    'wsfed::4.4': {
+        en: 'Uses wreply traversal or subdomain.',
+        zh: '使用 wreply 路径遍历或子域。'
+    },
+    'wsfed::4.5': {
+        en: 'Uses unsigned or wrapped assertion in wresult.',
+        zh: 'wresult 中使用未签名或包装的断言。'
+    },
+    'wsfed::4.6': { en: 'Uses insecure deserialization.', zh: '使用不安全的反序列化。' },
+    'wsfed::4.7': { en: 'Leaks wctx in a cookie.', zh: '在 Cookie 中泄露 wctx。' },
+    'wsfed::4.8': { en: 'Logout vulnerable to CSRF.', zh: '登出易受 CSRF 攻击。' },
+    'cas::5.1': { en: 'Replays a service ticket.', zh: '重放服务票据。' },
+    'cas::5.2': { en: 'Issues a long-lived ticket.', zh: '签发长效票据。' },
+    'cas::5.3': { en: 'Login vulnerable to CSRF.', zh: '登录易受 CSRF 攻击。' },
+    'cas::5.4': { en: 'Uses service path traversal.', zh: '使用服务路径遍历。' },
+    'cas::5.5': { en: 'Changes the service origin.', zh: '更改服务来源。' },
+    'cas::5.8': { en: 'Ignores the renew parameter.', zh: '忽略 renew 参数。' },
+    'cas::5.9': { en: 'Gateway leaks authentication.', zh: '网关泄露身份验证。' },
+    'cas::5.10': { en: 'Validates tickets without TLS.', zh: '在未启用 TLS 时校验票据。' },
+    'chain::6.1': {
+        en: 'Does not validate audience across services.',
+        zh: '不跨服务校验受众。'
+    },
+    'chain::6.5': { en: 'Accepts cross-tenant tokens.', zh: '接受跨租户令牌。' },
+    'chain::6.7': { en: 'Confuses subject across protocols.', zh: '跨协议混淆主体。' },
+    'chain::6.8': { en: 'Does not propagate logout.', zh: '不传播登出。' },
+    'common::7.1': {
+        en: 'Compares signatures in non-constant time.',
+        zh: '以非恒定时间比较签名。'
+    },
+    'common::7.7': { en: 'Caches token responses.', zh: '缓存令牌响应。' }
+}
 
 function SecurityModuleSection({
     module,
@@ -1525,6 +1884,9 @@ function SecurityModuleSection({
                     ? `${enabledCount}/${tests.length} 项已启用`
                     : `${enabledCount}/${tests.length} enabled`}
             </p>
+            <p className="settings-description muted">
+                {MODULE_DESCRIPTIONS[module]?.[zh ? 'zh' : 'en'] ?? ''}
+            </p>
             <input
                 id={`security-module-${module}`}
                 type="checkbox"
@@ -1542,6 +1904,7 @@ function SecurityModuleSection({
                                 checked={enabled.has(id)}
                                 disabled={pending}
                                 aria-label={labelOf(id)}
+                                title={SUBMODULE_DESCRIPTIONS[id]?.[zh ? 'zh' : 'en']}
                                 onChange={(e) => toggleTest(id, e.target.checked)}
                             />
                             <span className="settings-example">{labelOf(id)}</span>

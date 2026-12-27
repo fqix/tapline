@@ -3,72 +3,72 @@ import { withHeader, withPath } from '../../bypass'
 import { extractFormField, replaceFormField } from './tokens'
 
 export type OAuth2Submodule =
-    | 'auth::oauth2_oidc.redirect-uri-traversal'
-    | 'auth::oauth2_oidc.redirect-uri-subdomain'
-    | 'auth::oauth2_oidc.redirect-uri-scheme-port'
-    | 'auth::oauth2_oidc.redirect-uri-param-pollution'
-    | 'auth::oauth2_oidc.redirect-uri-loose-match'
-    | 'auth::oauth2_oidc.reusable-code'
-    | 'auth::oauth2_oidc.long-lived-code'
-    | 'auth::oauth2_oidc.code-other-client'
-    | 'auth::oauth2_oidc.code-other-redirect'
-    | 'auth::oauth2_oidc.code-other-user'
-    | 'auth::oauth2_oidc.missing-pkce'
-    | 'auth::oauth2_oidc.weak-pkce'
-    | 'auth::oauth2_oidc.pkce-downgrade'
-    | 'auth::oauth2_oidc.missing-state'
-    | 'auth::oauth2_oidc.predictable-state'
-    | 'auth::oauth2_oidc.missing-nonce'
-    | 'auth::oauth2_oidc.id-token-aud-azp'
-    | 'auth::oauth2_oidc.id-token-alg-none'
-    | 'auth::oauth2_oidc.scope-elevation'
-    | 'auth::oauth2_oidc.scope-not-validated'
-    | 'auth::oauth2_oidc.implicit-flow'
-    | 'auth::oauth2_oidc.response-mode-leak'
-    | 'auth::oauth2_oidc.client-auth-none'
-    | 'auth::oauth2_oidc.client-secret-in-url'
-    | 'auth::oauth2_oidc.no-refresh-rotation'
-    | 'auth::oauth2_oidc.refresh-after-revocation'
-    | 'auth::oauth2_oidc.refresh-reuse-detection'
-    | 'auth::oauth2_oidc.open-redirect-post-logout'
-    | 'auth::oauth2_oidc.prompt-none'
-    | 'auth::oauth2_oidc.max-age-auth-time'
-    | 'auth::oauth2_oidc.open-dcr'
-    | 'auth::oauth2_oidc.untrusted-request-uri'
+    | 'oauth2_oidc.redirect-uri-traversal'
+    | 'oauth2_oidc.redirect-uri-subdomain'
+    | 'oauth2_oidc.redirect-uri-scheme-port'
+    | 'oauth2_oidc.redirect-uri-param-pollution'
+    | 'oauth2_oidc.redirect-uri-loose-match'
+    | 'oauth2_oidc.reusable-code'
+    | 'oauth2_oidc.long-lived-code'
+    | 'oauth2_oidc.code-other-client'
+    | 'oauth2_oidc.code-other-redirect'
+    | 'oauth2_oidc.code-other-user'
+    | 'oauth2_oidc.missing-pkce'
+    | 'oauth2_oidc.weak-pkce'
+    | 'oauth2_oidc.pkce-downgrade'
+    | 'oauth2_oidc.missing-state'
+    | 'oauth2_oidc.predictable-state'
+    | 'oauth2_oidc.missing-nonce'
+    | 'oauth2_oidc.id-token-aud-azp'
+    | 'oauth2_oidc.id-token-alg-none'
+    | 'oauth2_oidc.scope-elevation'
+    | 'oauth2_oidc.scope-not-validated'
+    | 'oauth2_oidc.implicit-flow'
+    | 'oauth2_oidc.response-mode-leak'
+    | 'oauth2_oidc.client-auth-none'
+    | 'oauth2_oidc.client-secret-in-url'
+    | 'oauth2_oidc.no-refresh-rotation'
+    | 'oauth2_oidc.refresh-after-revocation'
+    | 'oauth2_oidc.refresh-reuse-detection'
+    | 'oauth2_oidc.open-redirect-post-logout'
+    | 'oauth2_oidc.prompt-none'
+    | 'oauth2_oidc.max-age-auth-time'
+    | 'oauth2_oidc.open-dcr'
+    | 'oauth2_oidc.untrusted-request-uri'
 
 export const OAUTH2_SUBMODULES: OAuth2Submodule[] = [
-    'auth::oauth2_oidc.redirect-uri-traversal',
-    'auth::oauth2_oidc.redirect-uri-subdomain',
-    'auth::oauth2_oidc.redirect-uri-scheme-port',
-    'auth::oauth2_oidc.redirect-uri-param-pollution',
-    'auth::oauth2_oidc.redirect-uri-loose-match',
-    'auth::oauth2_oidc.reusable-code',
-    'auth::oauth2_oidc.long-lived-code',
-    'auth::oauth2_oidc.code-other-client',
-    'auth::oauth2_oidc.code-other-redirect',
-    'auth::oauth2_oidc.code-other-user',
-    'auth::oauth2_oidc.missing-pkce',
-    'auth::oauth2_oidc.weak-pkce',
-    'auth::oauth2_oidc.pkce-downgrade',
-    'auth::oauth2_oidc.missing-state',
-    'auth::oauth2_oidc.predictable-state',
-    'auth::oauth2_oidc.missing-nonce',
-    'auth::oauth2_oidc.id-token-aud-azp',
-    'auth::oauth2_oidc.id-token-alg-none',
-    'auth::oauth2_oidc.scope-elevation',
-    'auth::oauth2_oidc.scope-not-validated',
-    'auth::oauth2_oidc.implicit-flow',
-    'auth::oauth2_oidc.response-mode-leak',
-    'auth::oauth2_oidc.client-auth-none',
-    'auth::oauth2_oidc.client-secret-in-url',
-    'auth::oauth2_oidc.no-refresh-rotation',
-    'auth::oauth2_oidc.refresh-after-revocation',
-    'auth::oauth2_oidc.refresh-reuse-detection',
-    'auth::oauth2_oidc.open-redirect-post-logout',
-    'auth::oauth2_oidc.prompt-none',
-    'auth::oauth2_oidc.max-age-auth-time',
-    'auth::oauth2_oidc.open-dcr',
-    'auth::oauth2_oidc.untrusted-request-uri'
+    'oauth2_oidc.redirect-uri-traversal',
+    'oauth2_oidc.redirect-uri-subdomain',
+    'oauth2_oidc.redirect-uri-scheme-port',
+    'oauth2_oidc.redirect-uri-param-pollution',
+    'oauth2_oidc.redirect-uri-loose-match',
+    'oauth2_oidc.reusable-code',
+    'oauth2_oidc.long-lived-code',
+    'oauth2_oidc.code-other-client',
+    'oauth2_oidc.code-other-redirect',
+    'oauth2_oidc.code-other-user',
+    'oauth2_oidc.missing-pkce',
+    'oauth2_oidc.weak-pkce',
+    'oauth2_oidc.pkce-downgrade',
+    'oauth2_oidc.missing-state',
+    'oauth2_oidc.predictable-state',
+    'oauth2_oidc.missing-nonce',
+    'oauth2_oidc.id-token-aud-azp',
+    'oauth2_oidc.id-token-alg-none',
+    'oauth2_oidc.scope-elevation',
+    'oauth2_oidc.scope-not-validated',
+    'oauth2_oidc.implicit-flow',
+    'oauth2_oidc.response-mode-leak',
+    'oauth2_oidc.client-auth-none',
+    'oauth2_oidc.client-secret-in-url',
+    'oauth2_oidc.no-refresh-rotation',
+    'oauth2_oidc.refresh-after-revocation',
+    'oauth2_oidc.refresh-reuse-detection',
+    'oauth2_oidc.open-redirect-post-logout',
+    'oauth2_oidc.prompt-none',
+    'oauth2_oidc.max-age-auth-time',
+    'oauth2_oidc.open-dcr',
+    'oauth2_oidc.untrusted-request-uri'
 ]
 
 export function oauth2Variants(request: ComposeRequest): [string, ComposeRequest][] {
@@ -393,54 +393,51 @@ export function oauth2CodeOtherUser(request: ComposeRequest): [string, ComposeRe
 
 export function categorizedOAuth2Variants(
     request: ComposeRequest,
-    module: 'auth::oauth2_oidc' | OAuth2Submodule,
+    module: 'oauth2_oidc' | OAuth2Submodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
     const add = (label: string, next: ComposeRequest) => variants.push([label, next])
-    const is = (sub: OAuth2Submodule) => module === 'auth::oauth2_oidc' || module === sub
-    const allEnabled = module === 'auth::oauth2_oidc'
+    const is = (sub: OAuth2Submodule) => module === 'oauth2_oidc' || module === sub
+    const allEnabled = module === 'oauth2_oidc'
     const check = (sub: OAuth2Submodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [OAuth2Submodule, () => [string, ComposeRequest][]][] = [
-        ['auth::oauth2_oidc.redirect-uri-traversal', () => oauth2RedirectUriTraversal(request)],
-        ['auth::oauth2_oidc.redirect-uri-subdomain', () => oauth2RedirectUriSubdomain(request)],
-        ['auth::oauth2_oidc.redirect-uri-scheme-port', () => oauth2RedirectUriSchemePort(request)],
+        ['oauth2_oidc.redirect-uri-traversal', () => oauth2RedirectUriTraversal(request)],
+        ['oauth2_oidc.redirect-uri-subdomain', () => oauth2RedirectUriSubdomain(request)],
+        ['oauth2_oidc.redirect-uri-scheme-port', () => oauth2RedirectUriSchemePort(request)],
         [
-            'auth::oauth2_oidc.redirect-uri-param-pollution',
+            'oauth2_oidc.redirect-uri-param-pollution',
             () => oauth2RedirectUriParamPollution(request)
         ],
-        ['auth::oauth2_oidc.redirect-uri-loose-match', () => oauth2RedirectUriLooseMatch(request)],
-        ['auth::oauth2_oidc.reusable-code', () => oauth2ReusableCode(request)],
-        ['auth::oauth2_oidc.long-lived-code', () => oauth2LongLivedCode(request)],
-        ['auth::oauth2_oidc.code-other-client', () => oauth2CodeOtherClient(request)],
-        ['auth::oauth2_oidc.code-other-redirect', () => oauth2CodeOtherRedirect(request)],
-        ['auth::oauth2_oidc.code-other-user', () => oauth2CodeOtherUser(request)],
-        ['auth::oauth2_oidc.missing-pkce', () => oauth2MissingPkce(request)],
-        ['auth::oauth2_oidc.weak-pkce', () => oauth2WeakPkce(request)],
-        ['auth::oauth2_oidc.pkce-downgrade', () => oauth2PkceDowngrade(request)],
-        ['auth::oauth2_oidc.missing-state', () => oauth2MissingState(request)],
-        ['auth::oauth2_oidc.predictable-state', () => oauth2PredictableState(request)],
-        ['auth::oauth2_oidc.missing-nonce', () => oauth2MissingNonce(request)],
-        ['auth::oauth2_oidc.id-token-aud-azp', () => oauth2IdTokenAudAzp(request)],
-        ['auth::oauth2_oidc.id-token-alg-none', () => oauth2IdTokenAlgNone(request)],
-        ['auth::oauth2_oidc.scope-elevation', () => oauth2ScopeElevation(request)],
-        ['auth::oauth2_oidc.scope-not-validated', () => oauth2ScopeNotValidated(request)],
-        ['auth::oauth2_oidc.implicit-flow', () => oauth2ImplicitFlow(request)],
-        ['auth::oauth2_oidc.response-mode-leak', () => oauth2ResponseModeLeak(request)],
-        ['auth::oauth2_oidc.client-auth-none', () => oauth2ClientAuthNone(request)],
-        ['auth::oauth2_oidc.client-secret-in-url', () => oauth2ClientSecretInUrl(request)],
-        ['auth::oauth2_oidc.no-refresh-rotation', () => oauth2NoRefreshRotation(request)],
-        ['auth::oauth2_oidc.refresh-after-revocation', () => oauth2RefreshAfterRevocation(request)],
-        ['auth::oauth2_oidc.refresh-reuse-detection', () => oauth2RefreshReuseDetection(request)],
-        [
-            'auth::oauth2_oidc.open-redirect-post-logout',
-            () => oauth2OpenRedirectPostLogout(request)
-        ],
-        ['auth::oauth2_oidc.prompt-none', () => oauth2PromptNone(request)],
-        ['auth::oauth2_oidc.max-age-auth-time', () => oauth2MaxAgeAuthTime(request)],
-        ['auth::oauth2_oidc.open-dcr', () => oauth2OpenDcr(request)],
-        ['auth::oauth2_oidc.untrusted-request-uri', () => oauth2UntrustedRequestUri(request)]
+        ['oauth2_oidc.redirect-uri-loose-match', () => oauth2RedirectUriLooseMatch(request)],
+        ['oauth2_oidc.reusable-code', () => oauth2ReusableCode(request)],
+        ['oauth2_oidc.long-lived-code', () => oauth2LongLivedCode(request)],
+        ['oauth2_oidc.code-other-client', () => oauth2CodeOtherClient(request)],
+        ['oauth2_oidc.code-other-redirect', () => oauth2CodeOtherRedirect(request)],
+        ['oauth2_oidc.code-other-user', () => oauth2CodeOtherUser(request)],
+        ['oauth2_oidc.missing-pkce', () => oauth2MissingPkce(request)],
+        ['oauth2_oidc.weak-pkce', () => oauth2WeakPkce(request)],
+        ['oauth2_oidc.pkce-downgrade', () => oauth2PkceDowngrade(request)],
+        ['oauth2_oidc.missing-state', () => oauth2MissingState(request)],
+        ['oauth2_oidc.predictable-state', () => oauth2PredictableState(request)],
+        ['oauth2_oidc.missing-nonce', () => oauth2MissingNonce(request)],
+        ['oauth2_oidc.id-token-aud-azp', () => oauth2IdTokenAudAzp(request)],
+        ['oauth2_oidc.id-token-alg-none', () => oauth2IdTokenAlgNone(request)],
+        ['oauth2_oidc.scope-elevation', () => oauth2ScopeElevation(request)],
+        ['oauth2_oidc.scope-not-validated', () => oauth2ScopeNotValidated(request)],
+        ['oauth2_oidc.implicit-flow', () => oauth2ImplicitFlow(request)],
+        ['oauth2_oidc.response-mode-leak', () => oauth2ResponseModeLeak(request)],
+        ['oauth2_oidc.client-auth-none', () => oauth2ClientAuthNone(request)],
+        ['oauth2_oidc.client-secret-in-url', () => oauth2ClientSecretInUrl(request)],
+        ['oauth2_oidc.no-refresh-rotation', () => oauth2NoRefreshRotation(request)],
+        ['oauth2_oidc.refresh-after-revocation', () => oauth2RefreshAfterRevocation(request)],
+        ['oauth2_oidc.refresh-reuse-detection', () => oauth2RefreshReuseDetection(request)],
+        ['oauth2_oidc.open-redirect-post-logout', () => oauth2OpenRedirectPostLogout(request)],
+        ['oauth2_oidc.prompt-none', () => oauth2PromptNone(request)],
+        ['oauth2_oidc.max-age-auth-time', () => oauth2MaxAgeAuthTime(request)],
+        ['oauth2_oidc.open-dcr', () => oauth2OpenDcr(request)],
+        ['oauth2_oidc.untrusted-request-uri', () => oauth2UntrustedRequestUri(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

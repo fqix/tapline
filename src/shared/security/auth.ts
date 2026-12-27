@@ -1,13 +1,6 @@
 import type { ComposeRequest, Headers, Transaction } from '../model'
 
-export type AuthModule =
-    | 'auth::jwt'
-    | 'auth::oauth2_oidc'
-    | 'auth::saml'
-    | 'auth::wsfed'
-    | 'auth::cas'
-    | 'auth::chain'
-    | 'auth::common'
+export type AuthModule = 'jwt' | 'oauth2_oidc' | 'saml' | 'wsfed' | 'cas' | 'chain' | 'common'
 
 export * from './auth/jwt'
 export * from './auth/oauth2'
@@ -44,25 +37,23 @@ export function detectAuthModules(t: Transaction): AuthModule[] {
     const bearer = /^bearer\s/i.test(authz)
     const basic = /^basic\s/i.test(authz)
 
-    if (jwtLike) modules.push('auth::jwt')
-    if (bearer && !jwtLike) modules.push('auth::oauth2_oidc')
+    if (jwtLike) modules.push('jwt')
+    if (bearer && !jwtLike) modules.push('oauth2_oidc')
     if (
-        !modules.includes('auth::oauth2_oidc') &&
+        !modules.includes('oauth2_oidc') &&
         (/access_token|openid-configuration/i.test(body) ||
             /bearer/i.test(wwwAuth) ||
             /oauth/i.test(location))
     )
-        modules.push('auth::oauth2_oidc')
-    if (/SAMLRequest|SAMLResponse|urn:oasis:names:tc:SAML:2.0:/i.test(body))
-        modules.push('auth::saml')
-    if (/wa=|wresult|wsfed|WS-Federation/i.test(body) || /wsfed/i.test(url))
-        modules.push('auth::wsfed')
-    if (/[?&]ticket=/.test(url) || /cas/i.test(url)) modules.push('auth::cas')
+        modules.push('oauth2_oidc')
+    if (/SAMLRequest|SAMLResponse|urn:oasis:names:tc:SAML:2.0:/i.test(body)) modules.push('saml')
+    if (/wa=|wresult|wsfed|WS-Federation/i.test(body) || /wsfed/i.test(url)) modules.push('wsfed')
+    if (/[?&]ticket=/.test(url) || /cas/i.test(url)) modules.push('cas')
     const signals = [bearer, basic, !!wwwAuth, /cookie/i.test(Object.keys(all).join(','))].filter(
         Boolean
     ).length
-    if (signals >= 2) modules.push('auth::chain')
-    modules.push('auth::common')
+    if (signals >= 2) modules.push('chain')
+    modules.push('common')
     return modules
 }
 

@@ -2,28 +2,28 @@ import type { ComposeRequest } from '../../model'
 import { withoutHeader, withHeader, withPath } from '../../bypass'
 
 export type ChainSubmodule =
-    | 'auth::chain.aud-not-validated'
-    | 'auth::chain.id-token-as-access-token'
-    | 'auth::chain.saml-as-oidc-token'
-    | 'auth::chain.authnrequest-to-oidc'
-    | 'auth::chain.cross-tenant'
-    | 'auth::chain.role-escalation'
-    | 'auth::chain.subject-confusion'
-    | 'auth::chain.logout-not-propagated'
-    | 'auth::chain.insecure-sso-cookies'
-    | 'auth::chain.token-exchange-confusion'
+    | 'chain.aud-not-validated'
+    | 'chain.id-token-as-access-token'
+    | 'chain.saml-as-oidc-token'
+    | 'chain.authnrequest-to-oidc'
+    | 'chain.cross-tenant'
+    | 'chain.role-escalation'
+    | 'chain.subject-confusion'
+    | 'chain.logout-not-propagated'
+    | 'chain.insecure-sso-cookies'
+    | 'chain.token-exchange-confusion'
 
 export const CHAIN_SUBMODULES: ChainSubmodule[] = [
-    'auth::chain.aud-not-validated',
-    'auth::chain.id-token-as-access-token',
-    'auth::chain.saml-as-oidc-token',
-    'auth::chain.authnrequest-to-oidc',
-    'auth::chain.cross-tenant',
-    'auth::chain.role-escalation',
-    'auth::chain.subject-confusion',
-    'auth::chain.logout-not-propagated',
-    'auth::chain.insecure-sso-cookies',
-    'auth::chain.token-exchange-confusion'
+    'chain.aud-not-validated',
+    'chain.id-token-as-access-token',
+    'chain.saml-as-oidc-token',
+    'chain.authnrequest-to-oidc',
+    'chain.cross-tenant',
+    'chain.role-escalation',
+    'chain.subject-confusion',
+    'chain.logout-not-propagated',
+    'chain.insecure-sso-cookies',
+    'chain.token-exchange-confusion'
 ]
 
 export function chainVariants(request: ComposeRequest): [string, ComposeRequest][] {
@@ -154,25 +154,25 @@ export function chainTokenExchangeConfusion(request: ComposeRequest): [string, C
 
 export function categorizedChainVariants(
     request: ComposeRequest,
-    module: 'auth::chain' | ChainSubmodule,
+    module: 'chain' | ChainSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
-    const is = (sub: ChainSubmodule) => module === 'auth::chain' || module === sub
-    const allEnabled = module === 'auth::chain'
+    const is = (sub: ChainSubmodule) => module === 'chain' || module === sub
+    const allEnabled = module === 'chain'
     const check = (sub: ChainSubmodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [ChainSubmodule, () => [string, ComposeRequest][]][] = [
-        ['auth::chain.aud-not-validated', () => chainAudNotValidated(request)],
-        ['auth::chain.id-token-as-access-token', () => chainIdTokenAsAccessToken(request)],
-        ['auth::chain.saml-as-oidc-token', () => chainSamlAsOidcToken(request)],
-        ['auth::chain.authnrequest-to-oidc', () => chainAuthnRequestToOidc(request)],
-        ['auth::chain.cross-tenant', () => chainCrossTenant(request)],
-        ['auth::chain.role-escalation', () => chainRoleEscalation(request)],
-        ['auth::chain.subject-confusion', () => chainSubjectConfusion(request)],
-        ['auth::chain.logout-not-propagated', () => chainLogoutNotPropagated(request)],
-        ['auth::chain.insecure-sso-cookies', () => chainInsecureSsoCookies(request)],
-        ['auth::chain.token-exchange-confusion', () => chainTokenExchangeConfusion(request)]
+        ['chain.aud-not-validated', () => chainAudNotValidated(request)],
+        ['chain.id-token-as-access-token', () => chainIdTokenAsAccessToken(request)],
+        ['chain.saml-as-oidc-token', () => chainSamlAsOidcToken(request)],
+        ['chain.authnrequest-to-oidc', () => chainAuthnRequestToOidc(request)],
+        ['chain.cross-tenant', () => chainCrossTenant(request)],
+        ['chain.role-escalation', () => chainRoleEscalation(request)],
+        ['chain.subject-confusion', () => chainSubjectConfusion(request)],
+        ['chain.logout-not-propagated', () => chainLogoutNotPropagated(request)],
+        ['chain.insecure-sso-cookies', () => chainInsecureSsoCookies(request)],
+        ['chain.token-exchange-confusion', () => chainTokenExchangeConfusion(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

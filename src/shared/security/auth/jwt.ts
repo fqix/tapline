@@ -1,45 +1,45 @@
 import type { ComposeRequest } from '../../model'
 import { withoutHeader, withHeader, withPath } from '../../bypass'
 
-export const JWT_SUBMODULE = 'auth::jwt' as const
+export const JWT_SUBMODULE = 'jwt' as const
 
 export type JwtSubmodule =
-    | 'auth::jwt.alg-none'
-    | 'auth::jwt.rs256-hs256'
-    | 'auth::jwt.es256-ps256-hs256'
-    | 'auth::jwt.jku-remote-jwks'
-    | 'auth::jwt.x5u-remote-cert'
-    | 'auth::jwt.kid-path-traversal'
-    | 'auth::jwt.kid-known-file'
-    | 'auth::jwt.stripped-signature'
-    | 'auth::jwt.aud-not-validated'
-    | 'auth::jwt.iss-not-validated'
-    | 'auth::jwt.exp-nbf-ignored'
-    | 'auth::jwt.no-exp'
-    | 'auth::jwt.jti-replay'
-    | 'auth::jwt.weak-secret'
-    | 'auth::jwt.token-in-query-cookie'
-    | 'auth::jwt.typ-confusion'
-    | 'auth::jwt.nested-jwt'
+    | 'jwt.alg-none'
+    | 'jwt.rs256-hs256'
+    | 'jwt.es256-ps256-hs256'
+    | 'jwt.jku-remote-jwks'
+    | 'jwt.x5u-remote-cert'
+    | 'jwt.kid-path-traversal'
+    | 'jwt.kid-known-file'
+    | 'jwt.stripped-signature'
+    | 'jwt.aud-not-validated'
+    | 'jwt.iss-not-validated'
+    | 'jwt.exp-nbf-ignored'
+    | 'jwt.no-exp'
+    | 'jwt.jti-replay'
+    | 'jwt.weak-secret'
+    | 'jwt.token-in-query-cookie'
+    | 'jwt.typ-confusion'
+    | 'jwt.nested-jwt'
 
 export const JWT_SUBMODULES: JwtSubmodule[] = [
-    'auth::jwt.alg-none',
-    'auth::jwt.rs256-hs256',
-    'auth::jwt.es256-ps256-hs256',
-    'auth::jwt.jku-remote-jwks',
-    'auth::jwt.x5u-remote-cert',
-    'auth::jwt.kid-path-traversal',
-    'auth::jwt.kid-known-file',
-    'auth::jwt.stripped-signature',
-    'auth::jwt.aud-not-validated',
-    'auth::jwt.iss-not-validated',
-    'auth::jwt.exp-nbf-ignored',
-    'auth::jwt.no-exp',
-    'auth::jwt.jti-replay',
-    'auth::jwt.weak-secret',
-    'auth::jwt.token-in-query-cookie',
-    'auth::jwt.typ-confusion',
-    'auth::jwt.nested-jwt'
+    'jwt.alg-none',
+    'jwt.rs256-hs256',
+    'jwt.es256-ps256-hs256',
+    'jwt.jku-remote-jwks',
+    'jwt.x5u-remote-cert',
+    'jwt.kid-path-traversal',
+    'jwt.kid-known-file',
+    'jwt.stripped-signature',
+    'jwt.aud-not-validated',
+    'jwt.iss-not-validated',
+    'jwt.exp-nbf-ignored',
+    'jwt.no-exp',
+    'jwt.jti-replay',
+    'jwt.weak-secret',
+    'jwt.token-in-query-cookie',
+    'jwt.typ-confusion',
+    'jwt.nested-jwt'
 ]
 
 import { extractJwt, decodeJwt, encodeJwt, replaceJwt, base64urlEncode } from './tokens'
@@ -101,45 +101,44 @@ export function jwtVariants(request: ComposeRequest): [string, ComposeRequest][]
 
 export function categorizedJwtVariants(
     request: ComposeRequest,
-    module: 'auth::jwt' | JwtSubmodule,
+    module: 'jwt' | JwtSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
     const add = (label: string, next: ComposeRequest) => variants.push([label, next])
 
-    const is = (sub: JwtSubmodule) => module === 'auth::jwt' || module === sub
-    const allEnabled = module === 'auth::jwt'
+    const is = (sub: JwtSubmodule) => module === 'jwt' || module === sub
+    const allEnabled = module === 'jwt'
     const check = (sub: JwtSubmodule) => allEnabled || enabledTests.has(sub)
 
-    if (is('auth::jwt.alg-none') && check('auth::jwt.alg-none'))
+    if (is('jwt.alg-none') && check('jwt.alg-none'))
         for (const v of jwtAlgNone(request)) variants.push(v)
-    if (is('auth::jwt.rs256-hs256') && check('auth::jwt.rs256-hs256'))
+    if (is('jwt.rs256-hs256') && check('jwt.rs256-hs256'))
         for (const v of jwtRs256Hs256(request)) variants.push(v)
-    if (is('auth::jwt.es256-ps256-hs256') && check('auth::jwt.es256-ps256-hs256'))
+    if (is('jwt.es256-ps256-hs256') && check('jwt.es256-ps256-hs256'))
         for (const v of jwtEs256Ps256Hs256(request)) variants.push(v)
-    if (is('auth::jwt.jku-remote-jwks') && check('auth::jwt.jku-remote-jwks'))
+    if (is('jwt.jku-remote-jwks') && check('jwt.jku-remote-jwks'))
         for (const v of jwtJkuRemoteJwks(request)) variants.push(v)
-    if (is('auth::jwt.x5u-remote-cert') && check('auth::jwt.x5u-remote-cert'))
+    if (is('jwt.x5u-remote-cert') && check('jwt.x5u-remote-cert'))
         for (const v of jwtX5uRemoteCert(request)) variants.push(v)
-    if (is('auth::jwt.kid-path-traversal') && check('auth::jwt.kid-path-traversal'))
+    if (is('jwt.kid-path-traversal') && check('jwt.kid-path-traversal'))
         for (const v of jwtKidPathTraversal(request)) variants.push(v)
-    if (is('auth::jwt.kid-known-file') && check('auth::jwt.kid-known-file'))
+    if (is('jwt.kid-known-file') && check('jwt.kid-known-file'))
         for (const v of jwtKidKnownFile(request)) variants.push(v)
-    if (is('auth::jwt.stripped-signature') && check('auth::jwt.stripped-signature'))
+    if (is('jwt.stripped-signature') && check('jwt.stripped-signature'))
         for (const v of jwtStrippedSignature(request)) variants.push(v)
-    if (is('auth::jwt.aud-not-validated') && check('auth::jwt.aud-not-validated'))
+    if (is('jwt.aud-not-validated') && check('jwt.aud-not-validated'))
         for (const v of jwtAudNotValidated(request)) variants.push(v)
-    if (is('auth::jwt.iss-not-validated') && check('auth::jwt.iss-not-validated'))
+    if (is('jwt.iss-not-validated') && check('jwt.iss-not-validated'))
         for (const v of jwtIssNotValidated(request)) variants.push(v)
-    if (is('auth::jwt.exp-nbf-ignored') && check('auth::jwt.exp-nbf-ignored'))
+    if (is('jwt.exp-nbf-ignored') && check('jwt.exp-nbf-ignored'))
         for (const v of jwtExpNbfIgnored(request)) variants.push(v)
-    if (is('auth::jwt.no-exp') && check('auth::jwt.no-exp'))
-        for (const v of jwtNoExp(request)) variants.push(v)
-    if (is('auth::jwt.jti-replay') && check('auth::jwt.jti-replay'))
+    if (is('jwt.no-exp') && check('jwt.no-exp')) for (const v of jwtNoExp(request)) variants.push(v)
+    if (is('jwt.jti-replay') && check('jwt.jti-replay'))
         for (const v of jwtJtiReplay(request)) variants.push(v)
-    if (is('auth::jwt.weak-secret') && check('auth::jwt.weak-secret'))
+    if (is('jwt.weak-secret') && check('jwt.weak-secret'))
         for (const v of jwtWeakSecret(request)) variants.push(v)
-    if (is('auth::jwt.token-in-query-cookie') && check('auth::jwt.token-in-query-cookie')) {
+    if (is('jwt.token-in-query-cookie') && check('jwt.token-in-query-cookie')) {
         add('JWT: token in query', {
             ...request,
             url: `${request.url}?token=${NO_EXP_TOKEN.replace('Bearer ', '')}`
@@ -149,11 +148,11 @@ export function categorizedJwtVariants(
             withHeader(request, 'cookie', `token=${NO_EXP_TOKEN.replace('Bearer ', '')}`)
         )
     }
-    if (is('auth::jwt.token-in-query-cookie') && check('auth::jwt.token-in-query-cookie'))
+    if (is('jwt.token-in-query-cookie') && check('jwt.token-in-query-cookie'))
         for (const v of jwtTokenInQueryCookie(request)) variants.push(v)
-    if (is('auth::jwt.typ-confusion') && check('auth::jwt.typ-confusion'))
+    if (is('jwt.typ-confusion') && check('jwt.typ-confusion'))
         for (const v of jwtTypConfusion(request)) variants.push(v)
-    if (is('auth::jwt.nested-jwt') && check('auth::jwt.nested-jwt'))
+    if (is('jwt.nested-jwt') && check('jwt.nested-jwt'))
         for (const v of jwtNestedJwt(request)) variants.push(v)
 
     return variants

@@ -35,39 +35,39 @@ it('detects JWT via bearer token', () => {
             authorization: 'Bearer eyJ0ZXN0In0.e30.sig'
         }
     })
-    expect(detectAuthModules(t)).toContain('auth::jwt')
+    expect(detectAuthModules(t)).toContain('jwt')
 })
 
 it('detects SAML via SAMLRequest in body', () => {
     const t = tx({
         responseBody: '<samlp:SAMLRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" />'
     })
-    expect(detectAuthModules(t)).toContain('auth::saml')
+    expect(detectAuthModules(t)).toContain('saml')
 })
 
 it('detects OAuth2 via access_token in body', () => {
     const t = tx({ responseBody: '{"access_token":"abc","token_type":"Bearer"}' })
-    expect(detectAuthModules(t)).toContain('auth::oauth2_oidc')
+    expect(detectAuthModules(t)).toContain('oauth2_oidc')
 })
 
 it('detects CAS via ticket param', () => {
     const t = tx({ url: 'https://example.test/login?ticket=ST-123' })
-    expect(detectAuthModules(t)).toContain('auth::cas')
+    expect(detectAuthModules(t)).toContain('cas')
 })
 
-it('always includes auth::common', () => {
+it('always includes common', () => {
     const t = tx({})
-    expect(detectAuthModules(t)).toContain('auth::common')
+    expect(detectAuthModules(t)).toContain('common')
 })
 
-it('securityVariants returns common probes for auth::common', () => {
+it('securityVariants returns common probes for common', () => {
     const request: ComposeRequest = {
         url: 'https://example.test/api',
         method: 'GET',
         headers: { Authorization: 'Bearer tok' },
         body: ''
     }
-    const variants = securityVariants(request, 'auth::common')
+    const variants = securityVariants(request, 'common')
     expect(variants.length).toBeGreaterThan(0)
     for (const v of variants) {
         expect(() => new URL(v.request.url)).not.toThrow()
@@ -81,6 +81,6 @@ it('securityTestJwt includes JWT probes', () => {
         headers: {},
         body: ''
     }
-    const variants = securityVariants(request, 'auth::jwt')
+    const variants = securityVariants(request, 'jwt')
     expect(variants.map((v) => v.label)).toContain('JWT: none algorithm')
 })

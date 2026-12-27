@@ -9,49 +9,49 @@ import {
 } from './tokens'
 
 export type CookieSubmodule =
-    | 'auth::cookie.base64-tamper'
-    | 'auth::cookie.base64url-tamper'
-    | 'auth::cookie.hex-tamper'
-    | 'auth::cookie.url-encoded-tamper'
-    | 'auth::cookie.json-tamper'
-    | 'auth::cookie.jwt-in-cookie'
-    | 'auth::cookie.null-byte'
-    | 'auth::cookie.truncation'
-    | 'auth::cookie.quoted-string'
-    | 'auth::cookie.name-case'
-    | 'auth::cookie.signature-strip'
-    | 'auth::cookie.duplicate-name'
-    | 'auth::cookie.prefix-confusion'
-    | 'auth::cookie.httponly-strip'
-    | 'auth::cookie.samesite-strip'
-    | 'auth::cookie.domain-override'
-    | 'auth::cookie.path-override'
-    | 'auth::cookie.php-serialized'
-    | 'auth::cookie.java-serialized'
+    | 'cookie.base64-tamper'
+    | 'cookie.base64url-tamper'
+    | 'cookie.hex-tamper'
+    | 'cookie.url-encoded-tamper'
+    | 'cookie.json-tamper'
+    | 'cookie.jwt-in-cookie'
+    | 'cookie.null-byte'
+    | 'cookie.truncation'
+    | 'cookie.quoted-string'
+    | 'cookie.name-case'
+    | 'cookie.signature-strip'
+    | 'cookie.duplicate-name'
+    | 'cookie.prefix-confusion'
+    | 'cookie.httponly-strip'
+    | 'cookie.samesite-strip'
+    | 'cookie.domain-override'
+    | 'cookie.path-override'
+    | 'cookie.php-serialized'
+    | 'cookie.java-serialized'
 
 export const COOKIE_SUBMODULES: CookieSubmodule[] = [
-    'auth::cookie.base64-tamper',
-    'auth::cookie.base64url-tamper',
-    'auth::cookie.hex-tamper',
-    'auth::cookie.url-encoded-tamper',
-    'auth::cookie.json-tamper',
-    'auth::cookie.jwt-in-cookie',
-    'auth::cookie.null-byte',
-    'auth::cookie.truncation',
-    'auth::cookie.quoted-string',
-    'auth::cookie.name-case',
-    'auth::cookie.signature-strip',
-    'auth::cookie.duplicate-name',
-    'auth::cookie.prefix-confusion',
-    'auth::cookie.httponly-strip',
-    'auth::cookie.samesite-strip',
-    'auth::cookie.domain-override',
-    'auth::cookie.path-override',
-    'auth::cookie.php-serialized',
-    'auth::cookie.java-serialized'
+    'cookie.base64-tamper',
+    'cookie.base64url-tamper',
+    'cookie.hex-tamper',
+    'cookie.url-encoded-tamper',
+    'cookie.json-tamper',
+    'cookie.jwt-in-cookie',
+    'cookie.null-byte',
+    'cookie.truncation',
+    'cookie.quoted-string',
+    'cookie.name-case',
+    'cookie.signature-strip',
+    'cookie.duplicate-name',
+    'cookie.prefix-confusion',
+    'cookie.httponly-strip',
+    'cookie.samesite-strip',
+    'cookie.domain-override',
+    'cookie.path-override',
+    'cookie.php-serialized',
+    'cookie.java-serialized'
 ]
 
-export const AUTH_MODULE = 'auth::cookie' as const
+export const AUTH_MODULE = 'cookie' as const
 
 export function cookieVariants(request: ComposeRequest): [string, ComposeRequest][] {
     return []
@@ -404,34 +404,34 @@ export function cookieQuotedString(request: ComposeRequest): [string, ComposeReq
 
 export function categorizedCookieVariants(
     request: ComposeRequest,
-    module: 'auth::cookie' | CookieSubmodule,
+    module: 'cookie' | CookieSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
-    const is = (sub: CookieSubmodule) => module === 'auth::cookie' || module === sub
-    const allEnabled = module === 'auth::cookie'
+    const is = (sub: CookieSubmodule) => module === 'cookie' || module === sub
+    const allEnabled = module === 'cookie'
     const check = (sub: CookieSubmodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [CookieSubmodule, () => [string, ComposeRequest][]][] = [
-        ['auth::cookie.base64-tamper', () => cookieBase64Tamper(request)],
-        ['auth::cookie.base64url-tamper', () => cookieBase64UrlTamper(request)],
-        ['auth::cookie.hex-tamper', () => cookieHexTamper(request)],
-        ['auth::cookie.url-encoded-tamper', () => cookieUrlEncodedTamper(request)],
-        ['auth::cookie.json-tamper', () => cookieJsonTamper(request)],
-        ['auth::cookie.jwt-in-cookie', () => cookieJwtInCookie(request)],
-        ['auth::cookie.null-byte', () => cookieNullByte(request)],
-        ['auth::cookie.truncation', () => cookieTruncation(request)],
-        ['auth::cookie.quoted-string', () => cookieQuotedString(request)],
-        ['auth::cookie.name-case', () => cookieNameCase(request)],
-        ['auth::cookie.signature-strip', () => cookieSignatureStrip(request)],
-        ['auth::cookie.duplicate-name', () => cookieDuplicateName(request)],
-        ['auth::cookie.prefix-confusion', () => cookiePrefixConfusion(request)],
-        ['auth::cookie.httponly-strip', () => cookieHttponlyStrip(request)],
-        ['auth::cookie.samesite-strip', () => cookieSamesiteStrip(request)],
-        ['auth::cookie.domain-override', () => cookieDomainOverride(request)],
-        ['auth::cookie.path-override', () => cookiePathOverride(request)],
-        ['auth::cookie.php-serialized', () => cookiePhpSerialized(request)],
-        ['auth::cookie.java-serialized', () => cookieJavaSerialized(request)]
+        ['cookie.base64-tamper', () => cookieBase64Tamper(request)],
+        ['cookie.base64url-tamper', () => cookieBase64UrlTamper(request)],
+        ['cookie.hex-tamper', () => cookieHexTamper(request)],
+        ['cookie.url-encoded-tamper', () => cookieUrlEncodedTamper(request)],
+        ['cookie.json-tamper', () => cookieJsonTamper(request)],
+        ['cookie.jwt-in-cookie', () => cookieJwtInCookie(request)],
+        ['cookie.null-byte', () => cookieNullByte(request)],
+        ['cookie.truncation', () => cookieTruncation(request)],
+        ['cookie.quoted-string', () => cookieQuotedString(request)],
+        ['cookie.name-case', () => cookieNameCase(request)],
+        ['cookie.signature-strip', () => cookieSignatureStrip(request)],
+        ['cookie.duplicate-name', () => cookieDuplicateName(request)],
+        ['cookie.prefix-confusion', () => cookiePrefixConfusion(request)],
+        ['cookie.httponly-strip', () => cookieHttponlyStrip(request)],
+        ['cookie.samesite-strip', () => cookieSamesiteStrip(request)],
+        ['cookie.domain-override', () => cookieDomainOverride(request)],
+        ['cookie.path-override', () => cookiePathOverride(request)],
+        ['cookie.php-serialized', () => cookiePhpSerialized(request)],
+        ['cookie.java-serialized', () => cookieJavaSerialized(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

@@ -2,24 +2,24 @@ import type { ComposeRequest } from '../../model'
 import { withHeader } from '../../bypass'
 
 export type CommonSubmodule =
-    | 'auth::common.non-constant-time-compare'
-    | 'auth::common.case-insensitive-validation'
-    | 'auth::common.duplicate-auth-headers'
-    | 'auth::common.token-multiple-transports'
-    | 'auth::common.token-existence-enumeration'
-    | 'auth::common.cors-credentials'
-    | 'auth::common.cached-token-responses'
-    | 'auth::common.tokens-in-logs-referer'
+    | 'common.non-constant-time-compare'
+    | 'common.case-insensitive-validation'
+    | 'common.duplicate-auth-headers'
+    | 'common.token-multiple-transports'
+    | 'common.token-existence-enumeration'
+    | 'common.cors-credentials'
+    | 'common.cached-token-responses'
+    | 'common.tokens-in-logs-referer'
 
 export const COMMON_SUBMODULES: CommonSubmodule[] = [
-    'auth::common.non-constant-time-compare',
-    'auth::common.case-insensitive-validation',
-    'auth::common.duplicate-auth-headers',
-    'auth::common.token-multiple-transports',
-    'auth::common.token-existence-enumeration',
-    'auth::common.cors-credentials',
-    'auth::common.cached-token-responses',
-    'auth::common.tokens-in-logs-referer'
+    'common.non-constant-time-compare',
+    'common.case-insensitive-validation',
+    'common.duplicate-auth-headers',
+    'common.token-multiple-transports',
+    'common.token-existence-enumeration',
+    'common.cors-credentials',
+    'common.cached-token-responses',
+    'common.tokens-in-logs-referer'
 ]
 
 export function commonVariants(request: ComposeRequest): [string, ComposeRequest][] {
@@ -124,29 +124,23 @@ export function commonTokensInLogsReferer(request: ComposeRequest): [string, Com
 
 export function categorizedCommonVariants(
     request: ComposeRequest,
-    module: 'auth::common' | CommonSubmodule,
+    module: 'common' | CommonSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
-    const is = (sub: CommonSubmodule) => module === 'auth::common' || module === sub
-    const allEnabled = module === 'auth::common'
+    const is = (sub: CommonSubmodule) => module === 'common' || module === sub
+    const allEnabled = module === 'common'
     const check = (sub: CommonSubmodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [CommonSubmodule, () => [string, ComposeRequest][]][] = [
-        ['auth::common.non-constant-time-compare', () => commonNonConstantTimeCompare(request)],
-        [
-            'auth::common.case-insensitive-validation',
-            () => commonCaseInsensitiveValidation(request)
-        ],
-        ['auth::common.duplicate-auth-headers', () => commonDuplicateAuthHeaders(request)],
-        ['auth::common.token-multiple-transports', () => commonTokenMultipleTransports(request)],
-        [
-            'auth::common.token-existence-enumeration',
-            () => commonTokenExistenceEnumeration(request)
-        ],
-        ['auth::common.cors-credentials', () => commonCorsCredentials(request)],
-        ['auth::common.cached-token-responses', () => commonCachedTokenResponses(request)],
-        ['auth::common.tokens-in-logs-referer', () => commonTokensInLogsReferer(request)]
+        ['common.non-constant-time-compare', () => commonNonConstantTimeCompare(request)],
+        ['common.case-insensitive-validation', () => commonCaseInsensitiveValidation(request)],
+        ['common.duplicate-auth-headers', () => commonDuplicateAuthHeaders(request)],
+        ['common.token-multiple-transports', () => commonTokenMultipleTransports(request)],
+        ['common.token-existence-enumeration', () => commonTokenExistenceEnumeration(request)],
+        ['common.cors-credentials', () => commonCorsCredentials(request)],
+        ['common.cached-token-responses', () => commonCachedTokenResponses(request)],
+        ['common.tokens-in-logs-referer', () => commonTokensInLogsReferer(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

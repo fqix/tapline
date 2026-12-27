@@ -33,7 +33,7 @@ export type { WafSubmodule, WafSignal } from './auth/waf'
 export type { Bypass403Submodule } from './auth/bypass403'
 export { WAF_SUBMODULES, BYPASS403_SUBMODULES, COOKIE_SUBMODULES }
 
-export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf' | 'auth::cookie'
+export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf' | 'cookie'
 export type SecuritySubmodule = Bypass403Submodule | WafSubmodule
 
 /** All security modules that apply to one captured transaction. */
@@ -45,7 +45,7 @@ export function detectSecurityModules(t: Transaction): SecurityModule[] {
     return modules
 }
 
-/** One fuzz probe per supported security module; `auth::common` is always present. */
+/** One fuzz probe per supported security module; `common` is always present. */
 export function securityVariants(
     request: ComposeRequest,
     module: SecurityModule | SecuritySubmodule,
@@ -67,28 +67,28 @@ export function securityVariants(
 
     const base = new URL(request.url).pathname
     const session = `session=${encodeURIComponent(request.url)}`
-    if (module === 'auth::jwt' || module.startsWith('auth::jwt.')) {
+    if (module === 'jwt' || module.startsWith('jwt.')) {
         for (const [label, req] of categorizedJwtVariants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::oauth2_oidc' || module.startsWith('auth::oauth2_oidc.')) {
+    } else if (module === 'oauth2_oidc' || module.startsWith('oauth2_oidc.')) {
         for (const [label, req] of categorizedOAuth2Variants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::saml' || module.startsWith('auth::saml.')) {
+    } else if (module === 'saml' || module.startsWith('saml.')) {
         for (const [label, req] of categorizedSamlVariants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::wsfed' || module.startsWith('auth::wsfed.')) {
+    } else if (module === 'wsfed' || module.startsWith('wsfed.')) {
         for (const [label, req] of categorizedWsfedVariants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::cas' || module.startsWith('auth::cas.')) {
+    } else if (module === 'cas' || module.startsWith('cas.')) {
         for (const [label, req] of categorizedCasVariants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::chain' || module.startsWith('auth::chain.')) {
+    } else if (module === 'chain' || module.startsWith('chain.')) {
         for (const [label, req] of categorizedChainVariants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::common' || module.startsWith('auth::common.')) {
+    } else if (module === 'common' || module.startsWith('common.')) {
         for (const [label, req] of categorizedCommonVariants(request, module as any, enabled))
             push(label, req)
-    } else if (module === 'auth::cookie' || module.startsWith('auth::cookie.')) {
+    } else if (module === 'cookie' || module.startsWith('cookie.')) {
         for (const [label, req] of categorizedCookieVariants(request, module as any, enabled))
             push(label, req)
     } else if (module === 'security::bypass403' || module.startsWith('security::bypass403.')) {
@@ -106,7 +106,7 @@ export function securityVariants(
         ))
             push(label, req)
     }
-    // auth::common and unknown modules: only the shared cross-cutting probes above.
+    // common and unknown modules: only the shared cross-cutting probes above.
     return variants
 }
 

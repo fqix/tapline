@@ -2,28 +2,28 @@ import type { ComposeRequest } from '../../model'
 import { withPath } from '../../bypass'
 
 export type CasSubmodule =
-    | 'auth::cas.ticket-replay'
-    | 'auth::cas.long-lived-ticket'
-    | 'auth::cas.login-csrf'
-    | 'auth::cas.service-path-traversal'
-    | 'auth::cas.service-origin-change'
-    | 'auth::cas.pgturl-ssrf'
-    | 'auth::cas.ticket-path-traversal'
-    | 'auth::cas.renew-ignored'
-    | 'auth::cas.gateway-leaks-auth'
-    | 'auth::cas.ticket-validation-no-tls'
+    | 'cas.ticket-replay'
+    | 'cas.long-lived-ticket'
+    | 'cas.login-csrf'
+    | 'cas.service-path-traversal'
+    | 'cas.service-origin-change'
+    | 'cas.pgturl-ssrf'
+    | 'cas.ticket-path-traversal'
+    | 'cas.renew-ignored'
+    | 'cas.gateway-leaks-auth'
+    | 'cas.ticket-validation-no-tls'
 
 export const CAS_SUBMODULES: CasSubmodule[] = [
-    'auth::cas.ticket-replay',
-    'auth::cas.long-lived-ticket',
-    'auth::cas.login-csrf',
-    'auth::cas.service-path-traversal',
-    'auth::cas.service-origin-change',
-    'auth::cas.pgturl-ssrf',
-    'auth::cas.ticket-path-traversal',
-    'auth::cas.renew-ignored',
-    'auth::cas.gateway-leaks-auth',
-    'auth::cas.ticket-validation-no-tls'
+    'cas.ticket-replay',
+    'cas.long-lived-ticket',
+    'cas.login-csrf',
+    'cas.service-path-traversal',
+    'cas.service-origin-change',
+    'cas.pgturl-ssrf',
+    'cas.ticket-path-traversal',
+    'cas.renew-ignored',
+    'cas.gateway-leaks-auth',
+    'cas.ticket-validation-no-tls'
 ]
 
 export function casVariants(request: ComposeRequest): [string, ComposeRequest][] {
@@ -98,25 +98,25 @@ export function casTicketValidationNoTls(request: ComposeRequest): [string, Comp
 
 export function categorizedCasVariants(
     request: ComposeRequest,
-    module: 'auth::cas' | CasSubmodule,
+    module: 'cas' | CasSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
-    const is = (sub: CasSubmodule) => module === 'auth::cas' || module === sub
-    const allEnabled = module === 'auth::cas'
+    const is = (sub: CasSubmodule) => module === 'cas' || module === sub
+    const allEnabled = module === 'cas'
     const check = (sub: CasSubmodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [CasSubmodule, () => [string, ComposeRequest][]][] = [
-        ['auth::cas.ticket-replay', () => casTicketReplay(request)],
-        ['auth::cas.long-lived-ticket', () => casLongLivedTicket(request)],
-        ['auth::cas.login-csrf', () => casLoginCsrf(request)],
-        ['auth::cas.service-path-traversal', () => casServicePathTraversal(request)],
-        ['auth::cas.service-origin-change', () => casServiceOriginChange(request)],
-        ['auth::cas.pgturl-ssrf', () => casPgtUrlSsrf(request)],
-        ['auth::cas.ticket-path-traversal', () => casTicketPathTraversal(request)],
-        ['auth::cas.renew-ignored', () => casRenewIgnored(request)],
-        ['auth::cas.gateway-leaks-auth', () => casGatewayLeaksAuth(request)],
-        ['auth::cas.ticket-validation-no-tls', () => casTicketValidationNoTls(request)]
+        ['cas.ticket-replay', () => casTicketReplay(request)],
+        ['cas.long-lived-ticket', () => casLongLivedTicket(request)],
+        ['cas.login-csrf', () => casLoginCsrf(request)],
+        ['cas.service-path-traversal', () => casServicePathTraversal(request)],
+        ['cas.service-origin-change', () => casServiceOriginChange(request)],
+        ['cas.pgturl-ssrf', () => casPgtUrlSsrf(request)],
+        ['cas.ticket-path-traversal', () => casTicketPathTraversal(request)],
+        ['cas.renew-ignored', () => casRenewIgnored(request)],
+        ['cas.gateway-leaks-auth', () => casGatewayLeaksAuth(request)],
+        ['cas.ticket-validation-no-tls', () => casTicketValidationNoTls(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

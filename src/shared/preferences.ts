@@ -4,13 +4,13 @@ import { WAF_SUBMODULES, BYPASS403_SUBMODULES, COOKIE_SUBMODULES } from './secur
 
 /** Auth security test modules in catalog order: [module id, submodule count]. */
 export const AUTH_TEST_MODULES = [
-    ['auth::jwt', 17],
-    ['auth::oauth2_oidc', 32],
-    ['auth::saml', 20],
-    ['auth::wsfed', 10],
-    ['auth::cas', 10],
-    ['auth::chain', 10],
-    ['auth::common', 8]
+    ['jwt', 17],
+    ['oauth2_oidc', 32],
+    ['saml', 20],
+    ['wsfed', 10],
+    ['cas', 10],
+    ['chain', 10],
+    ['common', 8]
 ] as const
 /** Every auth test id (`module.submodule`); kept in step with the webview catalog by test. */
 export const AUTH_TEST_IDS: string[] = AUTH_TEST_MODULES.flatMap(([m, n], i) =>

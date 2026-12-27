@@ -2,28 +2,28 @@ import type { ComposeRequest } from '../../model'
 import { withHeader, withPath } from '../../bypass'
 
 export type WsfedSubmodule =
-    | 'auth::wsfed.wresult-tampering'
-    | 'auth::wsfed.wctx-not-bound'
-    | 'auth::wsfed.wreply-open-redirect'
-    | 'auth::wsfed.wreply-traversal'
-    | 'auth::wsfed.unsigned-wrapped-assertion'
-    | 'auth::wsfed.insecure-deserialization'
-    | 'auth::wsfed.wctx-leaked-cookie'
-    | 'auth::wsfed.logout-csrf'
-    | 'auth::wsfed.wtrealm-wreply-allowlist'
-    | 'auth::wsfed.wfresh-wauth-ignored'
+    | 'wsfed.wresult-tampering'
+    | 'wsfed.wctx-not-bound'
+    | 'wsfed.wreply-open-redirect'
+    | 'wsfed.wreply-traversal'
+    | 'wsfed.unsigned-wrapped-assertion'
+    | 'wsfed.insecure-deserialization'
+    | 'wsfed.wctx-leaked-cookie'
+    | 'wsfed.logout-csrf'
+    | 'wsfed.wtrealm-wreply-allowlist'
+    | 'wsfed.wfresh-wauth-ignored'
 
 export const WSFED_SUBMODULES: WsfedSubmodule[] = [
-    'auth::wsfed.wresult-tampering',
-    'auth::wsfed.wctx-not-bound',
-    'auth::wsfed.wreply-open-redirect',
-    'auth::wsfed.wreply-traversal',
-    'auth::wsfed.unsigned-wrapped-assertion',
-    'auth::wsfed.insecure-deserialization',
-    'auth::wsfed.wctx-leaked-cookie',
-    'auth::wsfed.logout-csrf',
-    'auth::wsfed.wtrealm-wreply-allowlist',
-    'auth::wsfed.wfresh-wauth-ignored'
+    'wsfed.wresult-tampering',
+    'wsfed.wctx-not-bound',
+    'wsfed.wreply-open-redirect',
+    'wsfed.wreply-traversal',
+    'wsfed.unsigned-wrapped-assertion',
+    'wsfed.insecure-deserialization',
+    'wsfed.wctx-leaked-cookie',
+    'wsfed.logout-csrf',
+    'wsfed.wtrealm-wreply-allowlist',
+    'wsfed.wfresh-wauth-ignored'
 ]
 
 const WRESULT_XML =
@@ -145,25 +145,25 @@ export function wsfedWfreshWauthIgnored(request: ComposeRequest): [string, Compo
 
 export function categorizedWsfedVariants(
     request: ComposeRequest,
-    module: 'auth::wsfed' | WsfedSubmodule,
+    module: 'wsfed' | WsfedSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
-    const is = (sub: WsfedSubmodule) => module === 'auth::wsfed' || module === sub
-    const allEnabled = module === 'auth::wsfed'
+    const is = (sub: WsfedSubmodule) => module === 'wsfed' || module === sub
+    const allEnabled = module === 'wsfed'
     const check = (sub: WsfedSubmodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [WsfedSubmodule, () => [string, ComposeRequest][]][] = [
-        ['auth::wsfed.wresult-tampering', () => wsfedWresultTampering(request)],
-        ['auth::wsfed.wctx-not-bound', () => wsfedWctxNotBound(request)],
-        ['auth::wsfed.wreply-open-redirect', () => wsfedWreplyOpenRedirect(request)],
-        ['auth::wsfed.wreply-traversal', () => wsfedWreplyTraversal(request)],
-        ['auth::wsfed.unsigned-wrapped-assertion', () => wsfedUnsignedWrappedAssertion(request)],
-        ['auth::wsfed.insecure-deserialization', () => wsfedInsecureDeserialization(request)],
-        ['auth::wsfed.wctx-leaked-cookie', () => wsfedWctxLeakedCookie(request)],
-        ['auth::wsfed.logout-csrf', () => wsfedLogoutCsrf(request)],
-        ['auth::wsfed.wtrealm-wreply-allowlist', () => wsfedWtrealmWreplyAllowlist(request)],
-        ['auth::wsfed.wfresh-wauth-ignored', () => wsfedWfreshWauthIgnored(request)]
+        ['wsfed.wresult-tampering', () => wsfedWresultTampering(request)],
+        ['wsfed.wctx-not-bound', () => wsfedWctxNotBound(request)],
+        ['wsfed.wreply-open-redirect', () => wsfedWreplyOpenRedirect(request)],
+        ['wsfed.wreply-traversal', () => wsfedWreplyTraversal(request)],
+        ['wsfed.unsigned-wrapped-assertion', () => wsfedUnsignedWrappedAssertion(request)],
+        ['wsfed.insecure-deserialization', () => wsfedInsecureDeserialization(request)],
+        ['wsfed.wctx-leaked-cookie', () => wsfedWctxLeakedCookie(request)],
+        ['wsfed.logout-csrf', () => wsfedLogoutCsrf(request)],
+        ['wsfed.wtrealm-wreply-allowlist', () => wsfedWtrealmWreplyAllowlist(request)],
+        ['wsfed.wfresh-wauth-ignored', () => wsfedWfreshWauthIgnored(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

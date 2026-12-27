@@ -2,48 +2,48 @@ import type { ComposeRequest } from '../../model'
 import { withHeader, withPath } from '../../bypass'
 
 export type SamlSubmodule =
-    | 'auth::saml.unsigned-assertion'
-    | 'auth::saml.xsw1'
-    | 'auth::saml.xsw2'
-    | 'auth::saml.xsw3-8'
-    | 'auth::saml.comment-injection'
-    | 'auth::saml.namespace-confusion'
-    | 'auth::saml.signature-response-vs-assertion'
-    | 'auth::saml.notonorafter-ignored'
-    | 'auth::saml.replay'
-    | 'auth::saml.recipient-destination'
-    | 'auth::saml.inresponseto'
-    | 'auth::saml.audience'
-    | 'auth::saml.issuer-allowlist'
-    | 'auth::saml.xxe'
-    | 'auth::saml.billion-laughs'
-    | 'auth::saml.authnrequest-redirect'
-    | 'auth::saml.relaystate-open-redirect'
-    | 'auth::saml.weak-algorithm'
-    | 'auth::saml.attacker-keyinfo'
-    | 'auth::saml.idp-sp-confusion'
+    | 'saml.unsigned-assertion'
+    | 'saml.xsw1'
+    | 'saml.xsw2'
+    | 'saml.xsw3-8'
+    | 'saml.comment-injection'
+    | 'saml.namespace-confusion'
+    | 'saml.signature-response-vs-assertion'
+    | 'saml.notonorafter-ignored'
+    | 'saml.replay'
+    | 'saml.recipient-destination'
+    | 'saml.inresponseto'
+    | 'saml.audience'
+    | 'saml.issuer-allowlist'
+    | 'saml.xxe'
+    | 'saml.billion-laughs'
+    | 'saml.authnrequest-redirect'
+    | 'saml.relaystate-open-redirect'
+    | 'saml.weak-algorithm'
+    | 'saml.attacker-keyinfo'
+    | 'saml.idp-sp-confusion'
 
 export const SAML_SUBMODULES: SamlSubmodule[] = [
-    'auth::saml.unsigned-assertion',
-    'auth::saml.xsw1',
-    'auth::saml.xsw2',
-    'auth::saml.xsw3-8',
-    'auth::saml.comment-injection',
-    'auth::saml.namespace-confusion',
-    'auth::saml.signature-response-vs-assertion',
-    'auth::saml.notonorafter-ignored',
-    'auth::saml.replay',
-    'auth::saml.recipient-destination',
-    'auth::saml.inresponseto',
-    'auth::saml.audience',
-    'auth::saml.issuer-allowlist',
-    'auth::saml.xxe',
-    'auth::saml.billion-laughs',
-    'auth::saml.authnrequest-redirect',
-    'auth::saml.relaystate-open-redirect',
-    'auth::saml.weak-algorithm',
-    'auth::saml.attacker-keyinfo',
-    'auth::saml.idp-sp-confusion'
+    'saml.unsigned-assertion',
+    'saml.xsw1',
+    'saml.xsw2',
+    'saml.xsw3-8',
+    'saml.comment-injection',
+    'saml.namespace-confusion',
+    'saml.signature-response-vs-assertion',
+    'saml.notonorafter-ignored',
+    'saml.replay',
+    'saml.recipient-destination',
+    'saml.inresponseto',
+    'saml.audience',
+    'saml.issuer-allowlist',
+    'saml.xxe',
+    'saml.billion-laughs',
+    'saml.authnrequest-redirect',
+    'saml.relaystate-open-redirect',
+    'saml.weak-algorithm',
+    'saml.attacker-keyinfo',
+    'saml.idp-sp-confusion'
 ]
 
 const SAML_RESPONSE_XML =
@@ -278,39 +278,36 @@ export function samlIdpSpConfusion(request: ComposeRequest): [string, ComposeReq
 
 export function categorizedSamlVariants(
     request: ComposeRequest,
-    module: 'auth::saml' | SamlSubmodule,
+    module: 'saml' | SamlSubmodule,
     enabledTests: Set<string>
 ): [string, ComposeRequest][] {
     const variants: [string, ComposeRequest][] = []
     const add = (label: string, next: ComposeRequest) => variants.push([label, next])
-    const is = (sub: SamlSubmodule) => module === 'auth::saml' || module === sub
-    const allEnabled = module === 'auth::saml'
+    const is = (sub: SamlSubmodule) => module === 'saml' || module === sub
+    const allEnabled = module === 'saml'
     const check = (sub: SamlSubmodule) => allEnabled || enabledTests.has(sub)
 
     const dispatch: [SamlSubmodule, () => [string, ComposeRequest][]][] = [
-        ['auth::saml.unsigned-assertion', () => samlUnsignedAssertion(request)],
-        ['auth::saml.xsw1', () => samlXsw1(request)],
-        ['auth::saml.xsw2', () => samlXsw2(request)],
-        ['auth::saml.xsw3-8', () => samlXsw38(request)],
-        ['auth::saml.comment-injection', () => samlCommentInjection(request)],
-        ['auth::saml.namespace-confusion', () => samlNamespaceConfusion(request)],
-        [
-            'auth::saml.signature-response-vs-assertion',
-            () => samlSignatureResponseVsAssertion(request)
-        ],
-        ['auth::saml.notonorafter-ignored', () => samlNotOnOrAfterIgnored(request)],
-        ['auth::saml.replay', () => samlReplay(request)],
-        ['auth::saml.recipient-destination', () => samlRecipientDestination(request)],
-        ['auth::saml.inresponseto', () => samlInResponseTo(request)],
-        ['auth::saml.audience', () => samlAudience(request)],
-        ['auth::saml.issuer-allowlist', () => samlIssuerAllowlist(request)],
-        ['auth::saml.xxe', () => samlXxe(request)],
-        ['auth::saml.billion-laughs', () => samlBillionLaughs(request)],
-        ['auth::saml.authnrequest-redirect', () => samlAuthnRequestRedirect(request)],
-        ['auth::saml.relaystate-open-redirect', () => samlRelayStateOpenRedirect(request)],
-        ['auth::saml.weak-algorithm', () => samlWeakAlgorithm(request)],
-        ['auth::saml.attacker-keyinfo', () => samlAttackerKeyInfo(request)],
-        ['auth::saml.idp-sp-confusion', () => samlIdpSpConfusion(request)]
+        ['saml.unsigned-assertion', () => samlUnsignedAssertion(request)],
+        ['saml.xsw1', () => samlXsw1(request)],
+        ['saml.xsw2', () => samlXsw2(request)],
+        ['saml.xsw3-8', () => samlXsw38(request)],
+        ['saml.comment-injection', () => samlCommentInjection(request)],
+        ['saml.namespace-confusion', () => samlNamespaceConfusion(request)],
+        ['saml.signature-response-vs-assertion', () => samlSignatureResponseVsAssertion(request)],
+        ['saml.notonorafter-ignored', () => samlNotOnOrAfterIgnored(request)],
+        ['saml.replay', () => samlReplay(request)],
+        ['saml.recipient-destination', () => samlRecipientDestination(request)],
+        ['saml.inresponseto', () => samlInResponseTo(request)],
+        ['saml.audience', () => samlAudience(request)],
+        ['saml.issuer-allowlist', () => samlIssuerAllowlist(request)],
+        ['saml.xxe', () => samlXxe(request)],
+        ['saml.billion-laughs', () => samlBillionLaughs(request)],
+        ['saml.authnrequest-redirect', () => samlAuthnRequestRedirect(request)],
+        ['saml.relaystate-open-redirect', () => samlRelayStateOpenRedirect(request)],
+        ['saml.weak-algorithm', () => samlWeakAlgorithm(request)],
+        ['saml.attacker-keyinfo', () => samlAttackerKeyInfo(request)],
+        ['saml.idp-sp-confusion', () => samlIdpSpConfusion(request)]
     ]
 
     for (const [sub, fn] of dispatch) {

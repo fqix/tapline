@@ -355,6 +355,41 @@ export function Toolbar({
                     }}
                 />
                 <DropdownButton
+                    label={`Type: ${filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q)).length > 0 ? filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q)).join(', ') : t('all')}`}
+                    active={filters.quick.some((q) => ['json', 'js', 'html', 'ws'].includes(q))}
+                    title={t('type')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'json', label: t('quickJson') },
+                        { value: 'js', label: t('quickJs') },
+                        { value: 'html', label: t('quickHtml') },
+                        { value: 'ws', label: t('quickWs') }
+                    ]}
+                    selected={
+                        new Set(
+                            filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q))
+                        )
+                    }
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter(
+                                    (q) => !['json', 'js', 'html', 'ws'].includes(q)
+                                )
+                            })
+                        } else {
+                            const has = filters.quick.includes(value as Quick)
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== value)
+                                    : [...filters.quick, value as Quick]
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
                     label={`Interesting: ${interestingSelected.length > 0 ? interestingSelected.join(', ') : t('all')}`}
                     active={interestingActive}
                     title={t('interesting')}
@@ -384,41 +419,6 @@ export function Toolbar({
                             onChange({
                                 ...filters,
                                 quick: filters.quick.filter((q) => !q.startsWith('interesting:'))
-                            })
-                        } else {
-                            const has = filters.quick.includes(value as Quick)
-                            onChange({
-                                ...filters,
-                                quick: has
-                                    ? filters.quick.filter((q) => q !== value)
-                                    : [...filters.quick, value as Quick]
-                            })
-                        }
-                    }}
-                />
-                <DropdownButton
-                    label={`Type: ${filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q)).length > 0 ? filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q)).join(', ') : t('all')}`}
-                    active={filters.quick.some((q) => ['json', 'js', 'html', 'ws'].includes(q))}
-                    title={t('type')}
-                    items={[
-                        { value: 'all', label: t('all') },
-                        { value: 'json', label: t('quickJson') },
-                        { value: 'js', label: t('quickJs') },
-                        { value: 'html', label: t('quickHtml') },
-                        { value: 'ws', label: t('quickWs') }
-                    ]}
-                    selected={
-                        new Set(
-                            filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q))
-                        )
-                    }
-                    onSelect={(value) => {
-                        if (value === 'all') {
-                            onChange({
-                                ...filters,
-                                quick: filters.quick.filter(
-                                    (q) => !['json', 'js', 'html', 'ws'].includes(q)
-                                )
                             })
                         } else {
                             const has = filters.quick.includes(value as Quick)
