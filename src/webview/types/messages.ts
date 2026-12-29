@@ -83,7 +83,7 @@ export type Row = Pick<
     aiError?: string
     /** Detected authentication modules for the security-tests submenu. */
     authModules?: AuthModule[]
-    /** All detected security modules (auth + bypass403 + waf) for the security-tests submenu. */
+    /** All detected security modules (auth + bypass403 + waf + cookie) for the security-tests submenu. */
     securityModules?: SecurityModule[]
     /** WAF detection record for this transaction. */
     waf?: WafRecord

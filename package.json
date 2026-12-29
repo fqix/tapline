@@ -374,6 +374,12 @@
                 "icon": "$(shield)"
             },
             {
+                "command": "tapline.securityTestCookie",
+                "title": "%command.securityTestCookie%",
+                "category": "Tapline",
+                "icon": "$(shield)"
+            },
+            {
                 "command": "tapline.rules",
                 "title": "%command.rules%",
                 "category": "Tapline",
@@ -938,48 +944,8 @@
                     "group": "2_act@5"
                 },
                 {
-                    "command": "tapline.securityTestBypass403",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestWaf",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineWaf",
-                    "group": "2_act@6"
-                },
-                {
                     "submenu": "tapline.security",
                     "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests'",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestJwt",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthJwt",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestOauth2",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthOauth2",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestSaml",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthSaml",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestWsfed",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthWsfed",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestCas",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthCas",
-                    "group": "2_act@6"
-                },
-                {
-                    "command": "tapline.securityTestChain",
-                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthChain",
                     "group": "2_act@6"
                 },
                 {
@@ -1071,39 +1037,53 @@
             "tapline.security": [
                 {
                     "command": "tapline.securityTestJwt",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthJwt",
                     "group": "1_auth@1"
                 },
                 {
                     "command": "tapline.securityTestOauth2",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthOauth2",
                     "group": "1_auth@2"
                 },
                 {
                     "command": "tapline.securityTestSaml",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthSaml",
                     "group": "1_auth@3"
                 },
                 {
                     "command": "tapline.securityTestWsfed",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthWsfed",
                     "group": "1_auth@4"
                 },
                 {
                     "command": "tapline.securityTestCas",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthCas",
                     "group": "1_auth@5"
                 },
                 {
                     "command": "tapline.securityTestChain",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthChain",
                     "group": "1_auth@6"
                 },
                 {
                     "command": "tapline.securityCommon",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthCommon",
                     "group": "1_auth@7"
                 },
                 {
-                    "command": "tapline.securityTestBypass403",
+                    "command": "tapline.securityTestCookie",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineAuthCookie",
                     "group": "1_auth@8"
                 },
                 {
-                    "command": "tapline.securityTestWaf",
+                    "command": "tapline.securityTestBypass403",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineDenied",
                     "group": "1_auth@9"
+                },
+                {
+                    "command": "tapline.securityTestWaf",
+                    "when": "webviewId == 'tapline.traffic.panel' && webviewSection == 'requests' && taplineWaf",
+                    "group": "1_auth@10"
                 }
             ]
         }

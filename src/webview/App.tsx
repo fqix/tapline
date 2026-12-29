@@ -55,6 +55,7 @@ export function App() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        oob,
         hiddenHeaders,
         setHiddenHeadersEnabled,
         curlImport,
@@ -104,17 +105,26 @@ export function App() {
             ? remote.ids
             : new Set<string>()
         : undefined
+    /** Hosts the OOB endpoint talks to, derived from the endpoint URL the host serves. */
+    const oobHosts = useMemo(() => {
+        if (!oob.url) return []
+        try {
+            return [new URL(oob.url).hostname]
+        } catch {
+            return [oob.url.replace(/^https?:\/\//, '').split(/[/:?#]/)[0]].filter(Boolean)
+        }
+    }, [oob.url])
     const visible = useMemo(
         () =>
             sortRows(
                 [...rows.values()].filter(
                     (row) =>
                         !isNoise(row.host, row.path, noise) &&
-                        matches(row, deferred, terms, remoteIds)
+                        matches(row, deferred, terms, remoteIds, oobHosts)
                 ),
                 sort
             ),
-        [rows, deferred, terms, remoteIds, sort, noise]
+        [rows, deferred, terms, remoteIds, sort, noise, oobHosts]
     )
     const setLayout = (next: Layout) => {
         setLayoutState(next)

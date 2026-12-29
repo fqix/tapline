@@ -736,6 +736,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.securityTestCas', (node?: TrafficNode) => runSecurityTest(node, 'cas'))
     command('tapline.securityTestChain', (node?: TrafficNode) => runSecurityTest(node, 'chain'))
     command('tapline.securityCommon', (node?: TrafficNode) => runSecurityTest(node, 'common'))
+    command('tapline.securityTestCookie', (node?: TrafficNode) => runSecurityTest(node, 'cookie'))
     command('tapline.settings', (draft?: ComposeDraft) => settingsPanel.show(draft))
     command('tapline.wordlists', () => wordlistsPanel.show())
     command('tapline.rules', () => panel.showPane('rules'))

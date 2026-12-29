@@ -131,6 +131,7 @@ const RowView = memo(function RowView({
                 taplineAuthChain: row.authModules?.includes('chain'),
                 taplineAuthCommon: true,
                 taplineWaf: row.waf !== undefined,
+                taplineAuthCookie: row.securityModules?.includes('cookie'),
                 ids:
                     comparisonIds?.length === 2
                         ? comparisonIds

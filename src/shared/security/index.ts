@@ -1,4 +1,4 @@
-import type { ComposeRequest, Transaction } from '../model'
+import type { ComposeRequest, Headers, Transaction } from '../model'
 import { detectAuthModules, type AuthModule } from './auth'
 import {
     detectWaf,
@@ -37,11 +37,18 @@ export type SecurityModule = AuthModule | 'security::bypass403' | 'security::waf
 export type SecuritySubmodule = Bypass403Submodule | WafSubmodule
 
 /** All security modules that apply to one captured transaction. */
+/** Whether the transaction carries cookies in either direction (case-insensitive). */
+function hasCookie(headers: Headers, name: string): boolean {
+    return Object.keys(headers ?? {}).some((key) => key.toLowerCase() === name)
+}
+
 export function detectSecurityModules(t: Transaction): SecurityModule[] {
     const modules: SecurityModule[] = []
     for (const m of detectAuthModules(t)) modules.push(m)
     if (t.status === 401 || t.status === 403) modules.push('security::bypass403')
     for (const w of detectWaf(t)) modules.push('security::waf')
+    if (hasCookie(t.requestHeaders, 'cookie') || hasCookie(t.responseHeaders, 'set-cookie'))
+        modules.push('cookie')
     return modules
 }
 

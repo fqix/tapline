@@ -98,6 +98,7 @@ export function Toolbar({
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
+    const helpRef = useRef<HTMLLabelElement>(null)
     const [helpPos, setHelpPos] = useState<{ x: number; y: number } | null>(null)
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -108,8 +109,15 @@ export function Toolbar({
             }
             if (event.key === 'Escape' && help) setHelp(false)
         }
+        const onClick = (event: MouseEvent) => {
+            if (help && !helpRef.current?.contains(event.target as Node)) setHelp(false)
+        }
         window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
+        window.addEventListener('mousedown', onClick)
+        return () => {
+            window.removeEventListener('keydown', onKey)
+            window.removeEventListener('mousedown', onClick)
+        }
     }, [help])
 
     const statusSelected = filters.quick.filter(isCode)
@@ -130,7 +138,7 @@ export function Toolbar({
 
     return (
         <div className="toolbar" role="toolbar">
-            <label className="filter">
+            <label className="filter" ref={helpRef}>
                 <span className="codicon codicon-filter" aria-hidden="true" />
                 <input
                     ref={input}

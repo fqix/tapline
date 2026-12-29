@@ -19,6 +19,7 @@ import type {
     HostMessage,
     MatrixCell,
     MatrixSpec,
+    OobState,
     Pane,
     ProjectMeta,
     Row
@@ -101,6 +102,8 @@ export function useTraffic() {
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
+    /** OOB endpoint state, posted by the host on `oobState` (and on ready). */
+    const [oob, setOob] = useState<OobState>({ running: false, interactions: [] })
     /** Interceptor chain state. */
     const [interceptorsActive, setInterceptorsActiveState] = useState(false)
     /** Whether every request and response is held at a breakpoint. */
@@ -211,6 +214,9 @@ export function useTraffic() {
                     return
                 case 'noise':
                     setNoise(message.groups)
+                    return
+                case 'oobState':
+                    setOob(message.oob)
                     return
                 case 'uiHiddenHeaders':
                     setHiddenHeaders({ enabled: message.enabled, list: message.list })
@@ -438,6 +444,7 @@ export function useTraffic() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        oob,
         hiddenHeaders,
         setHiddenHeadersEnabled,
         curlImport,

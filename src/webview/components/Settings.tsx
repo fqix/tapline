@@ -1256,7 +1256,7 @@ function WordlistsSettings({
                         letterSpacing: '0.2px'
                     }}
                 >
-                    {zh ? 'Diccionarios integrados' : 'Built-in wordlists'}
+                    {zh ? '内置字典' : 'Built-in wordlists'}
                 </h4>
                 <ul
                     style={{
@@ -1302,7 +1302,7 @@ function WordlistsSettings({
                                     marginLeft: '6px'
                                 }}
                             >
-                                ({wl.words.length} {zh ? 'cargas' : 'payloads'})
+                                ({wl.words.length} {zh ? '负载' : 'payloads'})
                             </span>
                         </li>
                     ))}
@@ -1317,7 +1317,7 @@ function WordlistsSettings({
                         letterSpacing: '0.2px'
                     }}
                 >
-                    {zh ? 'Diccionarios personalizados' : 'Custom wordlists'}
+                    {zh ? '自定义字典' : 'Custom wordlists'}
                 </h4>
                 <ul
                     style={{
@@ -1383,7 +1383,7 @@ function WordlistsSettings({
                                 margin: 0
                             }}
                         >
-                            {zh ? 'Ninguno' : 'None'}
+                            {zh ? '无' : 'None'}
                         </p>
                     )}
                 </ul>
@@ -1405,7 +1405,7 @@ function WordlistsSettings({
                         type="text"
                         value={newName}
                         onChange={(e) => setNewName(e.target.value)}
-                        placeholder={zh ? 'Nombre del nuevo diccionario' : 'New wordlist name'}
+                        placeholder={zh ? '新字典名称' : 'New wordlist name'}
                         style={{
                             flex: 1,
                             minWidth: 140,
@@ -1421,7 +1421,7 @@ function WordlistsSettings({
                         onClick={createWordlist}
                         style={{ padding: '6px 10px', fontSize: 'var(--font-size-small)' }}
                     >
-                        {zh ? 'Crear' : 'Create'}
+                        {zh ? '创建' : 'Create'}
                     </button>
                 </div>
                 {selected ? (
@@ -1455,7 +1455,7 @@ function WordlistsSettings({
                                 onClick={saveSelected}
                                 style={{ padding: '6px 12px', fontSize: 'var(--font-size-small)' }}
                             >
-                                {zh ? 'Guardar' : 'Save'}
+                                {zh ? '保存' : 'Save'}
                             </button>
                             <button
                                 type="button"
@@ -1464,7 +1464,7 @@ function WordlistsSettings({
                                 onClick={cancelSelected}
                                 style={{ padding: '6px 12px', fontSize: 'var(--font-size-small)' }}
                             >
-                                {zh ? 'Cancelar' : 'Cancel'}
+                                {zh ? '取消' : 'Cancel'}
                             </button>
                             <button
                                 type="button"
@@ -1473,7 +1473,7 @@ function WordlistsSettings({
                                 onClick={resetWordlists}
                                 style={{ padding: '6px 12px', fontSize: 'var(--font-size-small)' }}
                             >
-                                {zh ? 'Reestablecer a predeterminados' : 'Reset to defaults'}
+                                {zh ? '重置为默认值' : 'Reset to defaults'}
                             </button>
                         </div>
                         <p
@@ -1483,9 +1483,7 @@ function WordlistsSettings({
                                 margin: '6px 0 0 0'
                             }}
                         >
-                            {zh
-                                ? 'Los diccionarios integrados son de solo lectura.'
-                                : 'Built-in wordlists are read-only.'}
+                            {zh ? '内置字典为只读。' : 'Built-in wordlists are read-only.'}
                         </p>
                     </>
                 ) : (
@@ -1497,7 +1495,7 @@ function WordlistsSettings({
                         }}
                     >
                         {zh
-                            ? 'Selecciona un diccionario integrado para cargar sus cargas.'
+                            ? '选择一个内置字典加载其负载。'
                             : 'Select a built-in wordlist to load its payloads.'}
                     </p>
                 )}

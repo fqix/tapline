@@ -71,6 +71,7 @@
     "command.securityCommon": "Test Commons",
     "command.securityTestBypass403": "Test bypass 401/403",
     "command.securityTestWaf": "Test bypass WAF",
+    "command.securityTestCookie": "Test cookies",
     "command.rules": "Rules…",
     "command.stats": "Statistics",
     "command.addBreakpoint": "Break on This URL",

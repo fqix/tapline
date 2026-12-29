@@ -6,7 +6,8 @@ import type { HostMessage, PanelMessage, WordlistDir } from '../../webview/types
 
 /** Storage key for overrides of built-in wordlists (path -> words). Kept out of the
  *  preference schema so it is not exposed as a user setting in the Settings tab. */
-const OVERRIDES_KEY = 'wordlistOverrides'
+/** Storage key for overrides of built-in wordlists (path -> words). Also read by the fuzzer. */
+export const OVERRIDES_KEY = 'wordlistOverrides'
 /** Preference key storing custom wordlists (used by the fuzzer and Settings too). */
 const CUSTOM_KEY = 'wordlists'
 
@@ -47,7 +48,9 @@ function directory(
 export class WordlistsPanel implements vscode.Disposable {
     private panel?: vscode.WebviewPanel
     private selected?: string
-    private readonly changes = preferences.onDidChange(() => this.refresh())
+    private readonly changes = preferences.onDidChange((change) => {
+        if (change.affectsConfiguration('tapline.wordlists')) this.refresh()
+    })
 
     constructor(private readonly context: vscode.ExtensionContext) {}
 

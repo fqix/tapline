@@ -19,6 +19,12 @@ export function Wordlists({ onClose }: { onClose(): void }) {
     const [saving, setSaving] = useState(false)
     const [feedback, setFeedback] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null)
     const textarea = useRef<HTMLTextAreaElement>(null)
+    /** Last selection the editor was loaded for, to tell a user pick from a host refresh. */
+    const selectedRef = useRef<string | undefined>(undefined)
+    /** Words of the last `wordlists` message, to spot a host-initiated change vs. user edits. */
+    const wordsRef = useRef<string[]>([])
+    /** Editor content as last set by this component, to tell a clean draft from an edited one. */
+    const draftRef = useRef('')
 
     const clearFeedback = () => setTimeout(() => setFeedback(null), 3000)
 
@@ -33,12 +39,29 @@ export function Wordlists({ onClose }: { onClose(): void }) {
             const message = event.data
             if (!message || typeof message !== 'object') return
             switch (message.type) {
-                case 'wordlists':
+                case 'wordlists': {
+                    const nextSelected = message.selected ?? undefined
+                    const nextWords = message.words ?? []
+                    const next = nextWords.join('\n')
+                    const current = wordsRef.current.join('\n')
                     setLists(message.lists)
-                    setSelected(message.selected ?? undefined)
-                    setWords(message.words ?? [])
-                    setDraft((message.words ?? []).join('\n'))
+                    setSelected(nextSelected)
+                    setWords(nextWords)
+                    // Reload the editor when the user picked another list, the list's
+                    // words changed (save/reset/new list), or there are no unsaved edits.
+                    // A preference-driven refresh otherwise keeps the open draft.
+                    if (
+                        nextSelected !== selectedRef.current ||
+                        next !== current ||
+                        draftRef.current === current
+                    ) {
+                        setDraft(next)
+                        draftRef.current = next
+                    }
+                    selectedRef.current = nextSelected
+                    wordsRef.current = nextWords
                     break
+                }
                 case 'wordlistSaved':
                     setFeedback({ text: t('saved'), kind: 'ok' })
                     clearFeedback()
@@ -142,7 +165,11 @@ export function Wordlists({ onClose }: { onClose(): void }) {
                             className="wordlists-editor mono"
                             spellCheck={false}
                             value={draft}
-                            onChange={(e) => setDraft(e.target.value)}
+                            onChange={(e) => {
+                                const value = e.target.value
+                                draftRef.current = value
+                                setDraft(value)
+                            }}
                             placeholder={t('loading')}
                             rows={20}
                             ref={textarea}

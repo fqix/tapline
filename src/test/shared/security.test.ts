@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { detectAuthModules, securityVariants } from '../../shared/security'
+import { detectAuthModules, detectSecurityModules, securityVariants } from '../../shared/security'
 import type { Transaction } from '../../shared/model'
 import type { ComposeRequest } from '../../shared/model'
 
@@ -58,6 +58,29 @@ it('detects CAS via ticket param', () => {
 it('always includes common', () => {
     const t = tx({})
     expect(detectAuthModules(t)).toContain('common')
+})
+
+it('detects cookie via request Cookie header', () => {
+    const t = tx({ requestHeaders: { cookie: 'session=abc' } })
+    expect(detectSecurityModules(t)).toContain('cookie')
+})
+
+it('detects cookie via response Set-Cookie header', () => {
+    const t = tx({ responseHeaders: { 'set-cookie': 'session=abc' } })
+    expect(detectSecurityModules(t)).toContain('cookie')
+})
+
+it('detects cookie regardless of header case', () => {
+    const t = tx({
+        requestHeaders: { Cookie: 'session=abc' },
+        responseHeaders: { 'Set-Cookie': 'a=b' }
+    })
+    expect(detectSecurityModules(t)).toContain('cookie')
+})
+
+it('does not detect cookie without cookie headers', () => {
+    const t = tx({ requestHeaders: { 'content-type': 'application/json' } })
+    expect(detectSecurityModules(t)).not.toContain('cookie')
 })
 
 it('securityVariants returns common probes for common', () => {
