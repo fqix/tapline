@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withoutHeader, withHeader, withPath } from '../../bypass'
 
 export const JWT_SUBMODULE = 'jwt' as const
@@ -518,4 +518,35 @@ export function jwtNestedJwt(request: ComposeRequest): [string, ComposeRequest][
             { ...request, headers: { ...request.headers, authorization: synthetic } }
         ]
     ]
+}
+
+/** Detect which JWT submodules apply to a captured transaction. */
+export function detectJwtSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const token =
+        extractJwt({ headers: t.requestHeaders, url: t.url, body: t.requestBody }) ??
+        extractJwt({ headers: t.responseHeaders, url: t.url, body: t.responseBody })
+    if (!token) return subs
+    const decoded = decodeJwt(token)
+    if (!decoded) return subs
+    const { header, payload } = decoded
+    const parts = token.split('.')
+    if (header.alg === 'none') subs.push('jwt.alg-none')
+    if (header.jku) subs.push('jwt.jku-remote-jwks')
+    if (header.x5u) subs.push('jwt.x5u-remote-cert')
+    if (header.kid && /\.\.\//.test(String(header.kid))) subs.push('jwt.kid-path-traversal')
+    if (header.kid && /^\//.test(String(header.kid))) subs.push('jwt.kid-known-file')
+    if (parts[2] === '') subs.push('jwt.stripped-signature')
+    if (!payload.aud) subs.push('jwt.aud-not-validated')
+    if (!payload.iss) subs.push('jwt.iss-not-validated')
+    const now = Date.now() / 1000
+    if (payload.exp !== undefined && Number(payload.exp) < now) subs.push('jwt.exp-nbf-ignored')
+    if (payload.exp === undefined) subs.push('jwt.no-exp')
+    if (payload.jti) subs.push('jwt.jti-replay')
+    const url = (t.url ?? '').toLowerCase()
+    if (/[?&](token|jwt|access_token|id_token)=/i.test(url)) subs.push('jwt.token-in-query-cookie')
+    const cookie = String(t.requestHeaders?.cookie ?? t.requestHeaders?.Cookie ?? '')
+    if (/(?:^|;\s*)(token|jwt|access_token|id_token)=/i.test(cookie))
+        subs.push('jwt.token-in-query-cookie')
+    return subs
 }

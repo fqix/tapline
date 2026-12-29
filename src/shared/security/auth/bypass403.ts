@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import {
     bypassVariants,
     type BypassVariant,
@@ -143,4 +143,30 @@ export function categorizedBypassVariants(
         seen.add(key)
         return true
     })
+}
+
+/** Detect which 401/403 bypass submodules apply to a captured transaction. */
+export function detectBypass403Submodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const url = t.url?.toLowerCase() ?? ''
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+
+    if (t.status !== 401 && t.status !== 403 && !/401|403/.test(body)) return subs
+
+    if (/\.\.(\/|%2f|%5c|\\)/i.test(url)) subs.push('security::bypass403.path')
+    if (
+        /method=|_method|X-HTTP-Method-Override/i.test(url) ||
+        /X-HTTP-Method-Override/i.test(Object.keys(all).join(','))
+    )
+        subs.push('security::bypass403.method')
+    if (/x-forwarded-for|x-real-ip|x-originating-ip/i.test(Object.keys(all).join(',')))
+        subs.push('security::bypass403.header')
+    if (/x-forwarded-for/i.test(Object.keys(all).join(','))) subs.push('security::bypass403.ip')
+    if (/host=|x-host|x-original-host/i.test(url)) subs.push('security::bypass403.host')
+    if (/double.encoding|%252e|%u/i.test(url)) subs.push('security::bypass403.encoding')
+    if (/[A-Z]/.test(url) && /admin/i.test(url)) subs.push('security::bypass403.case')
+    if (/x-original-url|x-rewrite-url/i.test(Object.keys(all).join(',')))
+        subs.push('security::bypass403.original')
+    return subs
 }

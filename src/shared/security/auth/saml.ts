@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withHeader, withPath } from '../../bypass'
 
 export type SamlSubmodule =
@@ -317,4 +317,38 @@ export function categorizedSamlVariants(
     }
 
     return variants
+}
+
+/** Detect which SAML submodules apply to a captured transaction. */
+export function detectSamlSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+    const url = t.url?.toLowerCase() ?? ''
+    const cookie = String(all['cookie'] ?? all['Cookie'] ?? '')
+
+    const hasSaml = /SAMLRequest|SAMLResponse|urn:oasis:names:tc:SAML:2.0:/i.test(body)
+    if (!hasSaml) return subs
+
+    const signed = /ds:Signature|<Signature|SignatureValue/i.test(body)
+    if (!signed) subs.push('saml.unsigned-assertion')
+    if (/comment\(|<!--/i.test(body)) subs.push('saml.comment-injection')
+    if (/xmlns:/i.test(body) && /soap-env|env:/i.test(body)) subs.push('saml.namespace-confusion')
+    if (/Response\b/i.test(body) && !/<Assertion/i.test(body))
+        subs.push('saml.signature-response-vs-assertion')
+    if (/NotOnOrAfter|NotBefore/i.test(body)) subs.push('saml.notonorafter-ignored')
+    if (/InResponseTo=/i.test(body) === false) subs.push('saml.inresponseto')
+    if (/Audience/i.test(body) === false) subs.push('saml.audience')
+    if (/Issuer/i.test(body) === false) subs.push('saml.issuer-allowlist')
+    if (/<!ENTITY|<!DOCTYPE/i.test(body)) subs.push('saml.xxe')
+    if (/laughs|entity expansion/i.test(body)) subs.push('saml.billion-laughs')
+    if (/AuthnRequest/i.test(body) && /http:/i.test(url)) subs.push('saml.authnrequest-redirect')
+    if (/RelayState=/i.test(url) || /RelayState=/.test(body))
+        subs.push('saml.relaystate-open-redirect')
+    if (/rsa-sha1|sha1/i.test(body)) subs.push('saml.weak-algorithm')
+    if (/KeyInfo|X509Certificate/i.test(body)) subs.push('saml.attacker-keyinfo')
+    if (/idp|sso/i.test(url) && /sp|acs/i.test(url)) subs.push('saml.idp-sp-confusion')
+    if (/xsw/i.test(body)) subs.push('saml.xsw1', 'saml.xsw2', 'saml.xsw3-8')
+    if (cookie) subs.push('saml.idp-sp-confusion')
+    return subs
 }

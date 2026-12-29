@@ -2,6 +2,7 @@ import type { CaptureTarget } from '../../utils/environment'
 import { parameterInfo } from '../../shared/suspiciousParams'
 import {
     detectAuthModules,
+    detectSecurityFindings,
     detectSecurityModules,
     type AuthModule,
     type SecurityModule
@@ -79,6 +80,7 @@ export type Row = Pick<
     hasParams: boolean
     /** Findings from automatic local LLM analysis, when enabled. */
     aiFindings?: TrafficFinding[]
+    securityFindings?: TrafficFinding[]
     aiAnalyzing?: boolean
     aiError?: string
     /** Detected authentication modules for the security-tests submenu. */
@@ -128,6 +130,7 @@ export function toRow(t: Transaction): Row {
         grpcStatus: t.grpc?.status,
         authModules: detectAuthModules(t),
         securityModules: detectSecurityModules(t),
+        securityFindings: t.securityFindings ?? detectSecurityFindings(t),
         waf: t.waf
     }
 }

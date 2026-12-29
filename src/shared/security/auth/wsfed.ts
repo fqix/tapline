@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withHeader, withPath } from '../../bypass'
 
 export type WsfedSubmodule =
@@ -172,4 +172,31 @@ export function categorizedWsfedVariants(
         }
     }
     return variants
+}
+
+/** Detect which WS-Federation submodules apply to a captured transaction. */
+export function detectWsfedSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+    const url = t.url?.toLowerCase() ?? ''
+    const cookie = String(all['cookie'] ?? all['Cookie'] ?? '')
+
+    const hasWsfed = /wa=|wresult|wsfed|WS-Federation/i.test(body) || /wsfed/i.test(url)
+    if (!hasWsfed) return subs
+
+    if (/wresult/i.test(body) && !/ds:Signature|<Signature/i.test(body))
+        subs.push('wsfed.unsigned-wrapped-assertion')
+    if (/wresult/i.test(body) && /<EncryptedData|base64/i.test(body))
+        subs.push('wsfed.insecure-deserialization')
+    if (/wreply=/i.test(url) || /wreply=/.test(body)) subs.push('wsfed.wreply-open-redirect')
+    if (/wreply=.*\.\./i.test(url) || /wreply=.*attacker/i.test(url))
+        subs.push('wsfed.wreply-traversal')
+    if (/wresult/i.test(body) && /wctx/i.test(body) === false) subs.push('wsfed.wresult-tampering')
+    if (/wctx/i.test(body) && /wresult/i.test(body) === false) subs.push('wsfed.wctx-not-bound')
+    if (/wctx/i.test(cookie)) subs.push('wsfed.wctx-leaked-cookie')
+    if (/logout/i.test(url) || /logout/i.test(body)) subs.push('wsfed.logout-csrf')
+    if (/wtrealm=|wreply=/i.test(url)) subs.push('wsfed.wtrealm-wreply-allowlist')
+    if (/wfresh|wauth/i.test(body) === false) subs.push('wsfed.wfresh-wauth-ignored')
+    return subs
 }

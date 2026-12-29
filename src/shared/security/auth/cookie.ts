@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withHeader } from '../../bypass'
 import {
     extractCookies,
@@ -440,4 +440,38 @@ export function categorizedCookieVariants(
         }
     }
     return variants
+}
+
+/** Detect which cookie submodules apply to a captured transaction. */
+export function detectCookieSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const cookie = String(all['cookie'] ?? all['Cookie'] ?? '')
+    const setCookie = String(all['set-cookie'] ?? all['Set-Cookie'] ?? '')
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+
+    if (!cookie && !setCookie) return subs
+
+    const cookieParts = cookie
+        .split(';')
+        .map((c) => c.trim())
+        .filter(Boolean)
+    const names = cookieParts.map((c) => c.split('=')[0])
+    const dup = names.filter((n, i) => names.indexOf(n) !== i)
+    if (dup.length) subs.push('cookie.duplicate-name')
+    if (/base64|[A-Za-z0-9+/]{20}={0,2}/.test(cookie)) subs.push('cookie.base64-tamper')
+    if (/-/g.test(cookie) && /_/.test(cookie)) subs.push('cookie.base64url-tamper')
+    if (/^[0-9a-f]+$/i.test(cookie.split('=')[1] ?? '')) subs.push('cookie.hex-tamper')
+    if (/%[0-9a-f]{2}/i.test(cookie)) subs.push('cookie.url-encoded-tamper')
+    if (/\{.*\}/.test(cookie.split('=')[1] ?? '')) subs.push('cookie.json-tamper')
+    if (/eyJ[\w-]+\.[\w-]+\.[\w-]*/.test(cookie)) subs.push('cookie.jwt-in-cookie')
+    if (/%00|\\0/.test(cookie)) subs.push('cookie.null-byte')
+    if (/=$/.test(cookie.trim())) subs.push('cookie.truncation')
+    if (/O:/i.test(body) || /C:/i.test(body)) subs.push('cookie.php-serialized')
+    if (/rO0|x-pawn|aced/i.test(cookie)) subs.push('cookie.java-serialized')
+    if (/httponly/i.test(setCookie) === false) subs.push('cookie.httponly-strip')
+    if (/samesite/i.test(setCookie) === false) subs.push('cookie.samesite-strip')
+    if (/domain=/.test(setCookie)) subs.push('cookie.domain-override')
+    if (/path=/.test(setCookie)) subs.push('cookie.path-override')
+    return subs
 }

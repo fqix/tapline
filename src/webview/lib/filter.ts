@@ -510,7 +510,7 @@ function quickMatches(row: Row, selected: Quick[]): boolean {
                 )
             )) &&
         (!vulns.length ||
-            !!row.aiFindings?.some((finding) =>
+            !!(row.securityFindings ?? row.aiFindings)?.some((finding) =>
                 vulns.some((quick) => finding.severity === quick.slice('vuln:'.length))
             )) &&
         (!selected.includes('params') || row.hasParams) &&

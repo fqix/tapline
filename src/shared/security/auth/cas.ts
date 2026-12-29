@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withPath } from '../../bypass'
 
 export type CasSubmodule =
@@ -125,4 +125,28 @@ export function categorizedCasVariants(
         }
     }
     return variants
+}
+
+/** Detect which CAS submodules apply to a captured transaction. */
+export function detectCasSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const url = t.url?.toLowerCase() ?? ''
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+
+    const hasCas = /[?&]ticket=/.test(url) || /cas/i.test(url)
+    if (!hasCas) return subs
+
+    if (/ticket=.*ticket=/i.test(url)) subs.push('cas.ticket-replay')
+    if (/ticket=.*ST-[0-9]+/.test(url) && /expires|valid/.test(body) === false)
+        subs.push('cas.long-lived-ticket')
+    if (/login/i.test(url) && /csrf|token/.test(body) === false) subs.push('cas.login-csrf')
+    if (/service=.*\.\./i.test(url)) subs.push('cas.service-path-traversal')
+    if (/service=https?:\/\/[^&]+/i.test(url) === false && /service=/.test(url))
+        subs.push('cas.service-origin-change')
+    if (/pgtUrl/i.test(url) || /pgtUrl=/.test(body)) subs.push('cas.pgturl-ssrf')
+    if (/ticket=.*\.\./i.test(url)) subs.push('cas.ticket-path-traversal')
+    if (/renew/i.test(url) === false) subs.push('cas.renew-ignored')
+    if (/gateway/i.test(url)) subs.push('cas.gateway-leaks-auth')
+    if (t.scheme !== 'https') subs.push('cas.ticket-validation-no-tls')
+    return subs
 }

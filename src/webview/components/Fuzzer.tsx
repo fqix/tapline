@@ -467,6 +467,13 @@ export function FuzzConfig({
                                                 result.baseline ? 'fuzz-item baseline' : 'fuzz-item'
                                             }
                                             title={result.baseline ? t('fuzzNoise') : undefined}
+                                            onClick={() =>
+                                                result.id &&
+                                                vscode.postMessage({
+                                                    type: 'select',
+                                                    id: result.id
+                                                })
+                                            }
                                         >
                                             <StatusBadge
                                                 x={{

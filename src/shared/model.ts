@@ -164,6 +164,8 @@ export interface Transaction {
     session?: string
     /** WAF detection record, populated by the security detector. */
     waf?: WafRecord
+    /** Security module findings attached to this transaction. */
+    securityFindings?: TrafficFinding[]
 }
 
 /** WAF vendor fingerprinted passively (or confirmed actively via OOB callback). */

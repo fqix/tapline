@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withoutHeader, withHeader, withPath } from '../../bypass'
 
 export type ChainSubmodule =
@@ -181,4 +181,40 @@ export function categorizedChainVariants(
         }
     }
     return variants
+}
+
+/** Detect which SSO chain submodules apply to a captured transaction. */
+export function detectChainSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const authz = String(all['authorization'] ?? all['Authorization'] ?? '')
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+    const url = t.url?.toLowerCase() ?? ''
+    const cookie = String(all['cookie'] ?? all['Cookie'] ?? '')
+
+    const jwtLike =
+        /eyJ[\w-]+\.[\w-]+\.[\w-]*/.test(authz) || /eyJ[\w-]+\.[\w-]+\.[\w-]*/.test(cookie)
+    const samlLike = /SAMLAssertion|SAMLResponse/i.test(body)
+    const oidcLike = /access_token|openid-configuration|id_token/i.test(body)
+
+    if (/cookie/i.test(Object.keys(all).join(',')) && t.scheme !== 'https')
+        subs.push('chain.insecure-sso-cookies')
+
+    if (!jwtLike && !samlLike && !oidcLike) return subs
+
+    if (jwtLike && /aud/i.test(body) === false) subs.push('chain.aud-not-validated')
+    if (jwtLike && /access_token/.test(authz) && /id_token/.test(authz) === false)
+        subs.push('chain.id-token-as-access-token')
+    if (samlLike && oidcLike) subs.push('chain.saml-as-oidc-token')
+    if (/AuthnRequest/i.test(body) && /oidc|openid/i.test(url))
+        subs.push('chain.authnrequest-to-oidc')
+    if (/tenant|realm/i.test(url) && /cross/i.test(body)) subs.push('chain.cross-tenant')
+    if (/act=|may_act/i.test(body) || /role=escalat/i.test(body)) subs.push('chain.role-escalation')
+    if (/sub=/i.test(body) && /subject/i.test(body) === false) subs.push('chain.subject-confusion')
+    if (/logout/i.test(url) && /logout/.test(body) === false)
+        subs.push('chain.logout-not-propagated')
+    if (/cookie/i.test(Object.keys(all).join(',')) && t.scheme !== 'https')
+        subs.push('chain.insecure-sso-cookies')
+    if (/token_exchange|grant_type=urn/i.test(body)) subs.push('chain.token-exchange-confusion')
+    return subs
 }

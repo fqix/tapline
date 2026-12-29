@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withHeader } from '../../bypass'
 
 export type CommonSubmodule =
@@ -149,4 +149,29 @@ export function categorizedCommonVariants(
         }
     }
     return variants
+}
+
+/** Detect which cross-cutting submodules apply to a captured transaction. */
+export function detectCommonSubmodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const authz = String(all['authorization'] ?? all['Authorization'] ?? '')
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+    const url = t.url?.toLowerCase() ?? ''
+    const cookie = String(all['cookie'] ?? all['Cookie'] ?? '')
+    const acao = String(
+        all['access-control-allow-origin'] ?? all['Access-Control-Allow-Origin'] ?? ''
+    )
+    const acac = String(
+        all['access-control-allow-credentials'] ?? all['Access-Control-Allow-Credentials'] ?? ''
+    )
+
+    const authzCount = Object.keys(all).filter((k) => k.toLowerCase() === 'authorization').length
+    if (authzCount > 1) subs.push('common.duplicate-auth-headers')
+    if (/token=|access_token=|id_token=|bearer/i.test(url) && /cookie/i.test(cookie))
+        subs.push('common.token-multiple-transports')
+    if (acao === '*' && acac === 'true') subs.push('common.cors-credentials')
+    if (/referer/i.test(Object.keys(all).join(',')) && /token|bearer/i.test(body))
+        subs.push('common.tokens-in-logs-referer')
+    return subs
 }

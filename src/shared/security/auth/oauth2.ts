@@ -1,4 +1,4 @@
-import type { ComposeRequest } from '../../model'
+import type { ComposeRequest, Transaction } from '../../model'
 import { withHeader, withPath } from '../../bypass'
 import { extractFormField, replaceFormField } from './tokens'
 
@@ -447,4 +447,56 @@ export function categorizedOAuth2Variants(
     }
 
     return variants
+}
+
+/** Detect which OAuth2/OIDC submodules apply to a captured transaction. */
+export function detectOAuth2Submodules(t: Transaction): string[] {
+    const subs: string[] = []
+    const all = { ...(t.requestHeaders ?? {}), ...(t.responseHeaders ?? {}) }
+    const authz = String(all['authorization'] ?? all['Authorization'] ?? '')
+    const wwwAuth = String(all['www-authenticate'] ?? all['WWW-Authenticate'] ?? '')
+    const location = String(all['location'] ?? all['Location'] ?? '')
+    const body = `${t.requestBody ?? ''}\n${t.responseBody ?? ''}`
+    const url = t.url?.toLowerCase() ?? ''
+    const cookie = String(all['cookie'] ?? all['Cookie'] ?? '')
+
+    const redirectMatch = url.match(/[?&]redirect_uri=([^&]*)/i)
+    if (redirectMatch) {
+        const redirectUri = redirectMatch[1]
+        if (/[?&]redirect_uri=.*[?&]redirect_uri=/i.test(url))
+            subs.push('oauth2_oidc.redirect-uri-param-pollution')
+        try {
+            const u = new URL(redirectUri)
+            if (u.hostname !== new URL(url).hostname)
+                subs.push('oauth2_oidc.redirect-uri-traversal')
+            if (u.hostname.includes('attacker') || u.hostname.endsWith('.attacker.example'))
+                subs.push('oauth2_oidc.redirect-uri-subdomain')
+            if (u.protocol !== new URL(url).protocol || u.port !== new URL(url).port)
+                subs.push('oauth2_oidc.redirect-uri-scheme-port')
+        } catch {
+            /* ignore */
+        }
+    }
+    if (
+        /access_token|openid-configuration/i.test(body) ||
+        /bearer/i.test(wwwAuth) ||
+        /oauth/i.test(location)
+    )
+        subs.push('oauth2_oidc.client-auth-none')
+    if (/state=/.test(url) === false && /code=/.test(url)) subs.push('oauth2_oidc.missing-state')
+    if (/nonce=/.test(url) === false && /id_token/.test(body))
+        subs.push('oauth2_oidc.missing-nonce')
+    if (/pkce|code_challenge/i.test(url) === false && /code=/.test(url))
+        subs.push('oauth2_oidc.missing-pkce')
+    if (/code=/.test(url) && /state=/.test(url)) subs.push('oauth2_oidc.reusable-code')
+    if (/implicit|response_type=token/i.test(url) || /implicit/i.test(body))
+        subs.push('oauth2_oidc.implicit-flow')
+    if (/client_secret=/.test(url)) subs.push('oauth2_oidc.client-secret-in-url')
+    if (/response_mode=/i.test(url)) subs.push('oauth2_oidc.response-mode-leak')
+    if (/scope=/.test(url) && /admin|write|root/i.test(url))
+        subs.push('oauth2_oidc.scope-elevation')
+    if (/max_age|auth_time/i.test(body) === false) subs.push('oauth2_oidc.max-age-auth-time')
+    if (/dcr|registration/i.test(url)) subs.push('oauth2_oidc.open-dcr')
+    if (/request=|request_uri=/i.test(url)) subs.push('oauth2_oidc.untrusted-request-uri')
+    return subs
 }

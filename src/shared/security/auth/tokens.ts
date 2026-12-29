@@ -17,18 +17,19 @@ export function base64urlDecode(str: string): string {
 
 /** Extract a JWT from a request: header → cookie → query → body. Returns the raw token string or null. */
 export function extractJwt(request: {
-    headers: Record<string, string>
+    headers?: Record<string, string>
     url: string
     body?: string
 }): string | null {
+    const headers = request.headers ?? {}
     // 1. Authorization header
-    const auth = request.headers['authorization'] || request.headers['Authorization']
+    const auth = headers['authorization'] || headers['Authorization']
     if (auth) {
         const m = auth.match(/Bearer\s+(\S+)/i)
         if (m) return m[1]
     }
     // 2. Cookie
-    const cookie = request.headers['cookie'] || request.headers['Cookie']
+    const cookie = headers['cookie'] || headers['Cookie']
     if (cookie) {
         for (const part of cookie.split(';')) {
             const [name, ...rest] = part.trim().split('=')
