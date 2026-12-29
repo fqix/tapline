@@ -5,6 +5,10 @@ All notable changes to Tapline are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Security test submodule expansion** — auth modules (JWT, OAuth 2.0/OIDC, SAML, WS-Federation, CAS, SSO chain, cross-cutting, WAF, 401/403, Cookie) now generate per-submodule request variants with mutate-in-place payloads instead of hardcoded tokens. Added `cookie` module with 19 submodules. Added shared token helpers in `src/shared/security/auth/tokens.ts`.
+
 ## [0.17.0]
 
 ### Added
@@ -113,7 +117,7 @@ All notable changes to Tapline are documented here. The format follows
   left out of the applicable-test catalog.
 - The Security tests tab now filters by the selected request: `detectAuthMechanisms` inspects
   its headers, URL and body (JWT, SAML, OAuth2/OIDC, WS-Federation, CAS markers) and only
-  the tests of the detected modules are listed, with `auth::common` always shown. When no
+  the tests of the detected modules are listed, with `common` always shown. When no
   specific mechanism is detected, the tab notes "No specific auth mechanism detected.
   Showing common tests.".
 - Complete auth security test catalog (`authTests.ts`): all 107 probes across the JWT,

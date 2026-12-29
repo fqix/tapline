@@ -164,6 +164,8 @@ export interface Transaction {
     session?: string
     /** WAF detection record, populated by the security detector. */
     waf?: WafRecord
+    /** Security module findings attached to this transaction. */
+    securityFindings?: TrafficFinding[]
 }
 
 /** WAF vendor fingerprinted passively (or confirmed actively via OOB callback). */
@@ -384,9 +386,13 @@ export function registrableDomain(host: string): string {
     return labels.slice(-2).join('.')
 }
 
-/** Whether two hosts sit under the same registrable domain (e.g. `api.` and `app.example.com`). */
+/** Whether `a` (a session host or pattern) covers `b` (the captured request's host):
+ *  equal, or `b` sits under `a` as a subdomain (e.g. `example.com` covers `api.example.com`). */
 export function sameSubdomain(a: string, b: string): boolean {
-    return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
+    if (!a || !b) return false
+    const x = a.trim().toLowerCase()
+    const y = b.trim().toLowerCase()
+    return x === y || y.endsWith('.' + x)
 }
 
 /**

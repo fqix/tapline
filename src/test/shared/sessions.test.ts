@@ -168,7 +168,7 @@ describe('sessionsForAuthorizer', () => {
                 [captured, pattern, apex, global, other, disabled],
                 'api.example.com'
             ).map((s) => s.id)
-        ).toEqual(['pat', 'glob'])
+        ).toEqual(['pat', 'apex', 'glob'])
     })
 
     it('does not treat different IPs as the same subdomain', () => {

@@ -1,13 +1,16 @@
 import { Settings } from './components/Settings'
+import { Wordlists } from './components/Wordlists'
 import { vscode } from './lib/vscode'
 import { createRoot } from 'react-dom/client'
 import '@vscode/codicons/dist/codicon.css'
 import './styles/base.css'
 import './styles/table.css'
 import './styles/inspector.css'
+import './styles/wordlists.css'
 import { App } from './App'
 
 const settingsView = document.body.dataset.view === 'settings'
+const wordlistsView = document.body.dataset.view === 'wordlists'
 
 // Keep native selection/copy and context menus available throughout the panel.
 // Only editing clipboard operations and drops require an explicit editable region;
@@ -42,6 +45,8 @@ createRoot(document.getElementById('root')!).render(
             onClose={() => vscode.postMessage({ type: 'closeSettings' })}
             onRules={() => vscode.postMessage({ type: 'openRules' })}
         />
+    ) : wordlistsView ? (
+        <Wordlists onClose={() => {}} />
     ) : (
         <App />
     )

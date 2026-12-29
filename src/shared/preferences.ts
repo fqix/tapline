@@ -1,16 +1,16 @@
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noisePreferenceKey } from './noise'
 import { DEFAULT_HIDDEN_HEADERS } from './hiddenHeaders'
-import { WAF_SUBMODULES, BYPASS403_SUBMODULES } from './security'
+import { WAF_SUBMODULES, BYPASS403_SUBMODULES, COOKIE_SUBMODULES } from './security'
 
 /** Auth security test modules in catalog order: [module id, submodule count]. */
 export const AUTH_TEST_MODULES = [
-    ['auth::jwt', 17],
-    ['auth::oauth2_oidc', 32],
-    ['auth::saml', 20],
-    ['auth::wsfed', 10],
-    ['auth::cas', 10],
-    ['auth::chain', 10],
-    ['auth::common', 8]
+    ['jwt', 17],
+    ['oauth2_oidc', 32],
+    ['saml', 20],
+    ['wsfed', 10],
+    ['cas', 10],
+    ['chain', 10],
+    ['common', 8]
 ] as const
 /** Every auth test id (`module.submodule`); kept in step with the webview catalog by test. */
 export const AUTH_TEST_IDS: string[] = AUTH_TEST_MODULES.flatMap(([m, n], i) =>
@@ -510,6 +510,17 @@ export const preferenceSchema: Record<string, PreferenceSchema> = {
             }
         }
     },
+    'cookies.enabled': {
+        type: 'boolean',
+        default: true,
+        description: '%config.cookies.enabled%'
+    },
+    'cookies.filter': {
+        type: 'array',
+        items: { type: 'string' },
+        default: [...COOKIE_SUBMODULES],
+        description: '%config.cookies.filter%'
+    },
     'hiddenHeaders.enabled': {
         type: 'boolean',
         default: false,
@@ -590,6 +601,14 @@ export const preferenceDescriptions: Record<string, { en: string; zh: string }> 
     'terminal.profiles': {
         en: 'Which sets of environment variables every new terminal gets besides the proxy variables (HTTP_PROXY, HTTPS_PROXY, NO_PROXY). Each name stands for the variables a runtime reads to trust the Tapline CA; the resolved variables are listed below. Keep this generic and use "New Captured Terminal" for a runtime-specific terminal.',
         zh: '除代理变量（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）外，每个新终端还要注入哪几组环境变量。每个名称代表某类运行时用来信任 Tapline CA 的一组变量，实际注入的变量见下方列表。建议保持通用，需要特定运行时时用"新建抓包终端"。'
+    },
+    'cookies.enabled': {
+        en: 'Enable cookie handling in captured requests.',
+        zh: '在已捕获请求中启用 Cookie 处理。'
+    },
+    'cookies.filter': {
+        en: 'Cookie categories to process.',
+        zh: '要处理的 Cookie 类别。'
     },
     'mcp.enabled': {
         en: 'Serve an MCP endpoint (http://127.0.0.1:<port>/mcp) so AI assistants such as Copilot, Claude Code and Cursor can read and replay captured traffic. Disabling it also stops MCP traffic analysis.',

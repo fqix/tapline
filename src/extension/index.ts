@@ -1,4 +1,5 @@
 import { SettingsPanel, synchronizeVSCodeProxy, updateVSCodeProxy } from './panels/settingsPanel'
+import { WordlistsPanel } from './panels/wordlistsPanel'
 import { preferences } from './preferences'
 import { oob } from './oob'
 import { applyOobToken } from './fuzzing'
@@ -292,6 +293,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         })
     )
     const settingsPanel = new SettingsPanel(context, client)
+    const wordlistsPanel = new WordlistsPanel(context)
     const status = vscode.window.createStatusBarItem(
         'tapline.status',
         vscode.StatusBarAlignment.Left,
@@ -309,6 +311,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         protos,
         panel,
         settingsPanel,
+        wordlistsPanel,
         { dispose: () => oob.stop() },
         status
     )
@@ -724,20 +727,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
     command('tapline.securityTestWaf', (node?: TrafficNode) =>
         runSecurityTest(node, 'security::waf')
     )
-    command('tapline.securityTestJwt', (node?: TrafficNode) => runSecurityTest(node, 'auth::jwt'))
+    command('tapline.securityTestJwt', (node?: TrafficNode) => runSecurityTest(node, 'jwt'))
     command('tapline.securityTestOauth2', (node?: TrafficNode) =>
-        runSecurityTest(node, 'auth::oauth2_oidc')
+        runSecurityTest(node, 'oauth2_oidc')
     )
-    command('tapline.securityTestSaml', (node?: TrafficNode) => runSecurityTest(node, 'auth::saml'))
-    command('tapline.securityTestWsfed', (node?: TrafficNode) =>
-        runSecurityTest(node, 'auth::wsfed')
-    )
-    command('tapline.securityTestCas', (node?: TrafficNode) => runSecurityTest(node, 'auth::cas'))
-    command('tapline.securityTestChain', (node?: TrafficNode) =>
-        runSecurityTest(node, 'auth::chain')
-    )
-    command('tapline.securityCommon', (node?: TrafficNode) => runSecurityTest(node, 'auth::common'))
+    command('tapline.securityTestSaml', (node?: TrafficNode) => runSecurityTest(node, 'saml'))
+    command('tapline.securityTestWsfed', (node?: TrafficNode) => runSecurityTest(node, 'wsfed'))
+    command('tapline.securityTestCas', (node?: TrafficNode) => runSecurityTest(node, 'cas'))
+    command('tapline.securityTestChain', (node?: TrafficNode) => runSecurityTest(node, 'chain'))
+    command('tapline.securityCommon', (node?: TrafficNode) => runSecurityTest(node, 'common'))
+    command('tapline.securityTestCookie', (node?: TrafficNode) => runSecurityTest(node, 'cookie'))
     command('tapline.settings', (draft?: ComposeDraft) => settingsPanel.show(draft))
+    command('tapline.wordlists', () => wordlistsPanel.show())
     command('tapline.rules', () => panel.showPane('rules'))
     command('tapline.stats', () => panel.showPane('stats'))
     command('tapline.project.create', async () => {
@@ -940,7 +941,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Taplin
         )
         .catch((error) => client!.output.error(String(error)))
 
-    const runSecurityTest = (node?: TrafficNode, module: SecurityModule = 'auth::common') => {
+    const runSecurityTest = (node?: TrafficNode, module: SecurityModule = 'common') => {
         const t = one(node)
         if (!t || t.scheme === 'connect' || t.requestBinary || t.frames.length || t.status === 101)
             throw new Error(vscode.l10n.t('Only HTTP requests with text bodies can be tested'))

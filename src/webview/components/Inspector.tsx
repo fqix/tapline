@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatHttpVersion, toCurl, type Session, type Transaction } from '../../shared/model'
+import { formatHttpVersion, toCurl, type Transaction } from '../../shared/model'
 import { t } from '../lib/i18n'
 import { saveState, state, vscode } from '../lib/vscode'
-import {
-    composeDraft,
-    type ComposeDraft,
-    type MatrixCell,
-    type MatrixSpec
-} from '../types/messages'
+import { composeDraft, type ComposeDraft } from '../types/messages'
 import { composeRequest } from './Composer'
 import { Editor, headersToText, textToHeaders, type EditorValue } from './Editor'
 import { Frames, ServerEvents } from './Frames'
 import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
-import { Matrix } from './Matrix'
 import { MessagePane } from './MessagePane'
 import { MessageView } from './MessageView'
 import { Overview } from './Overview'
@@ -106,9 +100,7 @@ export function Inspector({
     onFocus,
     onCompose,
     onFuzz,
-    sessions,
-    matrixResults,
-    runMatrix,
+    onMatrix,
     hiddenHeaders,
     onDisableHiddenHeaders,
     onEnableHiddenHeaders
@@ -117,9 +109,7 @@ export function Inspector({
     onFocus(id: string): void
     onCompose(draft: ComposeDraft): void
     onFuzz(draft: ComposeDraft): void
-    sessions: Session[]
-    matrixResults: MatrixCell[]
-    runMatrix(spec: MatrixSpec): void
+    onMatrix(draft: ComposeDraft): void
     hiddenHeaders?: HiddenHeadersConfig
     onDisableHiddenHeaders?(): void
     onEnableHiddenHeaders?(): void
@@ -146,8 +136,6 @@ export function Inspector({
     ]
     const active = tabs.includes(tab) ? tab : 'overview'
     const replayable = x.scheme !== 'connect' && !websocket && !x.requestBinary
-    const [showMatrix, setShowMatrix] = useState(false)
-    useEffect(() => setShowMatrix(false), [x.id])
     return (
         <div className={`inspector mode-${mode}`} ref={container}>
             <header className="inspector-head">
@@ -210,17 +198,16 @@ export function Inspector({
                     )}
                     {replayable && (
                         <IconButton
-                            icon="comparison"
-                            title={t('authMatrix')}
-                            active={showMatrix}
-                            onClick={() => setShowMatrix((open) => !open)}
+                            icon="run-all"
+                            title={t('fuzz')}
+                            onClick={() => onFuzz(composeDraft(x))}
                         />
                     )}
                     {replayable && (
                         <IconButton
-                            icon="run-all"
-                            title={t('fuzz')}
-                            onClick={() => onFuzz(composeDraft(x))}
+                            icon="shield"
+                            title={t('authMatrix')}
+                            onClick={() => onMatrix(composeDraft(x))}
                         />
                     )}
                     <IconButton
@@ -240,18 +227,8 @@ export function Inspector({
                     />
                 </span>
             </header>
-            {showMatrix && replayable && (
-                <Matrix
-                    request={composeRequest(composeDraft(x))}
-                    sessions={sessions}
-                    matrixResults={matrixResults}
-                    runMatrix={runMatrix}
-                    onClose={() => setShowMatrix(false)}
-                    host={x.host}
-                />
-            )}
-            {!showMatrix && x.paused && <BreakpointBar x={x} />}
-            {!showMatrix && mode === 'split' && (
+            {x.paused && <BreakpointBar x={x} />}
+            {mode === 'split' && (
                 <div className="inspector-body split-body">
                     <SplitPane
                         layout={width >= SIDE_BY_SIDE_MIN ? 'side' : 'stacked'}
@@ -282,7 +259,7 @@ export function Inspector({
                     />
                 </div>
             )}
-            {!showMatrix && mode === 'tabs' && (
+            {mode === 'tabs' && (
                 <nav className="tabs" role="tablist">
                     {tabs.map((name) => (
                         <button
@@ -304,7 +281,7 @@ export function Inspector({
                     ))}
                 </nav>
             )}
-            {!showMatrix && mode === 'tabs' && (
+            {mode === 'tabs' && (
                 <div className="inspector-body">
                     {active === 'overview' && <Overview x={x} onFocus={onFocus} />}
                     {active === 'request' && (

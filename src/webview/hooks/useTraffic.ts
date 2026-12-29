@@ -67,7 +67,7 @@ export function useTraffic() {
     }>()
     const [pane, setPaneState] = useState<Pane>(() => {
         const saved = state().pane
-        return saved && ['inspector', 'stats', 'rules', 'composer'].includes(saved)
+        return saved && ['inspector', 'stats', 'rules', 'composer', 'matrix'].includes(saved)
             ? saved
             : 'inspector'
     })
@@ -102,7 +102,7 @@ export function useTraffic() {
     /** Outcome of the last curl import, shown by the composer until the next one. */
     const [curlImport, setCurlImport] = useState<{ warnings: string[]; error?: string }>()
     const [pickedFile, setPickedFile] = useState<{ ruleId: string; path: string }>()
-    /** OOB endpoint and callbacks, driven from Settings. */
+    /** OOB endpoint state, posted by the host on `oobState` (and on ready). */
     const [oob, setOob] = useState<OobState>({ running: false, interactions: [] })
     /** Interceptor chain state. */
     const [interceptorsActive, setInterceptorsActiveState] = useState(false)
@@ -161,14 +161,6 @@ export function useTraffic() {
         vscode.postMessage({ type: 'matrix', spec })
     }, [])
 
-    const oobStart = useCallback(() => {
-        vscode.postMessage({ type: 'oobStart' })
-    }, [])
-
-    const oobStop = useCallback(() => {
-        vscode.postMessage({ type: 'oobStop' })
-    }, [])
-
     /** Local edit first, then one save to the host once typing pauses. */
     const setRules = useCallback((next: Rule[]) => {
         setRulesState(next)
@@ -222,6 +214,9 @@ export function useTraffic() {
                     return
                 case 'noise':
                     setNoise(message.groups)
+                    return
+                case 'oobState':
+                    setOob(message.oob)
                     return
                 case 'uiHiddenHeaders':
                     setHiddenHeaders({ enabled: message.enabled, list: message.list })
@@ -295,9 +290,6 @@ export function useTraffic() {
                     return
                 case 'openAuthorizer':
                     setAuthorizerFor(message.id)
-                    return
-                case 'oobState':
-                    setOob(message.oob)
                     return
                 case 'interceptors':
                     setInterceptorsActiveState(message.active)
@@ -452,13 +444,11 @@ export function useTraffic() {
         authorizerFor,
         setAuthorizerFor,
         noise,
+        oob,
         hiddenHeaders,
         setHiddenHeadersEnabled,
         curlImport,
         setCurlImport,
-        oob,
-        oobStart,
-        oobStop,
         interceptorsActive,
         intercepting,
         captureRunning,

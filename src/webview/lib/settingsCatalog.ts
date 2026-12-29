@@ -17,7 +17,8 @@ export const settingsCategories = [
     { id: 'wsfed', en: 'WS-Federation', zh: 'WS-Federation' },
     { id: 'cas', en: 'CAS', zh: 'CAS' },
     { id: 'chain', en: 'SSO chain', zh: 'SSO 链' },
-    { id: 'common', en: 'Cross-cutting', zh: '通用' }
+    { id: 'common', en: 'Cross-cutting', zh: '通用' },
+    { id: 'cookies', en: 'Cookies', zh: 'Cookie' }
 ] as const
 export type SettingsCategory = (typeof settingsCategories)[number]['id']
 export const settingsCatalog: Record<
@@ -102,6 +103,16 @@ export const settingsCatalog: Record<
     'oob.server': { category: 'oob', en: 'Interactsh server', zh: 'Interactsh 服务器' },
     targets: { category: 'capture', en: 'Target hosts and extensions', zh: '目标主机和扩展名' },
     sessions: { category: 'capture', en: 'Sessions', zh: '会话' },
+    'cookies.enabled': {
+        category: 'cookies',
+        en: 'Enable cookie handling',
+        zh: '启用 Cookie 处理'
+    },
+    'cookies.filter': {
+        category: 'cookies',
+        en: 'Cookie categories',
+        zh: 'Cookie 类别'
+    },
     'securityTests.bypass403': {
         category: 'bypass403',
         en: 'Test bypass 401/403',

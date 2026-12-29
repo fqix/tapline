@@ -12,7 +12,8 @@ import {
     securityVariants,
     type SecurityModule,
     WAF_SUBMODULES,
-    BYPASS403_SUBMODULES
+    BYPASS403_SUBMODULES,
+    COOKIE_SUBMODULES
 } from '../../shared/security'
 import { NOISE_GROUPS, noisePatternsPreferenceKey, noiseTokenKey } from '../../shared/noise'
 import { isTargetRequest } from '../../shared/targets'
@@ -40,6 +41,7 @@ import {
     type PanelMessage
 } from '../../webview/types/messages'
 import { oob } from '../oob'
+import { OVERRIDES_KEY } from './wordlistsPanel'
 import { HighlightColor } from '../../shared/model'
 import {
     createProject,
@@ -135,13 +137,17 @@ export class TrafficPanel implements vscode.Disposable {
 
     private async loadWordlists() {
         const custom = preferences.get<Array<{ path: string; words: string[] }>>('wordlists', [])
+        // Built-in edits live in `wordlistOverrides` (global state) and win over defaults.
+        const overrides =
+            this.context.globalState?.get<Record<string, string[]>>(OVERRIDES_KEY) ?? {}
         const all = [...DEFAULT_WORDLISTS, ...custom]
         this.fuzzLists.clear()
         for (const list of all) {
+            const words = overrides[list.path] ?? list.words
             this.fuzzLists.set(list.path, {
                 path: list.path,
-                lines: list.words.length,
-                words: list.words
+                lines: words.length,
+                words
             })
         }
         if (this.panel) this.postFuzzFiles()
@@ -303,6 +309,11 @@ export class TrafficPanel implements vscode.Disposable {
                     'securityTests.bypass403.enabledTests',
                     BYPASS403_SUBMODULES
                 )
+            )
+        } else if (module === 'cookie') {
+            masterOn = preferences.get<boolean>('cookies.enabled', true)
+            enabledTests = new Set(
+                preferences.get<string[]>('cookies.filter', [...COOKIE_SUBMODULES])
             )
         }
         if (!masterOn) {
@@ -1558,6 +1569,8 @@ function panelStrings(): Record<string, string> {
         categoryCodes: vscode.l10n.t('Codes'),
         categoryColor: vscode.l10n.t('Color'),
         categoryParams: vscode.l10n.t('Params'),
+        categoryInteresting: vscode.l10n.t('Interesting'),
+        categoryType: vscode.l10n.t('Type'),
         categoryVuln: vscode.l10n.t('Vuln'),
         vulnSql: vscode.l10n.t('SQLi'),
         vulnSsrf: vscode.l10n.t('SSRF'),
@@ -1584,7 +1597,13 @@ function panelStrings(): Record<string, string> {
         colorPurple: vscode.l10n.t('Purple'),
         paramsContains: vscode.l10n.t('Has params'),
         paramsNotContains: vscode.l10n.t('No params'),
-        vuln: vscode.l10n.t('Vuln'),
+        interesting: vscode.l10n.t('Interesting'),
+        type: vscode.l10n.t('Type'),
+        critical: vscode.l10n.t('Critical'),
+        high: vscode.l10n.t('High'),
+        medium: vscode.l10n.t('Medium'),
+        low: vscode.l10n.t('Low'),
+        info: vscode.l10n.t('Info'),
         quickJson: vscode.l10n.t('JSON'),
         quickJs: vscode.l10n.t('JS'),
         quickHtml: vscode.l10n.t('HTML'),

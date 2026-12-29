@@ -61,6 +61,7 @@ import {
     type Settings,
     type Transaction
 } from '../shared/model'
+import { detectSecurityFindings } from '../shared/security'
 
 const flatten = (headers: Record<string, string | string[] | undefined>): Headers =>
     Object.fromEntries(
@@ -144,7 +145,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
     log(message: string, level: LogEntry['level'] = 'info') {
         const log = { time: Date.now(), level, message }
         this.logs.push(log)
-        if (this.logs.length > 2000) this.logs.shift()
+        if (this.logs.length > 2000) this.logs.splice(0, this.logs.length - 2000)
         this.emit('event', { type: 'log', log })
     }
 
@@ -164,11 +165,16 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         while (this.transactions.size > this.settings.maxEntries) {
             const oldest = this.transactions.keys().next().value
             if (oldest === undefined) break
+            const t = this.transactions.get(oldest)
             this.transactions.delete(oldest)
             this.captures.delete(oldest)
+            if (t) this.eventStreams.delete(t)
             ids.push(oldest)
         }
         if (ids.length) this.emit('event', { type: 'removed', ids })
+        for (const id of ids) {
+            this.started.delete(id)
+        }
     }
 
     clear() {
@@ -194,7 +200,11 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
     /** Import captured requests (e.g. from a saved project) into this engine so they survive
      *  resyncs and are treated as normal captured traffic. */
     importTransactions(transactions: Transaction[]) {
-        for (const t of transactions) this.add(t)
+        for (const t of transactions) {
+            this.transactions.set(t.id, t)
+            this.enforceEntryLimit()
+        }
+        this.emit('event', { type: 'reset' })
     }
 
     annotate(id: string, patch: { note?: string; color?: HighlightColor | null }) {
@@ -381,6 +391,7 @@ export class Engine extends EventEmitter<{ event: [Event] }> implements Handlers
         this.eventStreams.delete(t)
         t.state = error ? 'error' : 'completed'
         if (error) t.error = error
+        t.securityFindings = detectSecurityFindings(t)
         this.publish(t)
     }
 

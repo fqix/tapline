@@ -1,0 +1,122 @@
+/* Wordlists directory editor: a scrollable directory column plus an editor column. */
+.wordlists {
+    display: flex;
+    height: 100%;
+    overflow: hidden;
+    outline: none;
+}
+.wordlists-column-left {
+    flex: 0 0 340px;
+    min-width: 260px;
+    max-width: 45vw;
+    min-height: 0;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+.wordlists-column-right {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.wordlists-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.wordlists-section-title {
+    font-size: var(--font-size-small);
+    font-weight: var(--vscode-tree-table-font-weight, 600);
+    color: var(--vscode-descriptionForeground, var(--vscode-description-foreground));
+    text-transform: uppercase;
+    letter-spacing: 0.2px;
+    margin: 0;
+}
+.wordlists-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.wordlists-item {
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: var(--font-size-small);
+    color: var(--vscode-foreground);
+    border: 1px solid transparent;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+.wordlists-item:hover {
+    background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15));
+}
+.wordlists-item-active {
+    background: var(--vscode-list-activeSelectionBackground, var(--vscode-selectionBackground));
+    color: var(--vscode-list-activeSelectionForeground, var(--vscode-selectionForeground));
+    border-color: var(--vscode-focusBorder);
+}
+.wordlists-item:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+.wordlists-count {
+    color: var(--vscode-descriptionForeground, var(--vscode-description-foreground));
+    font-size: var(--font-size-small);
+    white-space: nowrap;
+}
+.wordlists-badge {
+    font-size: var(--font-size-small);
+    padding: 0 5px;
+    line-height: 16px;
+    white-space: nowrap;
+}
+.wordlists-empty {
+    color: var(--vscode-descriptionForeground, var(--vscode-description-foreground));
+    font-size: var(--font-size-small);
+    margin: 8px 0 0;
+}
+.wordlists-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+}
+.wordlists-name {
+    font-weight: var(--vscode-tree-table-font-weight, 600);
+}
+.wordlists-editor {
+    flex: 1;
+    min-height: 260px;
+    font-family: var(--vscode-editor-font-family, 'SF Mono', Menlo, Consolas, monospace);
+    font-size: var(--vscode-editor-font-size, 12px);
+    line-height: 1.5;
+}
+.wordlists-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.wordlists-feedback {
+    font-size: var(--font-size-small);
+    margin: 0;
+}
+.wordlists-feedback.ok {
+    color: var(--ok);
+}
+.wordlists-feedback.error {
+    color: var(--bad);
+}

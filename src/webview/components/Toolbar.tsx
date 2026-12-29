@@ -3,7 +3,7 @@ import { isFiltered, type Filters, type Quick, type Scope } from '../lib/filter'
 import { t } from '../lib/i18n'
 import { vscode } from '../lib/vscode'
 import { highlightColors } from '../../shared/model'
-import type { ComposeDraft, Layout, OobState, Pane } from '../types/messages'
+import type { ComposeDraft, Layout, Pane } from '../types/messages'
 import type { HiddenHeadersConfig } from './HiddenHeaders'
 import { IconButton } from './IconButton'
 import { DropdownButton } from './DropdownButton'
@@ -71,7 +71,6 @@ export function Toolbar({
     paused,
     selection,
     onClearSelection,
-    oob,
     authDraft,
     hiddenHeaders,
     onToggleHiddenHeaders,
@@ -91,7 +90,6 @@ export function Toolbar({
     paused: number
     selection: string[]
     onClearSelection(): void
-    oob?: OobState
     authDraft?: ComposeDraft | null
     hiddenHeaders: HiddenHeadersConfig
     onToggleHiddenHeaders(): void
@@ -100,6 +98,7 @@ export function Toolbar({
 }) {
     const [help, setHelp] = useState(false)
     const input = useRef<HTMLInputElement>(null)
+    const helpRef = useRef<HTMLLabelElement>(null)
     const [helpPos, setHelpPos] = useState<{ x: number; y: number } | null>(null)
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -110,8 +109,15 @@ export function Toolbar({
             }
             if (event.key === 'Escape' && help) setHelp(false)
         }
+        const onClick = (event: MouseEvent) => {
+            if (help && !helpRef.current?.contains(event.target as Node)) setHelp(false)
+        }
         window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
+        window.addEventListener('mousedown', onClick)
+        return () => {
+            window.removeEventListener('keydown', onKey)
+            window.removeEventListener('mousedown', onClick)
+        }
     }, [help])
 
     const statusSelected = filters.quick.filter(isCode)
@@ -123,6 +129,8 @@ export function Toolbar({
     const colorSelected = filters.quick.filter((q) => q.startsWith('color:'))
     const colorActive = colorSelected.length > 0
     const paramsActive = filters.quick.includes('params') || filters.quick.includes('noparams')
+    const interestingSelected = filters.quick.filter((q) => q.startsWith('interesting:'))
+    const interestingActive = interestingSelected.length > 0
     const vulnSelected = filters.quick.filter((q) => q.startsWith('vuln:'))
     const vulnActive = vulnSelected.length > 0
     const scopeSelected = filters.scope
@@ -130,7 +138,7 @@ export function Toolbar({
 
     return (
         <div className="toolbar" role="toolbar">
-            <label className="filter">
+            <label className="filter" ref={helpRef}>
                 <span className="codicon codicon-filter" aria-hidden="true" />
                 <input
                     ref={input}
@@ -353,25 +361,93 @@ export function Toolbar({
                     }}
                 />
                 <DropdownButton
+                    label={`Type: ${filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q)).length > 0 ? filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q)).join(', ') : t('all')}`}
+                    active={filters.quick.some((q) => ['json', 'js', 'html', 'ws'].includes(q))}
+                    title={t('type')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'json', label: t('quickJson') },
+                        { value: 'js', label: t('quickJs') },
+                        { value: 'html', label: t('quickHtml') },
+                        { value: 'ws', label: t('quickWs') }
+                    ]}
+                    selected={
+                        new Set(
+                            filters.quick.filter((q) => ['json', 'js', 'html', 'ws'].includes(q))
+                        )
+                    }
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter(
+                                    (q) => !['json', 'js', 'html', 'ws'].includes(q)
+                                )
+                            })
+                        } else {
+                            const has = filters.quick.includes(value as Quick)
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== value)
+                                    : [...filters.quick, value as Quick]
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
+                    label={`Interesting: ${interestingSelected.length > 0 ? interestingSelected.join(', ') : t('all')}`}
+                    active={interestingActive}
+                    title={t('interesting')}
+                    items={[
+                        { value: 'all', label: t('all') },
+                        { value: 'interesting:sqli', label: t('vulnSql') },
+                        { value: 'interesting:ssrf', label: t('vulnSsrf') },
+                        { value: 'interesting:xss', label: t('vulnXss') },
+                        { value: 'interesting:lfi', label: t('vulnLfi') },
+                        { value: 'interesting:rce', label: t('vulnRce') },
+                        { value: 'interesting:xxe', label: t('vulnXxe') },
+                        { value: 'interesting:ssti', label: t('vulnSsti') },
+                        { value: 'interesting:fileupload', label: t('vulnFileupload') },
+                        { value: 'interesting:jwt', label: t('vulnJwt') },
+                        { value: 'interesting:graphql', label: t('vulnGraphql') },
+                        { value: 'interesting:accesscontrol', label: t('vulnAccesscontrol') },
+                        {
+                            value: 'interesting:prototypepollution',
+                            label: t('vulnPrototypepollution')
+                        },
+                        { value: 'interesting:openredirect', label: t('vulnOpenredirect') },
+                        { value: 'interesting:idor', label: t('vulnIdor') }
+                    ]}
+                    selected={new Set(interestingSelected)}
+                    onSelect={(value) => {
+                        if (value === 'all') {
+                            onChange({
+                                ...filters,
+                                quick: filters.quick.filter((q) => !q.startsWith('interesting:'))
+                            })
+                        } else {
+                            const has = filters.quick.includes(value as Quick)
+                            onChange({
+                                ...filters,
+                                quick: has
+                                    ? filters.quick.filter((q) => q !== value)
+                                    : [...filters.quick, value as Quick]
+                            })
+                        }
+                    }}
+                />
+                <DropdownButton
                     label={`Vuln: ${vulnSelected.length > 0 ? vulnSelected.join(', ') : t('all')}`}
                     active={vulnActive}
                     title={t('vuln')}
                     items={[
                         { value: 'all', label: t('all') },
-                        { value: 'vuln:sqli', label: t('vulnSql') },
-                        { value: 'vuln:ssrf', label: t('vulnSsrf') },
-                        { value: 'vuln:xss', label: t('vulnXss') },
-                        { value: 'vuln:lfi', label: t('vulnLfi') },
-                        { value: 'vuln:rce', label: t('vulnRce') },
-                        { value: 'vuln:xxe', label: t('vulnXxe') },
-                        { value: 'vuln:ssti', label: t('vulnSsti') },
-                        { value: 'vuln:fileupload', label: t('vulnFileupload') },
-                        { value: 'vuln:jwt', label: t('vulnJwt') },
-                        { value: 'vuln:graphql', label: t('vulnGraphql') },
-                        { value: 'vuln:accesscontrol', label: t('vulnAccesscontrol') },
-                        { value: 'vuln:prototypepollution', label: t('vulnPrototypepollution') },
-                        { value: 'vuln:openredirect', label: t('vulnOpenredirect') },
-                        { value: 'vuln:idor', label: t('vulnIdor') }
+                        { value: 'vuln:critical', label: t('critical') },
+                        { value: 'vuln:high', label: t('high') },
+                        { value: 'vuln:medium', label: t('medium') },
+                        { value: 'vuln:low', label: t('low') },
+                        { value: 'vuln:info', label: t('info') }
                     ]}
                     selected={new Set(vulnSelected)}
                     onSelect={(value) => {
@@ -381,7 +457,6 @@ export function Toolbar({
                                 quick: filters.quick.filter((q) => !q.startsWith('vuln:'))
                             })
                         } else {
-                            const category = value.slice('vuln:'.length)
                             const has = filters.quick.includes(value as Quick)
                             onChange({
                                 ...filters,
@@ -483,17 +558,6 @@ export function Toolbar({
                 >
                     <span className="codicon codicon-debug-pause" aria-hidden="true" />
                     {t('pausedCount', paused)}
-                </button>
-            )}
-            {oob?.running && oob.url && (
-                <button
-                    type="button"
-                    className="chip oob active mono"
-                    title={`${t('oobEndpoint')}: ${oob.url} (${t('copy')})`}
-                    onClick={() => vscode.postMessage({ type: 'copy', text: oob.url! })}
-                >
-                    <span className="codicon codicon-radio-tower" aria-hidden="true" />
-                    <span className="ellipsis">{oob.url}</span>
                 </button>
             )}
             <span className="spacer" />
