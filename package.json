@@ -1133,7 +1133,7 @@
         "curlconverter": "^4.12.0",
         "depcheck": "^1.4.7",
         "esbuild": "^0.28.2",
-        "knip": "^6.57.0",
+        "knip": "^6.58.0",
         "node-forge": "^1.5.0",
         "prettier": "^3.10.3",
         "protobufjs": "^8.8.1",
